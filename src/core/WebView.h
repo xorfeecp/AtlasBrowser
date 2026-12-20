@@ -136,7 +136,7 @@ private:
     bool m_loading = false, m_canBack = false, m_canForward = false;
     bool m_muted = false, m_playing = false, m_suspended = false;
     bool m_visible = true;
-    int m_radius = 9;
+    int m_radius = 0;   // >0 clips the native window with a region, which leaves unpainted corners
     int m_blocked = 0;
     int m_styleRevision = -1;
     QString m_styleScriptId;

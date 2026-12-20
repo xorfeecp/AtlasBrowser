@@ -369,7 +369,7 @@ PipWindow::PipWindow(BrowserTab* tab)
         lay->addWidget(m_view);
         m_view->show();
         m_view->setPageVisible(true);
-        m_view->setCornerRadius(11);
+        
         m_view->executeScript(kPipOn);
     }
     setStyleSheet("background:#D5D6DB;");
@@ -402,7 +402,7 @@ PipWindow::~PipWindow() {
 void PipWindow::restore() {
     if (!m_view) return;
     m_view->executeScript(kPipOff);
-    m_view->setCornerRadius(9);
+    
     if (m_tab) m_tab->restoreView(m_view);
     else m_view->deleteLater();
     m_view = nullptr;

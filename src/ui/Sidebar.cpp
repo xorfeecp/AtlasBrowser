@@ -355,6 +355,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_spaceBar->setObjectName("SpaceBar");
     m_spaceBar->setAttribute(Qt::WA_StyledBackground);
     m_spaceBar->setFixedHeight(40);
+    m_spaceLay = sb;
     sb->setContentsMargins(12, 0, 10, 0);
     sb->setSpacing(6);
     m_spaceDot = new QLabel(m_spaceBar);
@@ -384,16 +385,26 @@ void Sidebar::setNavState(bool canBack, bool canForward) {
 
 void Sidebar::setTopTabsMode(bool on) {
     m_topTabs = on;
-    m_navRow->setVisible(!on && m_mode == Mode::Expanded);
+    m_navRow->setVisible(!on);
     m_newTabBtn->setVisible(!on);
 }
 
 void Sidebar::setMode(Mode m) {
     m_mode = m;
     const bool expanded = m == Mode::Expanded;
-    m_navRow->setVisible(expanded && !m_topTabs);
+    m_navRow->setVisible(!m_topTabs);     // compact keeps just the fold button so the strip can be expanded again
+    for (auto* b : m_navRow->findChildren<QToolButton*>()) b->setVisible(expanded || b == m_foldBtn);
     m_spaceLabel->setVisible(expanded);
-    m_spaceDot->setVisible(expanded);
+    m_spaceDot->setVisible(true);
+    m_spaceLay->setContentsMargins(expanded ? 12 : 0, 0, expanded ? 10 : 0, 0);
+    m_spaceLay->setAlignment(m_spaceDot, expanded ? Qt::Alignment() : Qt::AlignHCenter);
+    // The address pill and Space dots need room; in the 52px strip they would overlap.
+    for (int i = 0; i < m_omniSlot->count(); ++i)
+        if (auto* w = m_omniSlot->itemAt(i)->widget()) w->setVisible(expanded && !m_topTabs ? true : (m_topTabs ? w->isVisible() : false));
+    for (int i = 0; i < m_dots->count(); ++i)
+        if (auto* w = m_dots->itemAt(i)->widget()) w->setVisible(expanded);
+    m_newTabBtn->setStyleSheet(expanded ? QString() : QString("QPushButton{padding:0;text-align:center;}"));
+    m_newTabBtn->setIconSize({16, 16});
     m_newTabBtn->setText(expanded ? tr("  New Tab") : QString());
     m_tree->setCompact(!expanded);
     m_root->setContentsMargins(expanded ? 10 : 4, 4, expanded ? 10 : 4, 0);
@@ -432,6 +443,9 @@ void Sidebar::buildSpaces() {
     add->setToolTip(tr("New Space"));
     connect(add, &QToolButton::clicked, this, &Sidebar::newSpace);
     m_dots->addWidget(add);
+    if (m_mode != Mode::Expanded)
+        for (int i = 0; i < m_dots->count(); ++i)
+            if (auto* w = m_dots->itemAt(i)->widget()) w->hide();
 }
 
 void Sidebar::buildFavorites(const QString& spaceId, const QList<BrowserTab*>& tabs) {

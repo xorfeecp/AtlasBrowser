@@ -18,6 +18,8 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <QHash>
+#include <functional>
 
 #include <windows.h>
 #include <wincred.h>
@@ -27,8 +29,10 @@ namespace sb {
 using namespace com;
 
 static QString appData() {
-    QDir d(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
-    d.cdUp(); d.cdUp();   // -> %APPDATA%
+    // %APPDATA% (Roaming). Don't derive it from AppDataLocation: without an organisation name that path is one level off.
+    const QString env = qEnvironmentVariable("APPDATA");
+    if (!env.isEmpty()) return QDir::fromNativeSeparators(env);
+    QDir d(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));   // ...\AppData\Roaming
     return d.absolutePath();
 }
 
@@ -93,8 +97,13 @@ QString FirefoxImporter::copyLocked(const QString& src) {
     tmp.mkpath(".");
     const QString dst = tmp.filePath(QFileInfo(src).fileName());
     QFile::remove(dst);
+    QFile::remove(dst + "-wal");
+    QFile::remove(dst + "-shm");
     // Firefox keeps these open; a plain copy still succeeds (shared read).
-    return QFile::copy(src, dst) ? dst : QString();
+    if (!QFile::copy(src, dst)) return {};
+    // Recent writes (new bookmarks, fresh sign-ins) live in the write-ahead log until Firefox checkpoints it.
+    if (QFile::exists(src + "-wal")) QFile::copy(src + "-wal", dst + "-wal");
+    return dst;
 }
 
 // ---------------------------------------------------------------- detect
@@ -254,23 +263,46 @@ ImportReport FirefoxImporter::run(const Detection& det, const Options& opts, con
         if (!places.isEmpty()) {
             { auto db = QSqlDatabase::addDatabase("QSQLITE", "fx_places"); db.setDatabaseName(places);
               if (db.open()) {
-                  const QString toolbar = ws->addFolder(spaceId, QObject::tr("Firefox Bookmarks")).id;
+                  const QString root = ws->addFolder(spaceId, QObject::tr("Firefox Bookmarks")).id;
                   ++rep.folders;
+                  struct Node { int id, parent, type; QString title, url, guid; };
+                  QList<Node> nodes;
                   QSqlQuery q(db);
-                  q.exec("SELECT b.title, p.url, parent.guid FROM moz_bookmarks b"
-                         " JOIN moz_places p ON b.fk = p.id"
-                         " LEFT JOIN moz_bookmarks parent ON b.parent = parent.id"
-                         " WHERE b.type = 1 AND p.url NOT LIKE 'place:%' AND p.url NOT LIKE 'javascript:%'");
+                  q.exec("SELECT b.id, b.parent, b.type, b.title, p.url, b.guid FROM moz_bookmarks b"
+                         " LEFT JOIN moz_places p ON b.fk = p.id ORDER BY b.parent, b.position");
+                  while (q.next())
+                      nodes.push_back({q.value(0).toInt(), q.value(1).toInt(), q.value(2).toInt(), q.value(3).toString(),
+                                       q.value(4).toString(), q.value(5).toString()});
+                  QHash<int, QList<int>> kids;       // parent id -> indexes into nodes
+                  for (int i = 0; i < nodes.size(); ++i) kids[nodes[i].parent].push_back(i);
                   Database::transaction();
-                  while (q.next()) {
-                      Database::exec("INSERT INTO bookmarks(title,url,folder,source,created) VALUES(?,?,?,?,?)",
-                                     {q.value(0), q.value(1), "Firefox", "Firefox", QDateTime::currentSecsSinceEpoch()});
-                      ++rep.bookmarks;
-                      if (q.value(2).toString() == "toolbar_____") {    // toolbar pins -> Pinned Favorites
-                          ws->addPin(spaceId, q.value(0).toString(), q.value(1).toString(), toolbar, true);
-                          ++rep.pins;
+                  // Walk the tree: Firefox folders -> Pin folders, bookmarks -> pins. Toolbar items become favorites.
+                  std::function<void(int, const QString&, bool)> walk = [&](int parentId, const QString& folderId, bool toolbar) {
+                      for (int idx : kids.value(parentId)) {
+                          const Node& n = nodes[idx];
+                          if (n.type == 2) {            // folder
+                              const QString title = n.title.isEmpty() ? QObject::tr("Folder") : n.title;
+                              const bool special = n.guid.endsWith("_____");   // menu / toolbar / unfiled / mobile roots
+                              QString sub = folderId;
+                              if (!special) { sub = ws->addFolder(spaceId, title, folderId).id; ++rep.folders; }
+                              else if (n.guid == "menu________") sub = ws->addFolder(spaceId, QObject::tr("Bookmarks Menu"), folderId).id;
+                              else if (n.guid == "unfiled_____") sub = ws->addFolder(spaceId, QObject::tr("Other Bookmarks"), folderId).id;
+                              walk(n.id, sub, toolbar || n.guid == "toolbar_____");
+                          } else if (n.type == 1 && !n.url.isEmpty() && !n.url.startsWith("place:") && !n.url.startsWith("javascript:")) {
+                              Database::exec("INSERT INTO bookmarks(title,url,folder,source,created) VALUES(?,?,?,?,?)",
+                                             {n.title, n.url, "Firefox", "Firefox", QDateTime::currentSecsSinceEpoch()});
+                              ++rep.bookmarks;
+                              if (toolbar && folderId == root) {      // bookmarks directly on the toolbar -> favorites row
+                                  ws->addPin(spaceId, n.title.isEmpty() ? n.url : n.title, n.url, QString(), true);
+                              } else {
+                                  ws->addPin(spaceId, n.title.isEmpty() ? n.url : n.title, n.url, folderId, false);
+                              }
+                              ++rep.pins;
+                          }
                       }
-                  }
+                  };
+                  // moz_bookmarks id 1 is the invisible root; its children are the real roots.
+                  walk(1, root, false);
                   q.exec("SELECT url, title, visit_count, last_visit_date FROM moz_places"
                          " WHERE visit_count > 0 ORDER BY frecency DESC LIMIT 8000");
                   while (q.next()) {
@@ -319,7 +351,7 @@ ImportReport FirefoxImporter::run(const Detection& det, const Options& opts, con
                       Cookie c;
                       c.host = q.value(0).toString(); c.name = q.value(1).toString();
                       c.value = q.value(2).toString(); c.path = q.value(3).toString();
-                      c.expiry = q.value(4).toLongLong(); c.secure = q.value(5).toBool();
+                      c.expiry = q.value(4).toLongLong(); if (c.expiry > 100000000000LL) c.expiry /= 1000;   // newer Firefox stores milliseconds c.secure = q.value(5).toBool();
                       c.httpOnly = q.value(6).toBool(); c.sameSite = q.value(7).toInt();
                       if (!c.host.isEmpty() && !c.name.isEmpty()) outCookies.push_back(c);
                   }

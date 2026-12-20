@@ -384,6 +384,7 @@ void MainWindow::registerCommands() {
                [this](const QString&) { if (!m_closedUrls.isEmpty()) newTab(m_closedUrls.takeLast()); });
     addCommand("focus-address", tr("Focus Address Bar"), {"address"}, K(Qt::CTRL | Qt::Key_L),
                [this](const QString&) {
+                   if (!m_topTabsMode && !m_drawer && m_sidebar->mode() == Sidebar::Mode::Compact) { m_palette->open(); return; }
                    if (m_drawer && !m_sidebar->isVisible() && !m_topTabsMode) { m_sidebar->show(); m_sidebar->raise(); }
                    m_omnibox->focusAndSelect();
                });

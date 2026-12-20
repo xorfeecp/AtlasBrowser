@@ -106,6 +106,7 @@ private:
     QToolButton* m_forward = nullptr;
     QToolButton* m_foldBtn = nullptr;
     QLabel* m_spaceDot = nullptr;
+    QHBoxLayout* m_spaceLay = nullptr;
     QVBoxLayout* m_omniSlot = nullptr;
     QPushButton* m_commandBtn = nullptr;
     QWidget* m_favWidget = nullptr;
