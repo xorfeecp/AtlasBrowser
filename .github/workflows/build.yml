@@ -29,16 +29,18 @@ jobs:
           Copy-Item build\SearchBrowser.exe dist\
           Get-ChildItem build -Filter WebView2Loader.dll -Recurse | Select-Object -First 1 | Copy-Item -Destination dist\ -ErrorAction SilentlyContinue
           windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist\SearchBrowser.exe
-      - name: Zip
+      - name: Build installer
         shell: pwsh
-        run: Compress-Archive -Path dist\* -DestinationPath SearchBrowser-win64.zip
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: SearchBrowser-win64
-          path: SearchBrowser-win64.zip
+          name: SearchBrowser-Setup
+          path: out/SearchBrowser-Setup.exe
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: Latest build
-          files: SearchBrowser-win64.zip
+          files: out/SearchBrowser-Setup.exe
