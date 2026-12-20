@@ -1,0 +1,122 @@
+#pragma once
+#include <QWidget>
+#include <QTreeWidget>
+#include <QPointer>
+
+class QGridLayout;
+class QLabel;
+class QHBoxLayout;
+class QVBoxLayout;
+class QPushButton;
+class QToolButton;
+
+namespace sb {
+
+class BrowserTab;
+
+enum ItemKind { KindSection = 1, KindFolder, KindPin, KindFeedItem, KindGroup, KindTab, KindNewTab };
+enum ItemRole {
+    RoleKind = Qt::UserRole + 1, RoleId, RoleBadge, RolePlaying, RoleColor, RoleSuspended,
+    RoleUnread, RoleActive, RoleMuted
+};
+
+// Tree with drag support: tabs can be dragged onto Pins/folders (to pin),
+// onto groups (to group), or onto the page (to split).
+class SidebarTree : public QTreeWidget {
+    Q_OBJECT
+public:
+    explicit SidebarTree(QWidget* parent = nullptr);
+    void setCompact(bool c);
+    bool compact() const { return m_compact; }
+
+signals:
+    void tabDragStarted(const QString& tabId);
+    void tabDragFinished();
+    void tabDroppedOnFolder(const QString& tabId, const QString& folderId); // folderId empty = Pins root
+    void tabDroppedOnGroup(const QString& tabId, const QString& groupId);  // empty = ungroup
+    void pinDroppedOnFolder(const QString& pinId, const QString& folderId);
+    void closeClicked(QTreeWidgetItem* item);
+
+protected:
+    void startDrag(Qt::DropActions) override;
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dragMoveEvent(QDragMoveEvent*) override;
+    void dropEvent(QDropEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void leaveEvent(QEvent*) override;
+
+private:
+    bool m_compact = false;
+};
+
+class Sidebar : public QWidget {
+    Q_OBJECT
+public:
+    enum class Mode { Expanded, Compact, Hidden };
+    explicit Sidebar(QWidget* parent = nullptr);
+
+    void setMode(Mode m);
+    Mode mode() const { return m_mode; }
+
+    QVBoxLayout* omniboxSlot() const { return m_omniSlot; }
+    QVBoxLayout* mediaSlot() const { return m_mediaSlot; }
+    void setNavState(bool canBack, bool canForward);
+    void setTopTabsMode(bool on);  // hides the tab list, keeps pins + spaces
+
+    // Rebuild from Workspace + the current Space's open tabs.
+    void rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active);
+
+signals:
+    void back();
+    void forward();
+    void reload();
+    void newTab();
+    void commandBar();
+    void openPin(const QString& pinId, bool newTab);
+    void openFeedItem(qint64 itemId, const QString& url);
+    void activateTab(const QString& tabId);
+    void closeTab(const QString& tabId);
+    void tabContextMenu(const QString& tabId, const QPoint& globalPos);
+    void pinTab(const QString& tabId, const QString& folderId);
+    void moveTabToGroup(const QString& tabId, const QString& groupId);
+    void switchSpace(const QString& spaceId);
+    void newSpace();
+    void editSpace(const QString& spaceId);
+    void refreshFeed(const QString& folderId);
+    void tabDragStarted(const QString& tabId);
+    void tabDragFinished();
+    void settings();
+    void foldToggled();
+
+private:
+    void buildFavorites(const QString& spaceId, const QList<BrowserTab*>& tabs);
+    void buildSpaces();
+    void addFolderChildren(QTreeWidgetItem* parent, const QString& spaceId, const QString& folderId,
+                           const QList<BrowserTab*>& tabs);
+    void onItemClicked(QTreeWidgetItem* item, int column);
+    void onContextMenu(const QPoint& pos);
+    BrowserTab* tabForPin(const QString& pinId, const QList<BrowserTab*>& tabs) const;
+
+    Mode m_mode = Mode::Expanded;
+    bool m_topTabs = false;
+    QVBoxLayout* m_root = nullptr;
+    QWidget* m_navRow = nullptr;
+    QToolButton* m_back = nullptr;
+    QToolButton* m_forward = nullptr;
+    QToolButton* m_foldBtn = nullptr;
+    QLabel* m_spaceDot = nullptr;
+    QVBoxLayout* m_omniSlot = nullptr;
+    QPushButton* m_commandBtn = nullptr;
+    QWidget* m_favWidget = nullptr;
+    QGridLayout* m_favGrid = nullptr;
+    SidebarTree* m_tree = nullptr;
+    QPushButton* m_newTabBtn = nullptr;
+    QVBoxLayout* m_mediaSlot = nullptr;
+    QWidget* m_spaceBar = nullptr;
+    QLabel* m_spaceLabel = nullptr;
+    QHBoxLayout* m_dots = nullptr;
+    QStringList m_expandedState;
+};
+
+} // namespace sb

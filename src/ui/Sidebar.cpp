@@ -1,0 +1,702 @@
+#include "ui/Sidebar.h"
+#include "ui/BrowserTab.h"
+#include "ui/Theme.h"
+#include "model/Workspace.h"
+#include "features/FaviconCache.h"
+#include <QApplication>
+#include <QDrag>
+#include <QGridLayout>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QMenu>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPushButton>
+#include <QScrollBar>
+#include <QStyledItemDelegate>
+#include <QToolButton>
+#include <QSet>
+#include <QUrl>
+#include <QVBoxLayout>
+
+namespace sb {
+
+static const char* kTabMime = "application/x-sb-tab";
+static const char* kPinMime = "application/x-sb-pin";
+
+// ----------------------------------------------------------------- delegate
+class SidebarDelegate : public QStyledItemDelegate {
+public:
+    SidebarDelegate(SidebarTree* tree) : QStyledItemDelegate(tree), m_tree(tree) {}
+    QPersistentModelIndex hovered;
+
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& idx) const override {
+        const int kind = idx.data(RoleKind).toInt();
+        if (kind == KindSection) return {10, m_tree->compact() ? 10 : 28};
+        if (kind == KindFeedItem) return {10, m_tree->compact() ? 0 : 26};
+        return {10, 34};
+    }
+
+    static QRect closeRect(const QRect& row) { return QRect(row.right() - 26, row.top() + 6, 20, row.height() - 12); }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
+        auto* th = Theme::instance();
+        const int kind = idx.data(RoleKind).toInt();
+        const bool compact = m_tree->compact();
+        QRect r = opt.rect.adjusted(4, 1, -4, -1);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+
+        if (kind == KindSection) {
+            if (!compact) {
+                p->setPen(th->muted());
+                QFont sf = th->headerFont(10, QFont::DemiBold);
+                sf.setLetterSpacing(QFont::AbsoluteSpacing, 0.6);
+                p->setFont(sf);
+                p->drawText(r.adjusted(10, 8, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, idx.data().toString().toUpper());
+            } else {
+                p->setPen(th->hairline());
+                p->drawLine(r.left() + 10, r.center().y(), r.right() - 10, r.center().y());
+            }
+            p->restore();
+            return;
+        }
+
+        const bool active = idx.data(RoleActive).toBool();
+        const bool isHover = hovered == idx;
+        if (active || isHover) {
+            QPainterPath path;
+            path.addRoundedRect(r, 9, 9);
+            if (active && !th->dark()) {   // soft two-layer shadow under the white pill
+                p->fillPath(path.translated(0, 1.5), QColor(17, 19, 24, 14));
+                p->fillPath(path.translated(0, 0.5), QColor(17, 19, 24, 16));
+            }
+            p->fillPath(path, active ? th->selected() : th->fillHover());
+            if (active) { p->setPen(QPen(th->hairline(), 1)); p->drawPath(path); }
+        }
+
+        int x = r.left() + (compact ? (r.width() - 16) / 2 : 10);
+        if (kind == KindFeedItem && !compact) x += 14;
+        const QIcon icon = idx.data(Qt::DecorationRole).value<QIcon>();
+        const bool suspended = idx.data(RoleSuspended).toBool();
+        if (!icon.isNull()) {
+            if (suspended) p->setOpacity(0.45);
+            icon.paint(p, QRect(x, r.center().y() - 8, 16, 16));
+            p->setOpacity(1.0);
+        }
+        if (kind == KindGroup) {
+            const QColor c = idx.data(RoleColor).value<QColor>();
+            p->setBrush(c); p->setPen(Qt::NoPen);
+            p->drawEllipse(QPointF(x + 8, r.center().y()), 5, 5);
+        }
+        if (kind == KindFeedItem && idx.data(RoleUnread).toBool()) {
+            p->setBrush(QColor("#F26522")); p->setPen(Qt::NoPen);
+            p->drawEllipse(QPointF(x - 7, r.center().y()), 3, 3);
+        }
+
+        if (!compact) {
+            int right = r.right() - 8;
+            const int badge = idx.data(RoleBadge).toInt();
+            if (badge > 0) {
+                const QString t = tr("%1 new").arg(badge);
+                QFont bf = th->uiFont(10, QFont::DemiBold);
+                const int w = QFontMetrics(bf).horizontalAdvance(t) + 12;
+                QRect br(right - w, r.center().y() - 9, w, 18);
+                p->setBrush(th->accent()); p->setPen(Qt::NoPen);
+                p->drawRoundedRect(br, 9, 9);
+                p->setFont(bf); p->setPen(Qt::white);
+                p->drawText(br, Qt::AlignCenter, t);
+                right = br.left() - 6;
+            }
+            if (kind == KindTab && isHover) {
+                th->glyph(Theme::Close, 12, th->muted()).paint(p, closeRect(opt.rect).adjusted(4, 2, -4, -2));
+                right = closeRect(opt.rect).left() - 2;
+            }
+            if (idx.data(RolePlaying).toBool()) {
+                const bool muted = idx.data(RoleMuted).toBool();
+                th->glyph(muted ? Theme::Mute : Theme::Volume, 14, th->muted())
+                    .paint(p, QRect(right - 16, r.center().y() - 7, 14, 14));
+                right -= 20;
+            }
+            QFont f = kind == KindFolder || kind == KindGroup ? th->uiFont(13, QFont::Medium)
+                      : active ? th->uiFont(13, QFont::DemiBold) : th->uiFont(13);
+            if (kind == KindFeedItem) f = th->uiFont(12);
+            p->setFont(f);
+            p->setPen(kind == KindFeedItem && !idx.data(RoleUnread).toBool() ? th->muted()
+                      : suspended ? th->muted() : active || kind == KindFolder || kind == KindGroup ? th->text() : th->text2());
+            const int tx = x + 24;
+            const QString text = QFontMetrics(f).elidedText(idx.data().toString(), Qt::ElideRight, right - tx);
+            p->drawText(QRect(tx, r.top(), right - tx, r.height()), Qt::AlignVCenter | Qt::AlignLeft, text);
+        }
+        p->restore();
+    }
+
+private:
+    SidebarTree* m_tree;
+};
+
+// --------------------------------------------------------------------- tree
+SidebarTree::SidebarTree(QWidget* parent) : QTreeWidget(parent) {
+    setObjectName("Tree");
+    setHeaderHidden(true);
+    setRootIsDecorated(false);
+    setIndentation(14);
+    setMouseTracking(true);
+    setFrameShape(QFrame::NoFrame);
+    setFocusPolicy(Qt::NoFocus);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    setDragEnabled(true);
+    setAcceptDrops(true);
+    setDropIndicatorShown(true);
+    setDragDropMode(QAbstractItemView::DragDrop);
+    setItemDelegate(new SidebarDelegate(this));
+    setContextMenuPolicy(Qt::CustomContextMenu);
+    setAnimated(true);
+    viewport()->setAttribute(Qt::WA_Hover);
+}
+
+void SidebarTree::setCompact(bool c) {
+    m_compact = c;
+    setIndentation(c ? 0 : 14);
+    doItemsLayout();
+}
+
+void SidebarTree::mousePressEvent(QMouseEvent* e) {
+    if (auto* item = itemAt(e->pos()); item && item->data(0, RoleKind).toInt() == KindTab && !m_compact) {
+        if (SidebarDelegate::closeRect(visualItemRect(item)).contains(e->pos()) && e->button() == Qt::LeftButton) {
+            emit closeClicked(item);
+            return;
+        }
+    }
+    if (e->button() == Qt::MiddleButton) {
+        if (auto* item = itemAt(e->pos()); item && item->data(0, RoleKind).toInt() == KindTab) {
+            emit closeClicked(item);
+            return;
+        }
+    }
+    QTreeWidget::mousePressEvent(e);
+}
+
+void SidebarTree::mouseMoveEvent(QMouseEvent* e) {
+    auto* d = static_cast<SidebarDelegate*>(itemDelegate());
+    const QModelIndex idx = indexAt(e->pos());
+    if (d->hovered != idx) { d->hovered = idx; viewport()->update(); }
+    QTreeWidget::mouseMoveEvent(e);
+}
+
+void SidebarTree::leaveEvent(QEvent* e) {
+    static_cast<SidebarDelegate*>(itemDelegate())->hovered = QModelIndex();
+    viewport()->update();
+    QTreeWidget::leaveEvent(e);
+}
+
+void SidebarTree::startDrag(Qt::DropActions) {
+    auto* item = currentItem();
+    if (!item) return;
+    const int kind = item->data(0, RoleKind).toInt();
+    if (kind != KindTab && kind != KindPin) return;
+    auto* mime = new QMimeData;
+    mime->setData(kind == KindTab ? kTabMime : kPinMime, item->data(0, RoleId).toString().toUtf8());
+    mime->setUrls({}); // no URL: keeps WebView2 from treating it as a link drop
+    auto* drag = new QDrag(this);
+    drag->setMimeData(mime);
+    drag->setPixmap(item->icon(0).pixmap(24, 24));
+    if (kind == KindTab) emit tabDragStarted(item->data(0, RoleId).toString());
+    drag->exec(Qt::MoveAction);
+    if (kind == KindTab) emit tabDragFinished();
+}
+
+void SidebarTree::dragEnterEvent(QDragEnterEvent* e) {
+    if (e->mimeData()->hasFormat(kTabMime) || e->mimeData()->hasFormat(kPinMime)) e->acceptProposedAction();
+    else e->ignore();
+}
+
+void SidebarTree::dragMoveEvent(QDragMoveEvent* e) {
+    QTreeWidget::dragMoveEvent(e);
+    e->acceptProposedAction();
+}
+
+void SidebarTree::dropEvent(QDropEvent* e) {
+    auto* target = itemAt(e->position().toPoint());
+    const int kind = target ? target->data(0, RoleKind).toInt() : 0;
+    const QString targetId = target ? target->data(0, RoleId).toString() : QString();
+    const bool inPins = target && (kind == KindFolder || kind == KindPin ||
+                                   (kind == KindSection && targetId == "pins"));
+    if (e->mimeData()->hasFormat(kTabMime)) {
+        const QString tabId = QString::fromUtf8(e->mimeData()->data(kTabMime));
+        if (inPins) {
+            QString folder = kind == KindFolder ? targetId
+                           : kind == KindPin ? Workspace::instance()->pin(targetId).folderId : QString();
+            emit tabDroppedOnFolder(tabId, folder);
+        } else if (kind == KindGroup) {
+            emit tabDroppedOnGroup(tabId, targetId);
+        } else if (kind == KindTab || (kind == KindSection && targetId == "tabs")) {
+            const QString g = target->parent() && target->parent()->data(0, RoleKind).toInt() == KindGroup
+                                  ? target->parent()->data(0, RoleId).toString() : QString();
+            emit tabDroppedOnGroup(tabId, g);
+        }
+    } else if (e->mimeData()->hasFormat(kPinMime)) {
+        const QString pinId = QString::fromUtf8(e->mimeData()->data(kPinMime));
+        if (kind == KindFolder && !Workspace::instance()->folder(targetId).isLive()) emit pinDroppedOnFolder(pinId, targetId);
+        else if (kind == KindSection && targetId == "pins") emit pinDroppedOnFolder(pinId, QString());
+    }
+    e->acceptProposedAction();
+}
+
+// ------------------------------------------------------------------ sidebar
+static QToolButton* chromeButton(Theme::Glyph g, const QString& tip, QWidget* parent) {
+    auto* b = new QToolButton(parent);
+    b->setObjectName("Chrome");
+    b->setIcon(Theme::instance()->glyph(g, 16));
+    b->setIconSize({16, 16});
+    b->setToolTip(tip);
+    b->setAutoRaise(true);
+    b->setFixedSize(28, 28);
+    return b;
+}
+
+Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
+    setObjectName("Sidebar");
+    setAttribute(Qt::WA_StyledBackground);
+    m_root = new QVBoxLayout(this);
+    m_root->setContentsMargins(10, 4, 10, 0);
+    m_root->setSpacing(8);
+
+    // Navigation row
+    m_navRow = new QWidget(this);
+    auto* nav = new QHBoxLayout(m_navRow);
+    nav->setContentsMargins(0, 0, 0, 0);
+    nav->setSpacing(2);
+    m_back = chromeButton(Theme::Back, tr("Back (Alt+Left)"), m_navRow);
+    m_forward = chromeButton(Theme::Forward, tr("Forward (Alt+Right)"), m_navRow);
+    auto* reloadBtn = chromeButton(Theme::Refresh, tr("Reload (F5)"), m_navRow);
+    auto* settingsBtn = chromeButton(Theme::Settings, tr("Settings (Ctrl+,)"), m_navRow);
+    m_foldBtn = chromeButton(Theme::Sidebar, tr("Fold sidebar (Ctrl+S)"), m_navRow);
+    nav->addWidget(m_foldBtn);
+    nav->addSpacing(4);
+    nav->addWidget(m_back); nav->addWidget(m_forward); nav->addWidget(reloadBtn);
+    nav->addStretch();
+    nav->addWidget(settingsBtn);
+    connect(m_back, &QToolButton::clicked, this, &Sidebar::back);
+    connect(m_forward, &QToolButton::clicked, this, &Sidebar::forward);
+    connect(reloadBtn, &QToolButton::clicked, this, &Sidebar::reload);
+    connect(settingsBtn, &QToolButton::clicked, this, &Sidebar::settings);
+    connect(m_foldBtn, &QToolButton::clicked, this, &Sidebar::foldToggled);
+    m_root->addWidget(m_navRow);
+
+    m_omniSlot = new QVBoxLayout;
+    m_omniSlot->setContentsMargins(0, 0, 0, 0);
+    m_root->addLayout(m_omniSlot);
+
+    m_commandBtn = new QPushButton(Theme::instance()->glyph(Theme::Search, 14, Theme::instance()->muted()),
+                                   tr("  New Tab / Command Bar  (Ctrl+K)"), this);
+    m_commandBtn->setObjectName("Flat");
+    connect(m_commandBtn, &QPushButton::clicked, this, &Sidebar::commandBar);
+    m_commandBtn->hide();      // the omnibox pill replaces the old "Command Bar" button (Ctrl+K still opens the palette)
+
+    m_favWidget = new QWidget(this);
+    m_favGrid = new QGridLayout(m_favWidget);
+    m_favGrid->setContentsMargins(0, 2, 0, 2);
+    m_favGrid->setSpacing(8);
+    m_root->addWidget(m_favWidget);
+
+    m_tree = new SidebarTree(this);
+    m_root->addWidget(m_tree, 1);
+    connect(m_tree, &QTreeWidget::itemClicked, this, &Sidebar::onItemClicked);
+    connect(m_tree, &QTreeWidget::customContextMenuRequested, this, &Sidebar::onContextMenu);
+    connect(m_tree, &SidebarTree::closeClicked, this, [this](QTreeWidgetItem* it) {
+        emit closeTab(it->data(0, RoleId).toString());
+    });
+    connect(m_tree, &SidebarTree::tabDroppedOnFolder, this, &Sidebar::pinTab);
+    connect(m_tree, &SidebarTree::tabDroppedOnGroup, this, &Sidebar::moveTabToGroup);
+    connect(m_tree, &SidebarTree::pinDroppedOnFolder, this, [](const QString& pinId, const QString& folderId) {
+        Pin p = Workspace::instance()->pin(pinId);
+        p.folderId = folderId;
+        Workspace::instance()->updatePin(p);
+    });
+    connect(m_tree, &SidebarTree::tabDragStarted, this, &Sidebar::tabDragStarted);
+    connect(m_tree, &SidebarTree::tabDragFinished, this, &Sidebar::tabDragFinished);
+    connect(m_tree, &QTreeWidget::itemExpanded, this, [](QTreeWidgetItem* it) {
+        if (it->data(0, RoleKind).toInt() == KindFolder) {
+            PinFolder f = Workspace::instance()->folder(it->data(0, RoleId).toString());
+            if (f.collapsed) { f.collapsed = false; Workspace::instance()->updateFolder(f); }
+        } else if (it->data(0, RoleKind).toInt() == KindGroup) {
+            TabGroup g = Workspace::instance()->group(it->data(0, RoleId).toString());
+            if (g.collapsed) { g.collapsed = false; Workspace::instance()->updateGroup(g); }
+        }
+    });
+    connect(m_tree, &QTreeWidget::itemCollapsed, this, [](QTreeWidgetItem* it) {
+        if (it->data(0, RoleKind).toInt() == KindFolder) {
+            PinFolder f = Workspace::instance()->folder(it->data(0, RoleId).toString());
+            if (!f.collapsed) { f.collapsed = true; Workspace::instance()->updateFolder(f); }
+        } else if (it->data(0, RoleKind).toInt() == KindGroup) {
+            TabGroup g = Workspace::instance()->group(it->data(0, RoleId).toString());
+            if (!g.collapsed) { g.collapsed = true; Workspace::instance()->updateGroup(g); }
+        }
+    });
+
+    m_newTabBtn = new QPushButton(Theme::instance()->glyph(Theme::Add, 14, Theme::instance()->muted()),
+                                  tr("  New Tab"), this);
+    m_newTabBtn->setObjectName("Flat");
+    connect(m_newTabBtn, &QPushButton::clicked, this, &Sidebar::newTab);
+    m_root->addWidget(m_newTabBtn);
+
+    m_mediaSlot = new QVBoxLayout;
+    m_mediaSlot->setContentsMargins(0, 0, 0, 0);
+    m_root->addLayout(m_mediaSlot);
+
+    // Space switcher: name + coloured dots
+    m_spaceBar = new QWidget(this);
+    auto* sb = new QHBoxLayout(m_spaceBar);
+    m_spaceBar->setObjectName("SpaceBar");
+    m_spaceBar->setAttribute(Qt::WA_StyledBackground);
+    m_spaceBar->setFixedHeight(40);
+    sb->setContentsMargins(12, 0, 10, 0);
+    sb->setSpacing(6);
+    m_spaceDot = new QLabel(m_spaceBar);
+    m_spaceDot->setFixedSize(10, 10);
+    sb->addWidget(m_spaceDot);
+    m_spaceLabel = new QLabel(m_spaceBar);
+    m_spaceLabel->setFont(Theme::instance()->headerFont(13, QFont::DemiBold));
+    m_spaceLabel->setCursor(Qt::PointingHandCursor);
+    sb->addWidget(m_spaceLabel, 1);
+    m_dots = new QHBoxLayout;
+    m_dots->setSpacing(6);
+    sb->addLayout(m_dots);
+    m_root->addWidget(m_spaceBar);
+    m_root->addSpacing(0);
+
+    setMinimumWidth(52);
+    connect(Workspace::instance(), &Workspace::spacesChanged, this, &Sidebar::buildSpaces);
+    connect(Workspace::instance(), &Workspace::currentSpaceChanged, this, &Sidebar::buildSpaces);
+    connect(Theme::instance(), &Theme::changed, this, &Sidebar::buildSpaces);
+    buildSpaces();
+}
+
+void Sidebar::setNavState(bool canBack, bool canForward) {
+    m_back->setEnabled(canBack);
+    m_forward->setEnabled(canForward);
+}
+
+void Sidebar::setTopTabsMode(bool on) {
+    m_topTabs = on;
+    m_navRow->setVisible(!on && m_mode == Mode::Expanded);
+    m_newTabBtn->setVisible(!on);
+}
+
+void Sidebar::setMode(Mode m) {
+    m_mode = m;
+    const bool expanded = m == Mode::Expanded;
+    m_navRow->setVisible(expanded && !m_topTabs);
+    m_spaceLabel->setVisible(expanded);
+    m_spaceDot->setVisible(expanded);
+    m_newTabBtn->setText(expanded ? tr("  New Tab") : QString());
+    m_tree->setCompact(!expanded);
+    m_root->setContentsMargins(expanded ? 10 : 4, 4, expanded ? 10 : 4, 0);
+    setFixedWidth(m == Mode::Compact ? 52 : 240);
+    setVisible(m != Mode::Hidden);
+}
+
+BrowserTab* Sidebar::tabForPin(const QString& pinId, const QList<BrowserTab*>& tabs) const {
+    for (auto* t : tabs) if (t->pinId() == pinId) return t;
+    return nullptr;
+}
+
+void Sidebar::buildSpaces() {
+    auto* ws = Workspace::instance();
+    const Space cur = ws->currentSpace();
+    m_spaceLabel->setText(cur.name);
+    m_spaceDot->setStyleSheet(QString("background:%1;border-radius:5px;").arg(cur.color.name()));
+    while (auto* item = m_dots->takeAt(0)) { delete item->widget(); delete item; }
+    for (const auto& s : ws->spaces()) {
+        auto* dot = new QToolButton(m_spaceBar);
+        dot->setFixedSize(12, 12);
+        dot->setToolTip(s.name);
+        const bool current = s.id == cur.id;
+        dot->setStyleSheet(QString("QToolButton{border-radius:6px;background:%1;border:%2;}")
+                               .arg(s.color.name(), current ? QString("2px solid %1").arg(Theme::instance()->surface().name())
+                                                            : QString("1px solid %1").arg(s.color.name())));
+        connect(dot, &QToolButton::clicked, this, [this, id = s.id] { emit switchSpace(id); });
+        dot->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(dot, &QToolButton::customContextMenuRequested, this, [this, id = s.id] { emit editSpace(id); });
+        m_dots->addWidget(dot);
+    }
+    auto* add = new QToolButton(m_spaceBar);
+    add->setObjectName("Chrome");
+    add->setIcon(Theme::instance()->glyph(Theme::Add, 12, Theme::instance()->muted()));
+    add->setFixedSize(18, 18);
+    add->setToolTip(tr("New Space"));
+    connect(add, &QToolButton::clicked, this, &Sidebar::newSpace);
+    m_dots->addWidget(add);
+}
+
+void Sidebar::buildFavorites(const QString& spaceId, const QList<BrowserTab*>& tabs) {
+    while (auto* item = m_favGrid->takeAt(0)) { delete item->widget(); delete item; }
+    auto allFavs = Workspace::instance()->favorites(spaceId);
+    QList<Pin> favs;
+    QSet<QString> seen;
+    for (const auto& f : allFavs) {                 // one tile per site
+        const QString key = QUrl(f.url).host().remove(QStringLiteral("www.")).toLower() + QUrl(f.url).path();
+        if (seen.contains(key)) continue;
+        seen.insert(key);
+        favs.push_back(f);
+    }
+    m_favWidget->setVisible(!favs.isEmpty());
+    const int cols = m_mode == Mode::Expanded ? 3 : 1;
+    int i = 0;
+    for (const auto& p : favs) {
+        auto* b = new QToolButton(m_favWidget);
+        b->setObjectName("Chrome");
+        BrowserTab* open = tabForPin(p.id, tabs);
+        b->setIcon(open && !open->icon().isNull() ? open->icon() : FaviconCache::instance()->icon(QUrl(p.url), 20));
+        b->setIconSize({20, 20});
+        b->setToolTip(p.title);
+        b->setFixedHeight(46);
+        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        b->setStyleSheet(QString("QToolButton{background:%1;border:1px solid %2;border-radius:10px;}"
+                                 "QToolButton:hover{background:%3;}")
+                             .arg(open ? Theme::instance()->surface().name() : Theme::instance()->fill().name(),
+                                  open ? Theme::instance()->hairline().name(QColor::HexArgb) : QString("transparent"),
+                                  Theme::instance()->fillHover().name()));
+        connect(b, &QToolButton::clicked, this, [this, id = p.id] { emit openPin(id, false); });
+        b->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(b, &QToolButton::customContextMenuRequested, this, [this, p, b](const QPoint& pos) {
+            QMenu m;
+            m.addAction(tr("Open in New Tab"), [this, p] { emit openPin(p.id, true); });
+            m.addAction(tr("Move to Pins"), [p] { Pin x = p; x.favorite = false; Workspace::instance()->updatePin(x); });
+            m.addAction(tr("Rename…"), [p] {
+                bool ok = false;
+                const QString n = QInputDialog::getText(nullptr, tr("Rename"), tr("Name"), QLineEdit::Normal, p.title, &ok);
+                if (ok) { Pin x = p; x.title = n; Workspace::instance()->updatePin(x); }
+            });
+            m.addSeparator();
+            m.addAction(tr("Remove"), [p] { Workspace::instance()->removePin(p.id); });
+            m.exec(b->mapToGlobal(pos));
+        });
+        m_favGrid->addWidget(b, i / cols, i % cols);
+        ++i;
+    }
+}
+
+void Sidebar::addFolderChildren(QTreeWidgetItem* parent, const QString& spaceId, const QString& folderId,
+                                const QList<BrowserTab*>& tabs) {
+    auto* ws = Workspace::instance();
+    for (const auto& f : ws->folders(spaceId)) {
+        if (f.parentId != folderId) continue;
+        auto* fi = new QTreeWidgetItem(parent, {f.name});
+        fi->setData(0, RoleKind, KindFolder);
+        fi->setData(0, RoleId, f.id);
+        fi->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled);
+        if (f.isLive()) {
+            fi->setIcon(0, Theme::feedIcon(16));
+            const int unread = ws->unreadCount(f.id);
+            fi->setData(0, RoleBadge, unread);
+            for (const auto& item : ws->feedItems(f.id, 12)) {
+                auto* ii = new QTreeWidgetItem(fi, {item.title});
+                ii->setData(0, RoleKind, KindFeedItem);
+                ii->setData(0, RoleId, item.id);
+                ii->setData(0, RoleUnread, !item.read);
+                ii->setToolTip(0, item.title);
+                ii->setData(0, Qt::UserRole + 50, item.url);
+            }
+        } else {
+            fi->setIcon(0, Theme::instance()->glyph(Theme::Folder, 16, Theme::instance()->muted()));
+            addFolderChildren(fi, spaceId, f.id, tabs);
+        }
+        fi->setExpanded(!f.collapsed);
+    }
+    for (const auto& p : ws->pins(spaceId)) {
+        if (p.folderId != folderId) continue;
+        BrowserTab* open = tabForPin(p.id, tabs);
+        auto* pi = new QTreeWidgetItem(parent, {p.title});
+        pi->setData(0, RoleKind, KindPin);
+        pi->setData(0, RoleId, p.id);
+        pi->setIcon(0, open && !open->icon().isNull() ? open->icon() : FaviconCache::instance()->icon(QUrl(p.url)));
+        pi->setToolTip(0, p.url);
+        pi->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
+        if (open) {
+            pi->setData(0, RolePlaying, open->isPlayingAudio());
+            pi->setData(0, RoleMuted, open->view() && open->view()->isMuted());
+        }
+    }
+}
+
+void Sidebar::rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active) {
+    auto* ws = Workspace::instance();
+    const QString spaceId = ws->currentSpaceId();
+    buildFavorites(spaceId, tabs);
+
+    const int scroll = m_tree->verticalScrollBar()->value();
+    m_tree->setUpdatesEnabled(false);
+    m_tree->clear();
+
+    auto* pinsHeader = new QTreeWidgetItem(m_tree, {tr("Pinned")});
+    pinsHeader->setData(0, RoleKind, KindSection);
+    pinsHeader->setData(0, RoleId, "pins");
+    pinsHeader->setFlags(Qt::ItemIsEnabled | Qt::ItemIsDropEnabled);
+    addFolderChildren(m_tree->invisibleRootItem(), spaceId, QString(), tabs);
+
+    // Mark the pin whose tab is active
+    if (active && !active->pinId().isEmpty()) {
+        QTreeWidgetItemIterator it(m_tree);
+        while (*it) {
+            if ((*it)->data(0, RoleKind).toInt() == KindPin && (*it)->data(0, RoleId).toString() == active->pinId())
+                (*it)->setData(0, RoleActive, true);
+            ++it;
+        }
+    }
+
+    if (!m_topTabs) {
+        auto* tabsHeader = new QTreeWidgetItem(m_tree, {tr("Tabs")});
+        tabsHeader->setData(0, RoleKind, KindSection);
+        tabsHeader->setData(0, RoleId, "tabs");
+        tabsHeader->setFlags(Qt::ItemIsEnabled | Qt::ItemIsDropEnabled);
+
+        QHash<QString, QTreeWidgetItem*> groupItems;
+        for (const auto& g : ws->groups(spaceId)) {
+            auto* gi = new QTreeWidgetItem(m_tree, {g.name});
+            gi->setData(0, RoleKind, KindGroup);
+            gi->setData(0, RoleId, g.id);
+            gi->setData(0, RoleColor, g.color);
+            gi->setFlags(Qt::ItemIsEnabled | Qt::ItemIsDropEnabled);
+            groupItems.insert(g.id, gi);
+        }
+        for (auto* t : tabs) {
+            if (!t->pinId().isEmpty()) continue; // pinned tabs live under their pin
+            QTreeWidgetItem* parent = groupItems.value(t->groupId(), nullptr);
+            auto* ti = parent ? new QTreeWidgetItem(parent, {t->title()}) : new QTreeWidgetItem(m_tree, {t->title()});
+            ti->setData(0, RoleKind, KindTab);
+            ti->setData(0, RoleId, t->id());
+            ti->setIcon(0, !t->icon().isNull() ? t->icon()
+                           : t->isPrivate() ? Theme::instance()->glyph(Theme::Private, 16, Theme::instance()->muted())
+                                            : FaviconCache::instance()->icon(t->url()));
+            ti->setData(0, RoleActive, t == active);
+            ti->setData(0, RolePlaying, t->isPlayingAudio());
+            ti->setData(0, RoleMuted, t->view() && t->view()->isMuted());
+            ti->setData(0, RoleSuspended, t->isSuspended() || !t->view());
+            ti->setToolTip(0, t->title() + "\n" + t->url().toString());
+            ti->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
+        }
+        for (const auto& g : ws->groups(spaceId)) groupItems.value(g.id)->setExpanded(!g.collapsed);
+    }
+    m_tree->setUpdatesEnabled(true);
+    m_tree->verticalScrollBar()->setValue(scroll);
+}
+
+void Sidebar::onItemClicked(QTreeWidgetItem* item, int) {
+    const int kind = item->data(0, RoleKind).toInt();
+    const bool newTab = QApplication::keyboardModifiers() & Qt::ControlModifier;
+    switch (kind) {
+    case KindPin: emit openPin(item->data(0, RoleId).toString(), newTab); break;
+    case KindTab: emit activateTab(item->data(0, RoleId).toString()); break;
+    case KindFeedItem:
+        emit openFeedItem(item->data(0, RoleId).toLongLong(), item->data(0, Qt::UserRole + 50).toString());
+        break;
+    case KindFolder:
+    case KindGroup: item->setExpanded(!item->isExpanded()); break;
+    default: break;
+    }
+}
+
+void Sidebar::onContextMenu(const QPoint& pos) {
+    auto* item = m_tree->itemAt(pos);
+    auto* ws = Workspace::instance();
+    const QPoint global = m_tree->viewport()->mapToGlobal(pos);
+    const QString spaceId = ws->currentSpaceId();
+    QMenu m;
+    const int kind = item ? item->data(0, RoleKind).toInt() : 0;
+    const QString id = item ? item->data(0, RoleId).toString() : QString();
+
+    auto askText = [](const QString& title, const QString& label, const QString& def = {}) {
+        bool ok = false;
+        const QString t = QInputDialog::getText(nullptr, title, label, QLineEdit::Normal, def, &ok);
+        return ok ? t.trimmed() : QString();
+    };
+
+    if (kind == KindTab) { emit tabContextMenu(id, global); return; }
+    if (kind == KindPin) {
+        const Pin p = ws->pin(id);
+        m.addAction(tr("Open in New Tab"), [this, id] { emit openPin(id, true); });
+        m.addAction(tr("Add to Favorites"), [p] { Pin x = p; x.favorite = true; Workspace::instance()->updatePin(x); });
+        m.addAction(tr("Rename…"), [p, askText] {
+            const QString n = askText(tr("Rename Pin"), tr("Name"), p.title);
+            if (!n.isEmpty()) { Pin x = p; x.title = n; Workspace::instance()->updatePin(x); }
+        });
+        m.addAction(tr("Edit URL…"), [p, askText] {
+            const QString u = askText(tr("Edit Pin"), tr("URL"), p.url);
+            if (!u.isEmpty()) { Pin x = p; x.url = QUrl::fromUserInput(u).toString(); Workspace::instance()->updatePin(x); }
+        });
+        QMenu* move = m.addMenu(tr("Move to Folder"));
+        move->addAction(tr("(Top level)"), [p] { Pin x = p; x.folderId.clear(); Workspace::instance()->updatePin(x); });
+        for (const auto& f : ws->folders(spaceId)) {
+            if (f.isLive()) continue;
+            move->addAction(f.name, [p, fid = f.id] { Pin x = p; x.folderId = fid; Workspace::instance()->updatePin(x); });
+        }
+        m.addSeparator();
+        m.addAction(tr("Unpin"), [id] { Workspace::instance()->removePin(id); });
+    } else if (kind == KindFolder) {
+        const PinFolder f = ws->folder(id);
+        if (f.isLive()) {
+            m.addAction(tr("Refresh Feed"), [this, id] { emit refreshFeed(id); });
+            m.addAction(tr("Mark All as Read"), [id] { Workspace::instance()->markFolderRead(id); });
+            m.addAction(tr("Edit Feed URL…"), [f, askText] {
+                const QString u = askText(tr("Live Folder"), tr("Feed URL"), f.feedUrl);
+                if (!u.isEmpty()) { PinFolder x = f; x.feedUrl = u; Workspace::instance()->updateFolder(x); }
+            });
+        } else {
+            m.addAction(tr("New Subfolder…"), [spaceId, id, askText] {
+                const QString n = askText(tr("New Folder"), tr("Name"));
+                if (!n.isEmpty()) Workspace::instance()->addFolder(spaceId, n, id);
+            });
+        }
+        m.addAction(tr("Rename…"), [f, askText] {
+            const QString n = askText(tr("Rename Folder"), tr("Name"), f.name);
+            if (!n.isEmpty()) { PinFolder x = f; x.name = n; Workspace::instance()->updateFolder(x); }
+        });
+        m.addSeparator();
+        m.addAction(tr("Delete Folder"), [id] { Workspace::instance()->removeFolder(id); });
+    } else if (kind == KindFeedItem) {
+        const QString url = item->data(0, Qt::UserRole + 50).toString();
+        const qint64 itemId = item->data(0, RoleId).toLongLong();
+        m.addAction(tr("Open"), [this, itemId, url] { emit openFeedItem(itemId, url); });
+        m.addAction(tr("Mark as Read"), [itemId] { Workspace::instance()->markFeedItemRead(itemId); });
+    } else if (kind == KindGroup) {
+        const TabGroup g = ws->group(id);
+        m.addAction(tr("Rename Group…"), [g, askText] {
+            const QString n = askText(tr("Rename Group"), tr("Name"), g.name);
+            if (!n.isEmpty()) { TabGroup x = g; x.name = n; Workspace::instance()->updateGroup(x); }
+        });
+        QMenu* colors = m.addMenu(tr("Color"));
+        for (const auto& c : Workspace::palette()) {
+            colors->addAction(Theme::letterIcon(" ", c, 12), c.name(), [g, c] {
+                TabGroup x = g; x.color = c; Workspace::instance()->updateGroup(x);
+            });
+        }
+        m.addSeparator();
+        m.addAction(tr("Ungroup"), [id] { Workspace::instance()->removeGroup(id); });
+    } else {
+        m.addAction(tr("New Pin Folder…"), [spaceId, askText] {
+            const QString n = askText(tr("New Folder"), tr("Name"));
+            if (!n.isEmpty()) Workspace::instance()->addFolder(spaceId, n);
+        });
+        m.addAction(tr("New Live Folder (RSS/Atom)…"), [spaceId, askText] {
+            const QString u = askText(tr("New Live Folder"), tr("Feed or site URL"));
+            if (u.isEmpty()) return;
+            const QString n = askText(tr("New Live Folder"), tr("Name"), QUrl::fromUserInput(u).host());
+            Workspace::instance()->addFolder(spaceId, n.isEmpty() ? u : n, {}, QUrl::fromUserInput(u).toString());
+        });
+        m.addAction(tr("New Tab Group…"), [spaceId, askText] {
+            const QString n = askText(tr("New Tab Group"), tr("Name"));
+            const auto pal = Workspace::palette();
+            if (!n.isEmpty())
+                Workspace::instance()->addGroup(spaceId, n, pal[Workspace::instance()->groups(spaceId).size() % pal.size()]);
+        });
+    }
+    if (!m.isEmpty()) m.exec(global);
+}
+
+} // namespace sb

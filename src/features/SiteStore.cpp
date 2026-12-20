@@ -1,0 +1,116 @@
+#include "features/SiteStore.h"
+#include "storage/Database.h"
+#include <QDateTime>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSet>
+
+namespace sb {
+
+SiteStore* SiteStore::instance() {
+    static SiteStore* s = new SiteStore;
+    return s;
+}
+
+QString SiteStore::hostKey(const QUrl& url) {
+    QString h = url.host().toLower();
+    if (h.startsWith("www.")) h = h.mid(4);
+    return h;
+}
+
+void SiteStore::load() {
+    m_css.clear(); m_hide.clear(); m_zoom.clear();
+    auto q = Database::exec("SELECT host, css FROM site_css");
+    while (q.next()) m_css.insert(q.value(0).toString(), q.value(1).toString());
+    q = Database::exec("SELECT host, selector FROM hide_rules ORDER BY id");
+    while (q.next()) m_hide[q.value(0).toString()].push_back(q.value(1).toString());
+    q = Database::exec("SELECT host, zoom FROM site_zoom");
+    while (q.next()) m_zoom.insert(q.value(0).toString(), q.value(1).toDouble());
+    bump();
+}
+
+void SiteStore::bump() {
+    ++m_revision;
+    emit stylesChanged();
+}
+
+void SiteStore::setCss(const QString& host, const QString& css) {
+    if (css.trimmed().isEmpty()) {
+        m_css.remove(host);
+        Database::exec("DELETE FROM site_css WHERE host=?", {host});
+    } else {
+        m_css.insert(host, css);
+        Database::exec("INSERT INTO site_css(host,css) VALUES(?,?) ON CONFLICT(host) DO UPDATE SET css=excluded.css",
+                       {host, css});
+    }
+    bump();
+}
+
+void SiteStore::addHideRule(const QString& host, const QString& selector) {
+    if (selector.isEmpty() || m_hide.value(host).contains(selector)) return;
+    m_hide[host].push_back(selector);
+    Database::exec("INSERT INTO hide_rules(host,selector,created) VALUES(?,?,?)",
+                   {host, selector, QDateTime::currentSecsSinceEpoch()});
+    bump();
+}
+
+bool SiteStore::undoLastHideRule(const QString& host) {
+    auto it = m_hide.find(host);
+    if (it == m_hide.end() || it->isEmpty()) return false;
+    const QString sel = it->takeLast();
+    Database::exec("DELETE FROM hide_rules WHERE id=(SELECT MAX(id) FROM hide_rules WHERE host=? AND selector=?)",
+                   {host, sel});
+    bump();
+    return true;
+}
+
+void SiteStore::clearHideRules(const QString& host) {
+    m_hide.remove(host);
+    Database::exec("DELETE FROM hide_rules WHERE host=?", {host});
+    bump();
+}
+
+void SiteStore::setZoom(const QString& host, double z) {
+    if (host.isEmpty()) return;
+    if (qFuzzyCompare(z, 1.0)) {
+        m_zoom.remove(host);
+        Database::exec("DELETE FROM site_zoom WHERE host=?", {host});
+    } else {
+        m_zoom.insert(host, z);
+        Database::exec("INSERT INTO site_zoom(host,zoom) VALUES(?,?) ON CONFLICT(host) DO UPDATE SET zoom=excluded.zoom",
+                       {host, z});
+    }
+}
+
+QString SiteStore::styleScript() const {
+    // { host: "css text" } -- hide rules are compiled to display:none rules.
+    QJsonObject map;
+    QSet<QString> hosts;
+    for (auto it = m_css.begin(); it != m_css.end(); ++it) hosts.insert(it.key());
+    for (auto it = m_hide.begin(); it != m_hide.end(); ++it) hosts.insert(it.key());
+    for (const QString& h : hosts) {
+        QString css = m_css.value(h);
+        const QStringList sels = m_hide.value(h);
+        if (!sels.isEmpty()) css += "\n" + sels.join(",\n") + "{display:none!important}";
+        map.insert(h, css);
+    }
+    const QString data = QString::fromUtf8(QJsonDocument(map).toJson(QJsonDocument::Compact));
+    return QStringLiteral(R"JS((function(S){
+  var h = location.hostname.replace(/^www\./, ''), parts = [];
+  for (var k in S) { if (h === k || h.endsWith('.' + k)) parts.push(S[k]); }
+  function apply() {
+    var el = document.getElementById('__sb_site_style');
+    if (!parts.length) { if (el) el.textContent = ''; return; }
+    if (!el) {
+      var root = document.head || document.documentElement;
+      if (!root) return;
+      el = document.createElement('style'); el.id = '__sb_site_style'; root.appendChild(el);
+    }
+    el.textContent = parts.join('\n');
+  }
+  apply();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply, {once: true});
+})()JS") + data + ");";
+}
+
+} // namespace sb

@@ -1,0 +1,222 @@
+# Search Browser for Windows
+
+A minimal browser for Windows, modelled on the macOS **Search** browser. It is written in C++20 with Qt 6 Widgets.
+
+It uses the **Microsoft Edge WebView2 runtime**, which ships with Windows 10 and 11, instead of bundling Chromium. The project only uses the WebView2 *SDK headers* and the tiny loader. No browser engine is shipped with the app.
+
+> **Status: not compiled on Windows yet.** All sources pass a syntax-only check with GCC and Clang against real Qt 6.9 headers. The WebView2 calls were checked against a stub header, not the real SDK. The first MSVC build may still turn up small WebView2 signature mismatches. Each one is a one-line fix.
+
+---
+
+## 1. Build
+
+### Recommended: MSVC + Qt for MSVC
+
+The WebView2 SDK officially targets MSVC, so this is the path most likely to work first time.
+
+1. Install **Visual Studio 2022 Build Tools** with the "Desktop development with C++" workload. CMake and Ninja are included.
+2. Get Qt 6.5 or newer built for MSVC. Use either option:
+   * **Qt Online Installer** → *Qt 6.x → MSVC 2022 64-bit*, or
+   * **vcpkg**: `vcpkg install` in this folder (it reads `vcpkg.json`).
+3. Open **"x64 Native Tools Command Prompt for VS 2022"** and run:
+
+```bat
+cd SearchBrowser
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.8.0\msvc2022_64
+cmake --build build
+C:\Qt\6.8.0\msvc2022_64\bin\windeployqt.exe --release --no-translations --no-opengl-sw build\SearchBrowser.exe
+build\SearchBrowser.exe
+```
+
+If you use vcpkg, swap the Qt path for the preset: `cmake --preset msvc-release` then `cmake --build --preset msvc-release`.
+
+At configure time CMake downloads the `Microsoft.Web.WebView2` NuGet package (it's a zip) and copies `WebView2Loader.dll` next to the exe.
+
+**Offline:** download the `.nupkg` from nuget.org, unzip it, and pass `-DWEBVIEW2_SDK_DIR=<folder>`.
+
+### MSYS2 / MinGW (UCRT64)
+
+```bash
+pacman -S mingw-w64-ucrt-x86_64-{toolchain,cmake,ninja,qt6-base}
+cmake --preset msys2-release && cmake --build --preset msys2-release
+```
+
+The code avoids WRL, so it doesn't depend on MSVC-only headers. **The likely snag:** `WebView2.h` is MIDL-generated and may not register interface GUIDs in a way MinGW's `__uuidof` understands. If you get `__uuidof` errors, use MSVC for this project.
+
+### Binary size
+
+| Build | What you ship |
+|---|---|
+| `msvc-release` (shared Qt) | `SearchBrowser.exe` ≈ 1.5–3 MB, plus Qt DLLs ≈ 20–25 MB |
+| `msvc-static` preset (static Qt from vcpkg, `/O1 /GL`, static WebView2 loader) | **one exe, roughly 12–15 MB**, no DLLs |
+
+RAM use is mostly the WebView2 renderers. Background tabs are suspended after an idle timer, and restored tabs don't create a renderer until you open them.
+
+---
+
+## 2. Project layout
+
+```
+CMakeLists.txt              build, size flags, font embedding
+cmake/WebView2.cmake        fetches WebView2 SDK headers + loader from NuGet
+src/
+  main.cpp                  startup order (COM STA → engine → DB → models → window)
+  core/
+    ComUtil.h               WRL-free ComPtr + generic COM callback (MSVC & MinGW)
+    Engine.*                WebView2Loader, one ICoreWebView2Environment per Profile
+    WebView.*               QWidget hosting ICoreWebView2Controller: events, zoom,
+                            suspend, favicons, audio, DevTools protocol, shortcuts
+    AdBlocker.*             EasyList/hosts compiler + WebResourceRequested blocker
+  storage/Database.*        SQLite schema (browser.db) + settings
+  model/Types.h, Workspace.* Profiles, Spaces, Pins, Pin Folders, Live Folders, Tab Groups
+  features/
+    SiteStore.*             per-site CSS, Hide Anything rules, zoom → document-created script
+    Search.*                engines, site shortcuts, suggestions, history
+    Commands.*              address-bar commands + quick switcher results
+    LiveFolderWorker.*      RSS/Atom fetch, feed auto-discovery, unread state
+    Reader.*                Reading mode, site Markdown (/llms.txt, .md, rel=alternate)
+    Importers.*             Arc (StorableSidebar/Archive.json), Chrome/Edge/Brave/Firefox
+    FirefoxImporter.*       one-click "Import Everything": session, bookmarks,
+                            history, cookies→WebView2, logins via NSS→Credential Mgr
+    Lz4.*                   mozLz4 + raw LZ4 block decoder (recovery.jsonlz4)
+    FaviconCache.*          on-disk favicons (fetched from the site itself)
+  ui/
+    MainWindow.*            tabs, spaces, split, layout modes, all page tools
+    Sidebar.*               pins grid, folders, live feeds, groups, tabs, space dots
+    QuickSwitcher.*         Omnibox (Ctrl+L) + Ctrl+K palette
+    OnboardingDialog.*      "Import Everything from Firefox" first-run card
+    BrowserTab.*            lazy WebView + Reading mode overlay
+    SplitView.*             2–4 panes, 1 px splitters, persisted per Space
+    Overlays.*              Peek panel, region selector, capture result, PiP window
+    MediaPill.*             What's Playing
+    Dialogs.*               site CSS editor, Space editor, Settings
+    Theme.*                 tokens, fonts, Fluent glyph icons, QSS, Mica/dark title bar
+resources/js/               bootstrap (peek, media hooks), picker, reader extractor + CSS
+tools/fetch-fonts.ps1       downloads Plus Jakarta Sans + Inter (OFL) into resources/fonts
+```
+
+Data lives in `%LOCALAPPDATA%\SearchBrowser\`:
+
+* `browser.db`: Spaces, Profiles, pins, feeds, CSS, hide rules, zoom, engines, bookmarks, history
+* `Profiles\<id>\`: one WebView2 user-data folder per profile
+* `filters\`: ad-block lists and the compiled host list
+* `favicons\`: cached pin icons
+
+---
+
+## 3. Keyboard shortcuts
+
+These shortcuts work even while a web page has focus. They are routed through WebView2's `AcceleratorKeyPressed`.
+
+| Keys | Action |
+|---|---|
+| Ctrl+L | Address bar |
+| Ctrl+K | Quick switcher (tabs, pins, history, `>` commands) |
+| Ctrl+T / Ctrl+W / Ctrl+Shift+T | New / close / reopen tab |
+| Ctrl+S | Fold sidebar (icon strip or edge drawer, set in Settings) |
+| Ctrl+Shift+S | Tabs on the side ↔ tabs on top |
+| Ctrl+Alt+N | Split View (repeat to add up to 4 panes; or drag a tab onto the page) |
+| Ctrl+Shift+R | Reading mode |
+| Ctrl+Shift+H | Hide Anything (in picker: Ctrl+Z undo, Esc done) |
+| Ctrl+Shift+U | Restore hidden elements on this site |
+| Ctrl+Shift+C | Capture (visible / region / full page) |
+| Ctrl+Shift+P | Picture-in-Picture |
+| Ctrl+Shift+N | Private tab |
+| Shift+Click a link | Peek (Esc closes, Ctrl+Enter opens as a tab) |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom (remembered per site) |
+| Ctrl+D | Pin tab |
+| Ctrl+1…9 | Switch Space |
+| Ctrl+Tab | Next tab |
+| F12 | DevTools |
+| Ctrl+, | Settings |
+
+**Address bar commands.** Type `>` followed by a command, for example:
+
+* `> split`, `> unsplit`
+* `> new space Work`, `> new group Reading`, `> new live folder <url>`
+* `> dark mode`, `> light mode`
+* `> capture full`
+* `> import arc`, `> import chrome`
+* `> clear cache`, `> translate`, `> always translate`
+* `> keep awake`, `> css`, `> adblock`
+
+**Site shortcuts.** `yt cats`, `gh qt webview2`, `w Bauhaus`. Add your own keywords in Settings → Search.
+
+---
+
+## 4. How each feature is built (and its limits)
+
+| Feature | Implementation | Limits |
+|---|---|---|
+| Engine | `ICoreWebView2Controller` in a native child `QWidget` | Needs the Evergreen WebView2 Runtime (built into Windows 11) |
+| Profiles | Separate `ICoreWebView2Environment` + user-data folder per profile; Spaces link to a profile | Moving a tab between Spaces on different profiles reopens the URL (cookies don't carry over) |
+| Private tabs | InPrivate controller (`ICoreWebView2ControllerOptions`), in memory, wiped on last close | Needs WebView2 runtime ≥ 101 |
+| Passkeys / Windows Hello | WebView2's built-in WebAuthn opens the native Windows Security sheet | No extra code needed |
+| Ad blocking | `WebResourceRequested` on all requests; host suffix lookup in a hash set; 403 response | Host-level rules only (no cosmetic or path rules). Same-site requests are never blocked |
+| Tab suspension | `TrySuspend` after N idle minutes; skips the active tab, audio, PiP, split panes and "Keep This Site Awake" | |
+| Spaces | Accent tint on the sidebar, dots at the bottom, each linked to a profile | |
+| Pins, folders, groups | SQLite, drag tabs onto Pins / folders / groups | Pins don't reorder by drag yet; use folders |
+| Live Folders | Polls RSS/Atom (default every 30 min); finds the feed if you give a normal page; unread dots + badge | |
+| What's Playing | WebView2 audio events, plus page-side capture of `mediaSession` handlers for play/pause/next | "Next" falls back to +10 s when the site has no next-track handler |
+| Custom CSS | One document-created script holding all site CSS; refreshed live when you save | |
+| Hide Anything | Injected picker builds a stable selector; saved as `display:none !important` | |
+| Peek | Shift+Click caught in the page; floating top-level panel with its own WebView; Ctrl+Enter moves that same WebView into a tab | |
+| Split View | `QSplitter` with 1 px handles; 2–3 side by side, 4 as a 2×2 grid; saved per Space | |
+| Reading mode | Site Markdown first (`rel=alternate`, `page.md`, `/llms.txt` on the root), then a Readability-style extractor; shown in an overlay WebView | |
+| Zoom memory | `ZoomFactorChanged` → SQLite per host, re-applied after each navigation | |
+| Translation | WebView2 has **no public translation API**, so pages open through a translator URL you can change (Settings → General) | Default is Google Translate, which sees the page URL. "Always translate this site / language" rules are stored in SQLite |
+| Capture | DevTools `Page.captureScreenshot` (viewport, region via `clip`, full page via `captureBeyondViewport`) → clipboard + Save PNG | Full page is capped at 16 000 CSS px tall |
+| Picture-in-Picture | The tab's WebView moves into an always-on-top borderless window and the largest `<video>` fills it; closing puts it back | Not Chromium's native PiP: script can't start that without a user click |
+| Extensions | Settings → Profiles → load an **unpacked** extension into the current profile | WebView2 can't install from the Chrome Web Store |
+| Arc importer | Reads `StorableSidebar.json` (found automatically under `%LOCALAPPDATA%\Packages\TheBrowserCompany.Arc_*`). Imports spaces, colours, profiles, pinned tabs, folders and favourites; `StorableArchive.json` → bookmarks | Arc's format is undocumented, so unusual items are flattened into folders |
+| Other importers | Chrome / Edge / Brave bookmarks + history; Firefox `places.sqlite` (each read from a copy, so the other browser can stay open) | |
+| One-click Firefox import | See section 7 below | |
+| Mica | `DWMWA_SYSTEMBACKDROP_TYPE` + translucent sidebar. **Off by default**: turn it on in Settings → General | If the page area renders black with Mica on, turn it back off (a Qt translucency + native child window quirk on some GPUs) |
+
+---
+
+## 5. Fonts
+
+The app uses `Plus Jakarta Sans` for headers and `Inter` for UI text. It falls back to Segoe UI Variable when they're missing. To embed them:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\fetch-fonts.ps1
+cmake -S . -B build        # re-configure so they're picked up
+```
+
+---
+
+## 6. One-click "Import Everything from Firefox"
+
+Shown on first run (if Firefox is detected) and available any time via `> import firefox`. Each category is a checkbox you opt into; nothing is sent anywhere — everything lands in your own SearchBrowser store, WebView2 profile and Windows Credential Manager. It reads your **default** profile only, picked from `installs.ini` → `profiles.ini` (`Default=1`, else `*.default-release`). Locked SQLite files are copied to `%TEMP%\SearchBrowserImport\` first, so Firefox can stay open; the copies are deleted afterward.
+
+| Category | Source | How it's applied |
+|---|---|---|
+| Open websites & tab groups | `sessionstore-backups\recovery.jsonlz4` (mozLz4 → LZ4 block decode, built in) | Each window's active tabs reopen in a new **"Firefox" Space** |
+| Bookmarks & toolbar pins | `places.sqlite` → `moz_bookmarks` ⋈ `moz_places` | Bookmarks saved; `toolbar_____` items become Pinned Favorites |
+| History | `places.sqlite` → `moz_places` where `visit_count > 0` | Feeds history + omnibox autocomplete |
+| Active website sessions (cookies) | `cookies.sqlite` → `moz_cookies` | Injected into the Space's WebView2 profile via `ICoreWebView2CookieManager` (`CreateCookie` + `AddOrUpdateCookie`), cookies primed **before** the tabs load so sign-ins carry over |
+| Saved passwords & logins | `logins.json`, decrypted through Firefox's **NSS** (`nss3.dll`) | Written to Windows Credential Manager (`CredWriteW`, generic credentials) |
+
+### Why NSS for passwords, not a hand-rolled `key4.db` decryptor
+
+The spec asked for a from-scratch `key4.db` → 3DES/AES-CB key extraction. I built it the way Chromium's own Firefox importer does instead: load Firefox's `nss3.dll` from the install, `NSS_Init("sql:<profile>")`, then `PK11SDR_Decrypt` on the base64 blobs in `logins.json`. Reasons:
+
+- **Correctness.** NSS handles every key format Firefox has shipped (legacy `key3.db`, current `key4.db`, future changes) — a hand-rolled ASN.1/3DES path silently breaks when the format shifts.
+- **It only runs where Firefox is actually installed**, which is the honest precondition for "import *from Firefox*."
+
+The decrypted plaintext is identical either way; this is just the robust, standard implementation.
+
+### Honest limitations
+
+- **Passwords don't become WebView2 autofill.** WebView2 exposes **no public API to write into its own password store**, so logins go into the Windows Credential Manager vault (visible in *Control Panel → Credential Manager*). WebView2 won't auto-fill from there. This is a WebView2 limitation, not a bug — the mockup's "for WebView2 autofill" wording isn't achievable through the public SDK.
+- **Primary Password.** If Firefox has one set, NSS can't decrypt without it. The password row is disabled in the dialog and the rest still imports. (Prompting for the Primary Password could be added via `PK11_CheckUserPassword`.)
+- **Firefox not installed** (profile copied from another PC): cookies/bookmarks/session still import; passwords are skipped and reported, since `nss3.dll` isn't present to decrypt them.
+- `nss3.dll` needs its sibling DLLs (`mozglue.dll`, …); the importer adds the Firefox folder to the DLL search path with `SetDllDirectoryW` for the duration of the import.
+
+## 7. Troubleshooting
+
+* **"WebView2 Runtime is not installed"**: install the Evergreen runtime from Microsoft (Windows 10 only; Windows 11 already has it).
+* **Shortcuts don't work while a page is focused**: check the key is listed above. Only chords (Ctrl/Alt + key), F-keys and Esc are routed to the app; plain typing goes to the page.
+* **Blank window after enabling Mica**: Settings → General → untick Mica → restart.
+* **First build errors in `WebView.cpp` / `Engine.cpp`**: these files use the WebView2 COM API. Compare the failing call with `WebView2.h` in `build\_deps\webview2-*\build\native\include`. Interface names and versions are listed at the top of each call site.

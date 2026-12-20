@@ -1,0 +1,339 @@
+#include "ui/Popovers.h"
+#include "ui/Controls.h"
+#include "ui/Theme.h"
+#include "core/WebView.h"
+#include "features/SiteStore.h"
+#include "storage/Database.h"
+#include <QApplication>
+#include <QDesktopServices>
+#include <QFileInfo>
+#include <QFrame>
+#include <QGraphicsDropShadowEffect>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPlainTextEdit>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QScreen>
+#include <QToolButton>
+#include <QUrl>
+#include <QVBoxLayout>
+
+namespace sb {
+
+static constexpr int kShadowPad = 18;
+
+// ---------------------------------------------------------------- FloatCard
+FloatCard::FloatCard(QWidget* owner, int cardWidth)
+    : QWidget(owner ? owner->window() : nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint),
+      m_cardWidth(cardWidth) {
+    setAttribute(Qt::WA_TranslucentBackground);
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(kShadowPad, kShadowPad, kShadowPad, kShadowPad);
+    auto* card = new QFrame(this);
+    card->setObjectName("Card");
+    card->setStyleSheet("QFrame#Card{border-radius:12px;}");
+    auto* shadow = new QGraphicsDropShadowEffect(card);
+    shadow->setBlurRadius(28);
+    shadow->setOffset(0, 8);
+    shadow->setColor(QColor(0, 0, 0, 46));
+    card->setGraphicsEffect(shadow);
+    outer->addWidget(card);
+    m_body = new QVBoxLayout(card);
+    m_body->setContentsMargins(14, 12, 14, 12);
+    m_body->setSpacing(8);
+    setFixedWidth(cardWidth + 2 * kShadowPad);
+}
+
+void FloatCard::paintEvent(QPaintEvent*) {}
+
+void FloatCard::showAt(const QPoint& p) {
+    adjustSize();
+    QPoint pos(p.x() - kShadowPad, p.y() - kShadowPad);
+    if (QScreen* s = QGuiApplication::screenAt(p)) {
+        const QRect a = s->availableGeometry();
+        pos.setX(std::clamp(pos.x(), a.left(), a.right() - width()));
+        pos.setY(std::clamp(pos.y(), a.top(), a.bottom() - height()));
+    }
+    move(pos);
+    show();
+    raise();
+}
+
+void FloatCard::showAnchoredTopRight(const QRect& r, int margin) {
+    adjustSize();
+    showAt(QPoint(r.right() - m_cardWidth - margin, r.top() + margin));
+}
+
+// ----------------------------------------------------------------- FindPill
+FindPill::FindPill(QWidget* owner) : FloatCard(owner, 320) {
+    auto* row = new QHBoxLayout;
+    row->setSpacing(6);
+    body()->setContentsMargins(10, 8, 8, 8);
+    auto* icon = new QLabel(this);
+    icon->setPixmap(Theme::instance()->glyph(Theme::Search, 14, Theme::instance()->muted()).pixmap(14, 14));
+    row->addWidget(icon);
+    m_edit = new QLineEdit(this);
+    m_edit->setPlaceholderText(tr("Find in page"));
+    m_edit->setStyleSheet("QLineEdit{background:transparent;border:none;padding:2px 0;}"
+                          "QLineEdit:focus{background:transparent;border:none;}");
+    m_edit->installEventFilter(this);
+    row->addWidget(m_edit, 1);
+    m_count = new QLabel(this);
+    m_count->setObjectName("Muted");
+    row->addWidget(m_count);
+    auto mk = [this, row](Theme::Glyph g, const QString& tip) {
+        auto* b = new QToolButton(this);
+        b->setObjectName("Chrome");
+        b->setIcon(Theme::instance()->glyph(g, 14, Theme::instance()->text2()));
+        b->setIconSize({14, 14});
+        b->setFixedSize(24, 24);
+        b->setToolTip(tip);
+        row->addWidget(b);
+        return b;
+    };
+    auto* up = mk(Theme::ChevronDown, tr("Previous (Shift+Enter)"));
+    auto* down = mk(Theme::ChevronDown, tr("Next (Enter)"));
+    {   // up arrow = rotated chevron
+        QPixmap pm = Theme::instance()->glyph(Theme::ChevronDown, 14, Theme::instance()->text2()).pixmap(14, 14);
+        up->setIcon(QIcon(pm.transformed(QTransform().rotate(180))));
+    }
+    auto* close = mk(Theme::Close, tr("Close (Esc)"));
+    body()->addLayout(row);
+    connect(up, &QToolButton::clicked, this, [this] { search(true, false); });
+    connect(down, &QToolButton::clicked, this, [this] { search(false, false); });
+    connect(close, &QToolButton::clicked, this, [this] { clearHighlights(); hide(); });
+    m_debounce.setSingleShot(true);
+    m_debounce.setInterval(120);
+    connect(&m_debounce, &QTimer::timeout, this, [this] { search(false, true); });
+    connect(m_edit, &QLineEdit::textChanged, this, [this] { m_debounce.start(); });
+}
+
+void FindPill::openFor(WebView* view, const QRect& r) {
+    m_view = view;
+    showAnchoredTopRight(r);
+    activateWindow();
+    m_edit->setFocus();
+    m_edit->selectAll();
+}
+
+static QString jsQuote(const QString& s) {
+    QString o = "\"";
+    for (QChar c : s) {
+        if (c == '\\' || c == '"') o += '\\';
+        if (c == '\n') { o += "\\n"; continue; }
+        o += c;
+    }
+    return o + "\"";
+}
+
+void FindPill::search(bool backwards, bool fresh) {
+    if (!m_view) return;
+    const QString q = m_edit->text();
+    if (q.isEmpty()) { clearHighlights(); m_count->clear(); return; }
+    // window.find() selects + scrolls to the match; the count comes from the visible text.
+    const QString js = QString("(function(q,back,fresh){ var s=window.getSelection(); if(fresh) s.removeAllRanges();"
+                               "var ok=window.find(q,false,back,true,false,false,false);"
+                               "var t=(document.body?document.body.innerText:'');"
+                               "var n=0,i=-1,lq=q.toLowerCase(),lt=t.toLowerCase();"
+                               "while((i=lt.indexOf(lq,i+1))!==-1) n++;"
+                               "return ok?n:0;})(%1,%2,%3)")
+                           .arg(jsQuote(q), backwards ? "true" : "false", fresh ? "true" : "false");
+    QPointer<FindPill> self(this);
+    m_view->executeScript(js, [self](const QString& json) {
+        if (!self) return;
+        const int n = com::decodeScriptResult(json).toInt();
+        self->m_count->setText(n > 0 ? tr("%n match(es)", nullptr, n) : tr("No results"));
+    });
+}
+
+void FindPill::clearHighlights() {
+    if (m_view) m_view->executeScript("window.getSelection().removeAllRanges();");
+}
+
+bool FindPill::eventFilter(QObject* o, QEvent* e) {
+    if (o == m_edit && e->type() == QEvent::KeyPress) {
+        auto* k = static_cast<QKeyEvent*>(e);
+        if (k->key() == Qt::Key_Escape) { clearHighlights(); hide(); if (m_view) m_view->focusPage(); return true; }
+        if (k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) {
+            search(k->modifiers() & Qt::ShiftModifier, false);
+            return true;
+        }
+    }
+    return FloatCard::eventFilter(o, e);
+}
+
+void FindPill::keyPressEvent(QKeyEvent* e) {
+    if (e->key() == Qt::Key_Escape) { hide(); return; }
+    FloatCard::keyPressEvent(e);
+}
+
+// ----------------------------------------------------------- BoostsPopover
+static QWidget* toggleRow(const QString& text, ToggleSwitch* sw, QWidget* parent) {
+    auto* w = new QWidget(parent);
+    auto* l = new QHBoxLayout(w);
+    l->setContentsMargins(0, 2, 0, 2);
+    auto* label = new QLabel(text, w);
+    label->setFont(Theme::instance()->uiFont(13, QFont::Medium));
+    l->addWidget(label, 1);
+    l->addWidget(sw);
+    return w;
+}
+
+BoostsPopover::BoostsPopover(QWidget* owner) : FloatCard(owner, 280) {
+    m_title = new QLabel(this);
+    m_title->setFont(Theme::instance()->headerFont(13, QFont::DemiBold));
+    body()->addWidget(m_title);
+
+    m_reader = new ToggleSwitch(this);
+    m_css = new ToggleSwitch(this);
+    m_zap = new ToggleSwitch(this);
+    body()->addWidget(toggleRow(tr("Reader Mode"), m_reader, this));
+    body()->addWidget(toggleRow(tr("Custom CSS"), m_css, this));
+    body()->addWidget(toggleRow(tr("Element Zapper"), m_zap, this));
+
+    m_cssEdit = new QPlainTextEdit(this);
+    m_cssEdit->setPlaceholderText(tr("/* CSS for this site, applied live */\nbody { font-size: 17px; }"));
+    m_cssEdit->setFont(QFont("Cascadia Code", 10));
+    m_cssEdit->setFixedHeight(96);
+    m_cssEdit->setVisible(false);
+    body()->addWidget(m_cssEdit);
+
+    auto* reset = new QPushButton(tr("Reset Page"), this);
+    reset->setToolTip(tr("Remove this site's custom CSS and hidden elements"));
+    body()->addWidget(reset);
+
+    m_save.setSingleShot(true);
+    m_save.setInterval(300);
+    connect(&m_save, &QTimer::timeout, this, [this] {
+        if (!m_host.isEmpty()) SiteStore::instance()->setCss(m_host, m_css->isChecked() ? m_cssEdit->toPlainText() : QString());
+    });
+    connect(m_cssEdit, &QPlainTextEdit::textChanged, this, [this] { if (!m_loading) m_save.start(); });
+    connect(m_css, &QAbstractButton::toggled, this, [this](bool on) {
+        m_cssEdit->setVisible(on);
+        adjustSize();
+        if (m_loading || m_host.isEmpty()) return;
+        const QString key = "boost.css." + m_host;
+        if (on) {                                  // restore what was stashed when it was switched off
+            m_loading = true;
+            m_cssEdit->setPlainText(Database::setting(key).toString());
+            m_loading = false;
+            m_save.start();
+        } else {
+            Database::setSetting(key, m_cssEdit->toPlainText());
+            SiteStore::instance()->setCss(m_host, QString());
+        }
+    });
+    connect(m_reader, &QAbstractButton::toggled, this, [this](bool on) { if (!m_loading) { emit readerToggled(on); } });
+    connect(m_zap, &QAbstractButton::toggled, this, [this](bool on) {
+        if (m_loading || !on) return;
+        hide();
+        m_zap->setChecked(false);
+        emit zapRequested();
+    });
+    connect(reset, &QPushButton::clicked, this, [this] {
+        if (m_host.isEmpty()) return;
+        SiteStore::instance()->clearHideRules(m_host);
+        SiteStore::instance()->setCss(m_host, QString());
+        m_loading = true;
+        m_cssEdit->clear();
+        m_css->setChecked(false);
+        m_loading = false;
+        hide();
+    });
+}
+
+void BoostsPopover::openFor(const QString& host, bool readerOn, const QPoint& anchor) {
+    m_host = host;
+    m_loading = true;
+    m_title->setText(tr("Site Boosts · %1").arg(host.isEmpty() ? tr("this page") : host));
+    m_reader->setChecked(readerOn);
+    const QString css = SiteStore::instance()->css(host);
+    m_css->setChecked(!css.isEmpty());
+    m_cssEdit->setPlainText(css);
+    m_cssEdit->setVisible(!css.isEmpty());
+    m_zap->setChecked(false);
+    m_loading = false;
+    showAt(anchor + QPoint(0, 6));
+    activateWindow();
+}
+
+// ---------------------------------------------------------- DownloadsPill
+static QString humanSize(qint64 b) {
+    if (b < 0) return QObject::tr("…");
+    const double mb = b / 1048576.0;
+    if (mb >= 1024) return QString::number(mb / 1024.0, 'f', 1) + " GB";
+    if (mb >= 1) return QString::number(mb, 'f', mb < 10 ? 1 : 0) + " MB";
+    return QString::number(std::max<qint64>(1, b / 1024)) + " KB";
+}
+
+DownloadsPill::DownloadsPill(QWidget* owner) : FloatCard(owner, 320) {
+    m_title = new QLabel(tr("Downloads"), this);
+    m_title->setFont(Theme::instance()->headerFont(13, QFont::DemiBold));
+    body()->addWidget(m_title);
+    m_hideTimer.setSingleShot(true);
+    m_hideTimer.setInterval(6000);
+    connect(&m_hideTimer, &QTimer::timeout, this, [this] { hide(); });
+}
+
+void DownloadsPill::started(const QString& id, const QString& name, qint64 total, const QRect& r) {
+    auto* box = new QWidget(this);
+    auto* l = new QVBoxLayout(box);
+    l->setContentsMargins(0, 2, 0, 2);
+    l->setSpacing(4);
+    auto* top = new QHBoxLayout;
+    auto* n = new QLabel(QFontMetrics(Theme::instance()->uiFont(13)).elidedText(name, Qt::ElideMiddle, 190), box);
+    n->setFont(Theme::instance()->uiFont(13, QFont::Medium));
+    auto* sub = new QLabel(humanSize(0) + " / " + humanSize(total), box);
+    sub->setObjectName("Muted");
+    top->addWidget(n, 1);
+    top->addWidget(sub);
+    l->addLayout(top);
+    auto* bar = new QProgressBar(box);
+    bar->setTextVisible(false);
+    bar->setRange(0, 1000);
+    l->addWidget(bar);
+    body()->addWidget(box);
+    m_rows.insert(id, {box, sub, bar, name, QString()});
+    m_hideTimer.stop();
+    showAnchoredTopRight(r);
+}
+
+void DownloadsPill::progress(const QString& id, qint64 got, qint64 total) {
+    auto it = m_rows.find(id);
+    if (it == m_rows.end()) return;
+    it->sub->setText(humanSize(got) + " / " + humanSize(total));
+    it->bar->setValue(total > 0 ? int(1000.0 * got / total) : 0);
+}
+
+void DownloadsPill::finished(const QString& id, bool ok, const QString& path) {
+    auto it = m_rows.find(id);
+    if (it == m_rows.end()) return;
+    it->path = path;
+    it->bar->setValue(ok ? 1000 : 0);
+    it->sub->setText(ok ? tr("Open") : tr("Failed"));
+    if (ok) {
+        it->sub->setStyleSheet(QString("color:%1;font-weight:600;").arg(Theme::instance()->accent().name()));
+        it->sub->setCursor(Qt::PointingHandCursor);
+        it->sub->installEventFilter(this);
+        it->sub->setProperty("dlPath", path);
+    }
+    m_hideTimer.start();
+}
+
+bool DownloadsPill::eventFilter(QObject* o, QEvent* e) {
+    if (e->type() == QEvent::MouseButtonRelease) {
+        const QString path = o->property("dlPath").toString();
+        if (!path.isEmpty()) { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); return true; }
+    }
+    return FloatCard::eventFilter(o, e);
+}
+
+void DownloadsPill::enterEvent(QEnterEvent*) { m_hideTimer.stop(); }
+void DownloadsPill::leaveEvent(QEvent*) { m_hideTimer.start(); }
+
+} // namespace sb

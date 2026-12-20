@@ -1,0 +1,379 @@
+#include "ui/QuickSwitcher.h"
+#include "ui/Theme.h"
+#include "features/Search.h"
+#include <QApplication>
+#include <QFocusEvent>
+#include <QFrame>
+#include <QGraphicsDropShadowEffect>
+#include <QKeyEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QScreen>
+#include <QStyledItemDelegate>
+#include <QVBoxLayout>
+
+namespace sb {
+
+// ---------------------------------------------------------------- QuickList
+static constexpr int RoleHeader = Qt::UserRole + 1;
+static constexpr int RoleKindData = Qt::UserRole + 2;
+
+class QuickDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& idx) const override {
+        return {10, idx.data(RoleHeader).toBool() ? 30 : 38};
+    }
+    void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
+        auto* th = Theme::instance();
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        const QRect r = opt.rect.adjusted(6, 1, -6, -1);
+        if (idx.data(RoleHeader).toBool()) {
+            QFont hf = th->headerFont(10, QFont::DemiBold);
+            hf.setLetterSpacing(QFont::AbsoluteSpacing, 0.6);
+            p->setFont(hf);
+            p->setPen(th->muted());
+            p->drawText(r.adjusted(8, 8, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, idx.data().toString().toUpper());
+            p->restore();
+            return;
+        }
+        const bool sel = opt.state & QStyle::State_Selected;
+        if (sel) {
+            QPainterPath path; path.addRoundedRect(r, 9, 9);
+            p->fillPath(path, th->fill());
+        }
+        idx.data(Qt::DecorationRole).value<QIcon>().paint(p, QRect(r.left() + 10, r.center().y() - 8, 16, 16));
+        const QString detail = idx.data(Qt::UserRole).toString();
+        const bool isCmd = idx.data(RoleKindData).toInt() == int(QuickEntry::Cmd);
+        QFont tf = th->uiFont(13, sel ? QFont::Medium : QFont::Normal);
+        QFont df = th->uiFont(isCmd ? 11 : 12, isCmd ? QFont::Medium : QFont::Normal);
+        int detailW = 0;
+        if (!detail.isEmpty())
+            detailW = isCmd ? QFontMetrics(df).horizontalAdvance(detail) + 14
+                            : std::min(QFontMetrics(df).horizontalAdvance(detail) + 8, r.width() / 2);
+        const QRect textR(r.left() + 36, r.top(), r.width() - 48 - detailW, r.height());
+        p->setFont(tf);
+        p->setPen(th->text());
+        p->drawText(textR, Qt::AlignVCenter | Qt::AlignLeft,
+                    QFontMetrics(tf).elidedText(idx.data().toString(), Qt::ElideRight, textR.width()));
+        if (!detail.isEmpty()) {
+            p->setFont(df);
+            if (isCmd) {   // right-aligned shortcut badge
+                const QRect br(r.right() - detailW - 6, r.center().y() - 10, detailW, 20);
+                p->setPen(Qt::NoPen);
+                p->setBrush(sel ? th->surface() : th->fill());
+                p->drawRoundedRect(br, 6, 6);
+                p->setPen(th->text2());
+                p->drawText(br, Qt::AlignCenter, detail);
+            } else {
+                p->setPen(th->muted());
+                p->drawText(QRect(r.right() - detailW - 8, r.top(), detailW, r.height()), Qt::AlignVCenter | Qt::AlignRight,
+                            QFontMetrics(df).elidedText(detail, Qt::ElideMiddle, detailW));
+            }
+        }
+        p->restore();
+    }
+};
+
+QuickList::QuickList(QWidget* parent) : QListWidget(parent) {
+    setObjectName("Popup");
+    setItemDelegate(new QuickDelegate(this));
+    setFocusPolicy(Qt::NoFocus);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    setUniformItemSizes(false);
+    setMouseTracking(true);
+}
+
+static QString sectionName(QuickEntry::Kind k) {
+    switch (k) {
+    case QuickEntry::Tab: return QObject::tr("Open Tabs");
+    case QuickEntry::Pin: return QObject::tr("Pinned");
+    case QuickEntry::History: return QObject::tr("History");
+    case QuickEntry::Bookmark: return QObject::tr("Bookmarks");
+    case QuickEntry::Cmd: return QObject::tr("Actions");
+    case QuickEntry::Go:
+    case QuickEntry::Search:
+    case QuickEntry::Suggestion: return QObject::tr("Search");
+    }
+    return {};
+}
+
+void QuickList::setEntries(const QList<QuickEntry>& entries) {
+    m_entries = entries;
+    m_rows.clear();
+    clear();
+    QString lastSection;
+    for (int i = 0; i < entries.size(); ++i) {
+        const auto& e = entries[i];
+        if (m_sections) {
+            const QString sec = sectionName(e.kind);
+            if (sec != lastSection) {
+                lastSection = sec;
+                auto* h = new QListWidgetItem(sec);
+                h->setData(RoleHeader, true);
+                h->setFlags(Qt::ItemIsEnabled);
+                addItem(h);
+                m_rows.push_back(-1);
+            }
+        }
+        auto* it = new QListWidgetItem(e.icon, e.title);
+        it->setData(Qt::UserRole, e.detail);
+        it->setData(RoleKindData, int(e.kind));
+        addItem(it);
+        m_rows.push_back(i);
+    }
+    for (int r = 0; r < count(); ++r) if (m_rows[r] >= 0) { setCurrentRow(r); break; }
+}
+
+QuickEntry QuickList::entry(int row) const {
+    if (row < 0 || row >= m_rows.size() || m_rows[row] < 0) return {};
+    return m_entries[m_rows[row]];
+}
+
+void QuickList::step(int delta) {
+    if (!count()) return;
+    int r = currentRow();
+    for (int n = 0; n < count(); ++n) {
+        r = (r + delta + count()) % count();
+        if (m_rows[r] >= 0) break;
+    }
+    setCurrentRow(r);
+}
+
+// ------------------------------------------------------------------ Omnibox
+Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
+    setObjectName("Omnibox");
+    setPlaceholderText(tr("Search or enter address"));
+    setClearButtonEnabled(false);
+    setFont(Theme::instance()->uiFont(13));
+
+    // Leading padlock / site-info, trailing Boost + Reader quick actions.
+    auto* th = Theme::instance();
+    m_lock = addAction(th->glyph(Theme::Lock, 14, th->muted()), QLineEdit::LeadingPosition);
+    m_lock->setToolTip(tr("Site information"));
+    m_boost = addAction(th->glyph(Theme::Boost, 14, th->muted()), QLineEdit::TrailingPosition);
+    m_boost->setToolTip(tr("Site Boosts (Ctrl+Shift+H)"));
+    m_reader = addAction(th->glyph(Theme::Reading, 14, th->muted()), QLineEdit::TrailingPosition);
+    m_reader->setToolTip(tr("Reader Mode (Ctrl+Shift+R)"));
+    connect(m_boost, &QAction::triggered, this, &Omnibox::boostClicked);
+    connect(m_reader, &QAction::triggered, this, &Omnibox::readerClicked);
+    connect(m_lock, &QAction::triggered, this, &Omnibox::boostClicked);
+    connect(th, &Theme::changed, this, [this] {
+        auto* t = Theme::instance();
+        m_boost->setIcon(t->glyph(Theme::Boost, 14, t->muted()));
+        m_reader->setIcon(t->glyph(Theme::Reading, 14, t->muted()));
+        m_lock->setIcon(t->glyph(m_url.scheme() == "https" ? Theme::Lock : Theme::Globe, 14, t->muted()));
+    });
+
+    m_popupWin = new QWidget(nullptr, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    m_popupWin->setAttribute(Qt::WA_TranslucentBackground);
+    m_popupWin->setAttribute(Qt::WA_ShowWithoutActivating);
+    auto* lay = new QVBoxLayout(m_popupWin);
+    lay->setContentsMargins(0, 0, 0, 0);
+    m_list = new QuickList(m_popupWin);
+    lay->addWidget(m_list);
+    connect(m_list, &QListWidget::itemClicked, this, [this] { activate(false); });
+
+    m_debounce.setSingleShot(true);
+    m_debounce.setInterval(110);
+    connect(&m_debounce, &QTimer::timeout, this, [this] { Search::instance()->requestSuggestions(text()); });
+    connect(Search::instance(), &Search::suggestionsReady, this, [this](const QString& forText, const QStringList& s) {
+        if (forText != text() || !hasFocus()) return;
+        m_suggestions = s;
+        refresh();
+    });
+    connect(this, &QLineEdit::textEdited, this, [this] {
+        m_suggestions.clear();
+        refresh();
+        m_debounce.start();
+    });
+}
+
+void Omnibox::setCurrentUrl(const QUrl& url) {
+    m_url = url;
+    auto* th = Theme::instance();
+    m_lock->setIcon(th->glyph(url.scheme() == "https" ? Theme::Lock : Theme::Globe, 14, th->muted()));
+    m_lock->setVisible(!url.isEmpty());
+    m_boost->setVisible(url.scheme().startsWith("http"));
+    m_reader->setVisible(url.scheme().startsWith("http"));
+    if (!hasFocus()) {
+        // Idle: show just the domain; focusing reveals the full address for editing.
+        QString shown;
+        if (!url.isEmpty()) {
+            shown = url.scheme().startsWith("http") ? url.host() : url.toDisplayString(QUrl::RemoveUserInfo);
+            if (shown.startsWith("www.")) shown = shown.mid(4);
+        }
+        setText(shown);
+        setCursorPosition(0);
+    }
+}
+
+void Omnibox::focusAndSelect() {
+    setFocus(Qt::ShortcutFocusReason);
+    selectAll();
+}
+
+void Omnibox::focusInEvent(QFocusEvent* e) {
+    if (!m_url.isEmpty()) setText(m_url.toDisplayString(QUrl::RemoveUserInfo));
+    QLineEdit::focusInEvent(e);
+    QTimer::singleShot(0, this, &QLineEdit::selectAll);
+}
+
+void Omnibox::focusOutEvent(QFocusEvent* e) {
+    QLineEdit::focusOutEvent(e);
+    m_popupWin->hide();
+    setCurrentUrl(m_url);
+}
+
+void Omnibox::positionPopup() {
+    const int rows = std::min(m_list->count(), 9);
+    const int w = std::max(width(), 420);
+    m_popupWin->resize(w, rows * 36 + 14);
+    QPoint pos = mapToGlobal(QPoint(0, height() + 4));
+    if (QScreen* s = screen()) {
+        const QRect avail = s->availableGeometry();
+        if (pos.x() + w > avail.right()) pos.setX(avail.right() - w);
+    }
+    m_popupWin->move(pos);
+}
+
+void Omnibox::refresh() {
+    if (text().trimmed().isEmpty()) { m_popupWin->hide(); return; }
+    m_list->setEntries(buildQuickEntries(text(), m_suggestions, m_tabs, true));
+    if (!m_list->count()) { m_popupWin->hide(); return; }
+    positionPopup();
+    m_popupWin->show();
+    m_popupWin->raise();
+}
+
+void Omnibox::activate(bool newTab) {
+    QuickEntry e = m_popupWin->isVisible() && m_list->currentRow() >= 0 ? m_list->entry(m_list->currentRow())
+                                                                        : QuickEntry{};
+    if (e.title.isEmpty()) {
+        const auto r = Search::instance()->resolve(text());
+        if (r.kind == Search::Resolved::Command) e = {QuickEntry::Cmd, r.command, {}, QString(), {}};
+        else e = {QuickEntry::Go, text(), {}, r.url.toString(), {}};
+    }
+    // "> new space Work": keep what the user typed as the command text
+    if (e.kind == QuickEntry::Cmd && text().trimmed().startsWith('>')) e.title = text().trimmed().mid(1).trimmed();
+    m_popupWin->hide();
+    emit entryActivated(e, newTab);
+    clearFocus();
+}
+
+void Omnibox::keyPressEvent(QKeyEvent* e) {
+    switch (e->key()) {
+    case Qt::Key_Down: if (m_popupWin->isVisible()) { m_list->step(1); return; } break;
+    case Qt::Key_Up: if (m_popupWin->isVisible()) { m_list->step(-1); return; } break;
+    case Qt::Key_Return:
+    case Qt::Key_Enter: activate(e->modifiers() & Qt::AltModifier); return;
+    case Qt::Key_Escape:
+        if (m_popupWin->isVisible()) m_popupWin->hide();
+        else { setCurrentUrl(m_url); clearFocus(); }
+        return;
+    default: break;
+    }
+    QLineEdit::keyPressEvent(e);
+}
+
+// ----------------------------------------------------------- CommandPalette
+CommandPalette::CommandPalette(QWidget* owner)
+    : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint), m_owner(owner) {
+    setAttribute(Qt::WA_TranslucentBackground);
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(24, 24, 24, 24);
+    auto* card = new QFrame(this);
+    card->setObjectName("Card");
+    auto* shadow = new QGraphicsDropShadowEffect(card);
+    shadow->setBlurRadius(40);
+    shadow->setOffset(0, 12);
+    shadow->setColor(QColor(0, 0, 0, 56));
+    card->setGraphicsEffect(shadow);
+    outer->addWidget(card);
+    auto* lay = new QVBoxLayout(card);
+    lay->setContentsMargins(10, 10, 10, 10);
+    lay->setSpacing(8);
+    m_edit = new QLineEdit(card);
+    m_edit->setObjectName("Omnibox");
+    m_edit->setPlaceholderText(tr("Search, enter a URL, switch tabs, or type > for commands"));
+    m_edit->setFont(Theme::instance()->uiFont(15));
+    m_edit->setMinimumHeight(40);
+    m_edit->installEventFilter(this);
+    lay->addWidget(m_edit);
+    card->setStyleSheet("QFrame#Card{border-radius:14px;}");
+    m_list = new QuickList(card);
+    m_list->setSections(true);
+    m_list->setStyleSheet("QListWidget#Popup{border:none;padding:0;background:transparent;}");
+    lay->addWidget(m_list);
+    connect(m_list, &QListWidget::itemClicked, this, [this] {
+        hide();
+        emit entryActivated(m_list->entry(m_list->currentRow()), false);
+    });
+
+    m_debounce.setSingleShot(true);
+    m_debounce.setInterval(110);
+    connect(&m_debounce, &QTimer::timeout, this, [this] { Search::instance()->requestSuggestions(m_edit->text()); });
+    connect(Search::instance(), &Search::suggestionsReady, this, [this](const QString& forText, const QStringList& s) {
+        if (!isVisible() || forText != m_edit->text()) return;
+        m_suggestions = s;
+        refresh();
+    });
+    connect(m_edit, &QLineEdit::textEdited, this, [this] { m_suggestions.clear(); refresh(); m_debounce.start(); });
+}
+
+void CommandPalette::open(const QString& initial) {
+    const QRect g = m_owner->window()->frameGeometry();
+    const int w = std::min(560, g.width() - 80);
+    resize(w + 48, 500);
+    move(g.center().x() - width() / 2, g.top() + g.height() / 6);
+    m_edit->setText(initial);
+    m_suggestions.clear();
+    refresh();
+    show();
+    raise();
+    activateWindow();
+    m_edit->setFocus();
+    m_edit->selectAll();
+}
+
+void CommandPalette::refresh() {
+    m_list->setEntries(buildQuickEntries(m_edit->text(), m_suggestions, m_tabs, true));
+}
+
+void CommandPalette::paintEvent(QPaintEvent*) {}
+
+bool CommandPalette::eventFilter(QObject* o, QEvent* e) {
+    if (o == m_edit && e->type() == QEvent::KeyPress) {
+        auto* k = static_cast<QKeyEvent*>(e);
+        switch (k->key()) {
+        case Qt::Key_Escape: hide(); return true;
+        case Qt::Key_Down: m_list->step(1); return true;
+        case Qt::Key_Up: m_list->step(-1); return true;
+        case Qt::Key_Tab: m_list->step(1); return true;
+        case Qt::Key_Return:
+        case Qt::Key_Enter: {
+            QuickEntry entry = m_list->entry(m_list->currentRow());
+            if (entry.title.isEmpty()) {
+                const auto r = Search::instance()->resolve(m_edit->text());
+                entry = r.kind == Search::Resolved::Command ? QuickEntry{QuickEntry::Cmd, r.command, {}, {}, {}}
+                                                            : QuickEntry{QuickEntry::Go, m_edit->text(), {}, r.url.toString(), {}};
+            }
+            if (entry.kind == QuickEntry::Cmd && m_edit->text().trimmed().startsWith('>'))
+                entry.title = m_edit->text().trimmed().mid(1).trimmed();
+            hide();
+            emit entryActivated(entry, k->modifiers() & Qt::AltModifier);
+            return true;
+        }
+        default: break;
+        }
+    }
+    if (o == m_edit && e->type() == QEvent::FocusOut) {
+        // Clicking outside closes the switcher (unless focus moved into the list).
+        QTimer::singleShot(0, this, [this] { if (!isActiveWindow()) hide(); });
+    }
+    return QWidget::eventFilter(o, e);
+}
+
+} // namespace sb

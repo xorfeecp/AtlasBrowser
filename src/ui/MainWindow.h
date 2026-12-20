@@ -1,0 +1,167 @@
+#pragma once
+#include "core/ComUtil.h"
+#include "ui/Sidebar.h"
+#include "features/FirefoxImporter.h"
+#include <QHash>
+#include <QJsonObject>
+#include <QPointer>
+#include <QTimer>
+#include <QUrl>
+#include <QWidget>
+
+class QStackedWidget;
+class QTabBar;
+class QHBoxLayout;
+class QLabel;
+class QToolButton;
+
+namespace sb {
+
+class BrowserTab;
+class WebView;
+class Omnibox;
+class CommandPalette;
+class MediaPill;
+class SplitView;
+class PeekWindow;
+class PipWindow;
+class LiveFolderWorker;
+class FindPill;
+class FirefoxImportCard;
+class BoostsPopover;
+class DownloadsPill;
+class WindowControls;
+struct QuickEntry;
+
+class MainWindow : public QWidget {
+    Q_OBJECT
+public:
+    MainWindow();
+    ~MainWindow() override;
+
+    BrowserTab* newTab(const QUrl& url = {}, bool activate = true, bool inPrivate = false);
+    void openUrl(const QUrl& url, bool inNewTab);
+
+protected:
+    void closeEvent(QCloseEvent*) override;
+    void changeEvent(QEvent*) override;
+    bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
+    void showEvent(QShowEvent*) override;
+
+private:
+    // setup
+    void buildUi();
+    void registerCommands();
+    void addCommand(const QString& id, const QString& title, const QStringList& aliases,
+                    const QKeySequence& key, std::function<void(const QString&)> fn,
+                    const QList<QKeySequence>& extraKeys = {});
+    bool routeShortcut(const QKeySequence& k);
+
+    // tabs
+    void addTab(BrowserTab* tab, bool activate);
+    void wireTab(BrowserTab* tab);
+    void wireView(BrowserTab* tab, WebView* view);
+    void activateTab(BrowserTab* tab);
+    void closeTab(BrowserTab* tab);
+    BrowserTab* tabById(const QString& id) const;
+    QList<BrowserTab*> spaceTabs(const QString& spaceId) const;
+    QList<BrowserTab*> currentTabs() const;
+    WebView* activeView() const;
+    void cycleTab(int delta);
+    void openPin(const QString& pinId, bool newTab);
+    void showTabMenu(BrowserTab* tab, const QPoint& globalPos);
+    void pinTab(BrowserTab* tab, const QString& folderId, bool favorite = false);
+    void handleNewWindow(BrowserTab* source, const QUrl& url, com::ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args);
+    void handleWebMessage(BrowserTab* tab, const QJsonObject& msg);
+
+    // spaces & layout
+    void switchSpace(const QString& spaceId);
+    void showCurrent();
+    void scheduleRebuild();
+    void rebuildChrome();
+    void toggleSidebarFold();
+    void setTopTabs(bool on);
+    void setSidebarDrawer(bool drawer);
+    void pollDrawer();
+    QRect contentGlobalRect() const;
+    void updateNavState();
+
+    // split view
+    SplitView* splitFor(const QString& spaceId) const { return m_splits.value(spaceId); }
+    void splitAdd(BrowserTab* other = nullptr);
+    void unsplit();
+    void saveSplit(const QString& spaceId);
+    void restoreSplit(const QString& spaceId);
+    void showSplitDropZone(const QString& tabId);
+
+    // page tools
+    void toggleReader();
+    void openFind();
+    void openBoosts();
+    void applyMargins();
+    void startHidePicker();
+    void restoreHidden();
+    void editSiteCss();
+    void capture(const QString& mode);            // "visible" | "region" | "full"
+    void togglePip();
+    void zoomStep(int dir);
+    void translatePage(bool always);
+    void maybeAutoTranslate(BrowserTab* tab, const QString& lang);
+    void peek(BrowserTab* from, const QUrl& url);
+    void runImport(const QString& what);
+    void openFirefoxOnboarding();
+    void runFirefoxImport(const FirefoxImporter::Detection& det, const FirefoxImporter::Options& opts, FirefoxImportCard* card);          // one-click "Import Everything from Firefox"
+    void openSettings();
+    void suspendTick();
+
+    // session
+    void saveSession();
+    void restoreSession();
+
+    void onQuickEntry(const QuickEntry& e, bool newTab);
+    void toast(const QString& text);
+
+    Sidebar* m_sidebar = nullptr;
+    QWidget* m_central = nullptr;
+    QHBoxLayout* m_hbox = nullptr;
+    QWidget* m_topBar = nullptr;
+    QHBoxLayout* m_topOmniSlot = nullptr;
+    QHBoxLayout* m_topPins = nullptr;
+    QHBoxLayout* m_topMediaSlot = nullptr;
+    QTabBar* m_topTabs = nullptr;
+    QToolButton* m_topSpaceBtn = nullptr;
+    QWidget* m_contentFrame = nullptr;
+    QStackedWidget* m_stack = nullptr;
+    QWidget* m_empty = nullptr;
+    QLabel* m_toast = nullptr;
+    Omnibox* m_omnibox = nullptr;
+    CommandPalette* m_palette = nullptr;
+    MediaPill* m_media = nullptr;
+    LiveFolderWorker* m_feeds = nullptr;
+
+    QList<BrowserTab*> m_tabs;
+    QPointer<BrowserTab> m_active;
+    QHash<QString, QString> m_activeBySpace;       // space -> tab id
+    QHash<QString, SplitView*> m_splits;           // space -> split
+    QHash<BrowserTab*, QUrl> m_markdownHints;
+    QHash<BrowserTab*, QString> m_pageLang;
+    QList<QUrl> m_closedUrls;
+    QPointer<PeekWindow> m_peek;
+    QPointer<PipWindow> m_pip;
+    QPointer<QWidget> m_dropZone;
+
+    QWidget* m_titleBar = nullptr;
+    WindowControls* m_winControls = nullptr;
+    FindPill* m_find = nullptr;
+    BoostsPopover* m_boosts = nullptr;
+    DownloadsPill* m_downloads = nullptr;
+    bool m_topTabsMode = false;
+    bool m_drawer = false;
+    bool m_restoring = false;
+    QTimer m_rebuildTimer;
+    QTimer m_suspendTimer;
+    QTimer m_drawerTimer;
+    QTimer m_toastTimer;
+};
+
+} // namespace sb

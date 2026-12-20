@@ -1,0 +1,44 @@
+name: Build Windows exe
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.*'
+          arch: win64_msvc2022_64
+          cache: true
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Configure and build
+        shell: cmd
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+      - name: Bundle Qt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build\SearchBrowser.exe dist\
+          Get-ChildItem build -Filter WebView2Loader.dll -Recurse | Select-Object -First 1 | Copy-Item -Destination dist\ -ErrorAction SilentlyContinue
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist\SearchBrowser.exe
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\* -DestinationPath SearchBrowser-win64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SearchBrowser-win64
+          path: SearchBrowser-win64.zip
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          files: SearchBrowser-win64.zip

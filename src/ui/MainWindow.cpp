@@ -1,0 +1,1541 @@
+#include "ui/MainWindow.h"
+#include "ui/Controls.h"
+#include "ui/FirefoxImportCard.h"
+#include "ui/Popovers.h"
+#include <QStyle>
+#ifdef _WIN32
+#include <windows.h>
+#include <windowsx.h>
+#endif
+#include "core/AdBlocker.h"
+#include "core/WebView.h"
+#include "features/Commands.h"
+#include "features/FaviconCache.h"
+#include "features/Importers.h"
+#include "features/LiveFolderWorker.h"
+#include "features/Reader.h"
+#include "features/Search.h"
+#include "features/SiteStore.h"
+#include "model/Workspace.h"
+#include "storage/Database.h"
+#include "ui/BrowserTab.h"
+#include "ui/Dialogs.h"
+#include "ui/MediaPill.h"
+#include "ui/OnboardingDialog.h"
+#include "ui/Overlays.h"
+#include "features/FirefoxImporter.h"
+#include "ui/QuickSwitcher.h"
+#include "ui/SplitView.h"
+#include "ui/Theme.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QCursor>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QImage>
+#include <QLocale>
+#include <QSignalBlocker>
+#include <algorithm>
+#include <QCloseEvent>
+#include <QDragEnterEvent>
+#include <QFile>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QPainter>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace sb {
+
+static QString resText(const QString& p) {
+    QFile f(p);
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+// Drop target shown over the page while a tab is dragged from the sidebar.
+class SplitDropZone : public QWidget {
+public:
+    std::function<void(const QString&)> onDrop;
+    explicit SplitDropZone(QWidget* owner)
+        : QWidget(owner->window(), Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint) {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_ShowWithoutActivating);
+        setAcceptDrops(true);
+    }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRect half(width() / 2, 0, width() / 2, height());
+        QColor a = Theme::instance()->accent();
+        a.setAlpha(m_hot ? 90 : 40);
+        p.fillRect(rect(), QColor(0, 0, 0, 30));
+        p.setBrush(a);
+        p.setPen(QPen(Theme::instance()->accent().darker(120), 2, Qt::DashLine));
+        p.drawRoundedRect(half.adjusted(12, 12, -12, -12), 14, 14);
+        p.setPen(Qt::white);
+        p.setFont(Theme::instance()->headerFont(16));
+        p.drawText(half, Qt::AlignCenter, QObject::tr("Drop to Split View"));
+    }
+    void dragEnterEvent(QDragEnterEvent* e) override {
+        if (e->mimeData()->hasFormat("application/x-sb-tab")) { e->acceptProposedAction(); m_hot = true; update(); }
+    }
+    void dragLeaveEvent(QDragLeaveEvent*) override { m_hot = false; update(); }
+    void dropEvent(QDropEvent* e) override {
+        const QString id = QString::fromUtf8(e->mimeData()->data("application/x-sb-tab"));
+        e->acceptProposedAction();
+        hide();
+        if (onDrop) onDrop(id);
+    }
+private:
+    bool m_hot = false;
+};
+
+// ======================================================================= ctor
+MainWindow::MainWindow() {
+    setWindowTitle("Search");
+    setObjectName("Main");
+    setAttribute(Qt::WA_StyledBackground);
+    setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+    setMinimumSize(720, 480);
+    buildUi();
+    registerCommands();
+    WebView::s_acceleratorHandler = [this](const QKeySequence& k) { return routeShortcut(k); };
+
+    m_rebuildTimer.setSingleShot(true);
+    m_rebuildTimer.setInterval(30);
+    connect(&m_rebuildTimer, &QTimer::timeout, this, &MainWindow::rebuildChrome);
+
+    m_suspendTimer.start(60 * 1000);
+    connect(&m_suspendTimer, &QTimer::timeout, this, &MainWindow::suspendTick);
+    m_drawerTimer.setInterval(120);
+    connect(&m_drawerTimer, &QTimer::timeout, this, &MainWindow::pollDrawer);
+
+    auto* ws = Workspace::instance();
+    connect(ws, &Workspace::pinsChanged, this, &MainWindow::scheduleRebuild);
+    connect(ws, &Workspace::groupsChanged, this, &MainWindow::scheduleRebuild);
+    connect(ws, &Workspace::feedChanged, this, &MainWindow::scheduleRebuild);
+    connect(ws, &Workspace::spacesChanged, this, [this] {
+        // A space may have been deleted: drop its tabs.
+        for (auto* t : QList<BrowserTab*>(m_tabs))
+            if (Workspace::instance()->space(t->spaceId()).id.isEmpty()) closeTab(t);
+        Theme::instance()->setAccent(Workspace::instance()->currentSpace().color);
+        scheduleRebuild();
+    });
+    connect(ws, &Workspace::currentSpaceChanged, this, &MainWindow::switchSpace);
+    connect(FaviconCache::instance(), &FaviconCache::updated, this, &MainWindow::scheduleRebuild);
+    connect(SiteStore::instance(), &SiteStore::stylesChanged, this, [this] {
+        for (auto* t : m_tabs) if (t->view()) t->view()->refreshSiteStyles();
+    });
+    connect(Theme::instance(), &Theme::changed, this, [this] {
+        Theme::instance()->applyWindowEffects(this);
+        scheduleRebuild();
+    });
+
+    m_feeds = new LiveFolderWorker(this);
+    m_feeds->start();
+
+    Theme::instance()->setAccent(ws->currentSpace().color);
+    restoreSession();
+    setTopTabs(Database::setting("ui.topTabs", false).toBool());
+    const int sbMode = Database::setting("ui.sidebarMode", 0).toInt();
+    if (sbMode == 1) m_sidebar->setMode(Sidebar::Mode::Compact);
+    else if (sbMode == 2) setSidebarDrawer(true);
+
+    resize(Database::setting("ui.width", 1280).toInt(), Database::setting("ui.height", 820).toInt());
+    Theme::instance()->applyWindowEffects(this);
+    showCurrent();
+
+    // First run: offer a one-click Firefox import (detection runs off the hot path).
+    if (!Database::setting("onboard.done", false).toBool()) {
+        Database::setSetting("onboard.done", true);
+        QTimer::singleShot(500, this, [this] {
+            if (FirefoxImporter::detect().found) openFirefoxOnboarding();
+        });
+    }
+}
+
+MainWindow::~MainWindow() { WebView::s_acceleratorHandler = nullptr; }
+
+void MainWindow::buildUi() {
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+
+    // ---- 34px title strip: drag area + window controls (the sidebar sits right under it)
+    m_titleBar = new QWidget(this);
+    m_titleBar->setObjectName("TitleBar");
+    m_titleBar->setAttribute(Qt::WA_StyledBackground);
+    m_titleBar->setFixedHeight(34);
+    auto* tbl = new QHBoxLayout(m_titleBar);
+    tbl->setContentsMargins(14, 0, 4, 0);
+    tbl->setSpacing(0);
+    auto* brand = new QLabel(tr("Search"), m_titleBar);
+    brand->setFont(Theme::instance()->headerFont(12, QFont::DemiBold));
+    brand->setStyleSheet(QString("color:%1;").arg(Theme::instance()->text2().name()));
+    tbl->addWidget(brand);
+    tbl->addStretch(1);
+    m_winControls = new WindowControls(this, m_titleBar);
+    tbl->addWidget(m_winControls);
+    root->addWidget(m_titleBar);
+
+    // ---- top bar (tabs-on-top layout)
+    m_topBar = new QWidget(this);
+    m_topBar->setObjectName("TopBar");
+    m_topBar->setAttribute(Qt::WA_StyledBackground);
+    auto* tb = new QVBoxLayout(m_topBar);
+    tb->setContentsMargins(8, 6, 8, 0);
+    tb->setSpacing(2);
+    auto* row1 = new QHBoxLayout;
+    auto mk = [this](Theme::Glyph g, const QString& tip, auto fn) {
+        auto* b = new QToolButton(m_topBar);
+        b->setObjectName("Chrome");
+        b->setIcon(Theme::instance()->glyph(g, 16));
+        b->setToolTip(tip);
+        b->setFixedSize(28, 28);
+        connect(b, &QToolButton::clicked, this, fn);
+        return b;
+    };
+    row1->addWidget(mk(Theme::Back, tr("Back"), [this] { if (auto* v = activeView()) v->goBack(); }));
+    row1->addWidget(mk(Theme::Forward, tr("Forward"), [this] { if (auto* v = activeView()) v->goForward(); }));
+    row1->addWidget(mk(Theme::Refresh, tr("Reload"), [this] { if (auto* v = activeView()) v->reload(); }));
+    m_topOmniSlot = new QHBoxLayout;
+    row1->addLayout(m_topOmniSlot, 1);
+    m_topMediaSlot = new QHBoxLayout;
+    row1->addLayout(m_topMediaSlot);
+    m_topSpaceBtn = new QToolButton(m_topBar);
+    m_topSpaceBtn->setObjectName("Chrome");
+    m_topSpaceBtn->setPopupMode(QToolButton::InstantPopup);
+    m_topSpaceBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    row1->addWidget(m_topSpaceBtn);
+    row1->addWidget(mk(Theme::Settings, tr("Settings"), [this] { openSettings(); }));
+    tb->addLayout(row1);
+    auto* row2 = new QHBoxLayout;
+    row2->setSpacing(2);
+    m_topPins = new QHBoxLayout;
+    m_topPins->setSpacing(2);
+    row2->addLayout(m_topPins);
+    m_topTabs = new QTabBar(m_topBar);
+    m_topTabs->setObjectName("TopTabs");
+    m_topTabs->setTabsClosable(true);
+    m_topTabs->setMovable(false);
+    m_topTabs->setExpanding(false);
+    m_topTabs->setDrawBase(false);
+    m_topTabs->setElideMode(Qt::ElideRight);
+    m_topTabs->setUsesScrollButtons(true);
+    connect(m_topTabs, &QTabBar::tabBarClicked, this, [this](int i) {
+        if (i >= 0) activateTab(tabById(m_topTabs->tabData(i).toString()));
+    });
+    connect(m_topTabs, &QTabBar::tabCloseRequested, this, [this](int i) { closeTab(tabById(m_topTabs->tabData(i).toString())); });
+    m_topTabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_topTabs, &QTabBar::customContextMenuRequested, this, [this](const QPoint& p) {
+        const int i = m_topTabs->tabAt(p);
+        if (i >= 0) showTabMenu(tabById(m_topTabs->tabData(i).toString()), m_topTabs->mapToGlobal(p));
+    });
+    row2->addWidget(m_topTabs, 1);
+    row2->addWidget(mk(Theme::Add, tr("New Tab (Ctrl+T)"), [this] { newTab(); m_omnibox->focusAndSelect(); }));
+    tb->addLayout(row2);
+    root->addWidget(m_topBar);
+
+    // ---- sidebar + content
+    m_central = new QWidget(this);
+    m_hbox = new QHBoxLayout(m_central);
+    m_hbox->setContentsMargins(0, 0, 6, 6);
+    m_hbox->setSpacing(0);
+    root->addWidget(m_central, 1);
+
+    m_sidebar = new Sidebar(m_central);
+    m_hbox->addWidget(m_sidebar);
+
+    m_contentFrame = new QWidget(m_central);
+    m_contentFrame->setObjectName("ContentFrame");
+    m_contentFrame->setAttribute(Qt::WA_StyledBackground);
+    auto* cf = new QVBoxLayout(m_contentFrame);
+    cf->setContentsMargins(1, 1, 1, 1);
+    m_stack = new QStackedWidget(m_contentFrame);
+    cf->addWidget(m_stack);
+    m_hbox->addWidget(m_contentFrame, 1);
+    connect(m_stack, &QStackedWidget::currentChanged, this, [this] {
+        const bool split = qobject_cast<SplitView*>(m_stack->currentWidget()) != nullptr;
+        m_contentFrame->setProperty("split", split);
+        m_contentFrame->layout()->setContentsMargins(split ? 0 : 1, split ? 0 : 1, split ? 0 : 1, split ? 0 : 1);
+        m_contentFrame->style()->unpolish(m_contentFrame);
+        m_contentFrame->style()->polish(m_contentFrame);
+    });
+
+    m_empty = new QWidget(m_stack);
+    auto* el = new QVBoxLayout(m_empty);
+    auto* hint = new QLabel(tr("<div style='font-size:22px;font-weight:600'>Search</div>"
+                               "<div style='margin-top:8px'>Ctrl+L to search or type an address · Ctrl+K for everything else</div>"),
+                            m_empty);
+    hint->setAlignment(Qt::AlignCenter);
+    hint->setStyleSheet(QString("color:%1;").arg(Theme::instance()->muted().name()));
+    el->addWidget(hint);
+    m_stack->addWidget(m_empty);
+
+    // ---- omnibox, palette, media
+    m_omnibox = new Omnibox(this);
+    auto tabsProvider = [this] {
+        QList<OpenTabInfo> out;
+        for (auto* t : m_tabs) {
+            const QString space = Workspace::instance()->space(t->spaceId()).name;
+            out.push_back({t->id(), t->title() + (t->spaceId() == Workspace::instance()->currentSpaceId() ? QString() : "  ·  " + space),
+                           t->url().toString(), t->icon()});
+        }
+        return out;
+    };
+    m_omnibox->setTabsProvider(tabsProvider);
+    connect(m_omnibox, &Omnibox::entryActivated, this, &MainWindow::onQuickEntry);
+    connect(m_omnibox, &Omnibox::boostClicked, this, &MainWindow::openBoosts);
+    connect(m_omnibox, &Omnibox::readerClicked, this, &MainWindow::toggleReader);
+    m_palette = new CommandPalette(this);
+    m_palette->setTabsProvider(tabsProvider);
+    connect(m_palette, &CommandPalette::entryActivated, this, &MainWindow::onQuickEntry);
+    m_media = new MediaPill(this);
+    connect(m_media, &MediaPill::jumpToTab, this, [this](BrowserTab* t) {
+        if (t->spaceId() != Workspace::instance()->currentSpaceId()) Workspace::instance()->setCurrentSpace(t->spaceId());
+        activateTab(t);
+    });
+    m_sidebar->omniboxSlot()->addWidget(m_omnibox);
+    m_sidebar->mediaSlot()->addWidget(m_media);
+
+    // ---- toast
+    m_toast = new QLabel(nullptr, Qt::ToolTip | Qt::FramelessWindowHint);
+    m_toast->setAttribute(Qt::WA_ShowWithoutActivating);
+    m_toast->setMargin(10);
+    m_toastTimer.setSingleShot(true);
+    connect(&m_toastTimer, &QTimer::timeout, m_toast, &QWidget::hide);
+
+    // ---- sidebar signals
+    auto* s = m_sidebar;
+    connect(s, &Sidebar::back, this, [this] { if (auto* v = activeView()) v->goBack(); });
+    connect(s, &Sidebar::forward, this, [this] { if (auto* v = activeView()) v->goForward(); });
+    connect(s, &Sidebar::reload, this, [this] { if (auto* v = activeView()) v->reload(); });
+    connect(s, &Sidebar::settings, this, &MainWindow::openSettings);
+    connect(s, &Sidebar::foldToggled, this, &MainWindow::toggleSidebarFold);
+    connect(s, &Sidebar::newTab, this, [this] { newTab(); m_omnibox->focusAndSelect(); });
+    connect(s, &Sidebar::commandBar, this, [this] { m_palette->open(); });
+    connect(s, &Sidebar::openPin, this, &MainWindow::openPin);
+    connect(s, &Sidebar::openFeedItem, this, [this](qint64 id, const QString& url) {
+        Workspace::instance()->markFeedItemRead(id);
+        openUrl(QUrl(url), true);
+    });
+    connect(s, &Sidebar::activateTab, this, [this](const QString& id) { activateTab(tabById(id)); });
+    connect(s, &Sidebar::closeTab, this, [this](const QString& id) { closeTab(tabById(id)); });
+    connect(s, &Sidebar::tabContextMenu, this, [this](const QString& id, const QPoint& p) { showTabMenu(tabById(id), p); });
+    connect(s, &Sidebar::pinTab, this, [this](const QString& id, const QString& folder) {
+        if (auto* t = tabById(id)) pinTab(t, folder);
+    });
+    connect(s, &Sidebar::moveTabToGroup, this, [this](const QString& id, const QString& group) {
+        if (auto* t = tabById(id)) { t->setGroupId(group); scheduleRebuild(); }
+    });
+    connect(s, &Sidebar::switchSpace, this, [](const QString& id) { Workspace::instance()->setCurrentSpace(id); });
+    connect(s, &Sidebar::newSpace, this, [this] {
+        SpaceDialog d(QString(), this);
+        if (d.exec() == QDialog::Accepted) Workspace::instance()->setCurrentSpace(d.resultSpaceId());
+    });
+    connect(s, &Sidebar::editSpace, this, [this](const QString& id) { SpaceDialog d(id, this); d.exec(); });
+    connect(s, &Sidebar::refreshFeed, this, [this](const QString& id) { m_feeds->refresh(id); });
+    connect(s, &Sidebar::tabDragStarted, this, &MainWindow::showSplitDropZone);
+    connect(s, &Sidebar::tabDragFinished, this, [this] { if (m_dropZone) m_dropZone->hide(); });
+}
+
+// ============================================================== commands
+void MainWindow::addCommand(const QString& id, const QString& title, const QStringList& aliases,
+                            const QKeySequence& key, std::function<void(const QString&)> fn,
+                            const QList<QKeySequence>& extraKeys) {
+    Commands::instance()->add({id, title, aliases, key, fn});
+    if (key.isEmpty()) return;
+    auto* a = new QAction(title, this);
+    QList<QKeySequence> keys{key};
+    keys += extraKeys;
+    a->setShortcuts(keys);
+    a->setShortcutContext(Qt::WindowShortcut);
+    connect(a, &QAction::triggered, this, [fn] { fn(QString()); });
+    addAction(a);
+}
+
+bool MainWindow::routeShortcut(const QKeySequence& k) {
+    if (!isActiveWindow() && !(m_pip && m_pip->isActiveWindow())) return false;
+    for (QAction* a : actions())
+        if (a->isEnabled() && a->shortcuts().contains(k)) { a->trigger(); return true; }
+    return false;
+}
+
+void MainWindow::registerCommands() {
+    using K = QKeySequence;
+    addCommand("new-tab", tr("New Tab"), {"new tab", "tab"}, K(Qt::CTRL | Qt::Key_T),
+               [this](const QString&) { newTab(); m_omnibox->focusAndSelect(); });
+    addCommand("close-tab", tr("Close Tab"), {"close", "close tab"}, K(Qt::CTRL | Qt::Key_W),
+               [this](const QString&) { if (m_active) closeTab(m_active); });
+    addCommand("reopen-tab", tr("Reopen Closed Tab"), {"reopen", "undo close"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_T),
+               [this](const QString&) { if (!m_closedUrls.isEmpty()) newTab(m_closedUrls.takeLast()); });
+    addCommand("focus-address", tr("Focus Address Bar"), {"address"}, K(Qt::CTRL | Qt::Key_L),
+               [this](const QString&) {
+                   if (m_drawer && !m_sidebar->isVisible() && !m_topTabsMode) { m_sidebar->show(); m_sidebar->raise(); }
+                   m_omnibox->focusAndSelect();
+               });
+    addCommand("command-bar", tr("Quick Switcher"), {"switcher", "commands"}, K(Qt::CTRL | Qt::Key_K),
+               [this](const QString&) { m_palette->open(); });
+    addCommand("toggle-sidebar", tr("Fold Sidebar"), {"sidebar", "fold", "toggle sidebar"}, K(Qt::CTRL | Qt::Key_S),
+               [this](const QString&) { toggleSidebarFold(); });
+    addCommand("find", tr("Find in Page"), {"find", "search page"}, K(Qt::CTRL | Qt::Key_F),
+               [this](const QString&) { openFind(); });
+    addCommand("toggle-layout", tr("Tabs on Top / Side"), {"tabs on top", "top tabs", "side tabs", "layout"},
+               K(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this](const QString&) { setTopTabs(!m_topTabsMode); });
+    addCommand("split", tr("Split View"), {"split", "split view"}, K(Qt::CTRL | Qt::ALT | Qt::Key_N),
+               [this](const QString&) { splitAdd(); });
+    addCommand("unsplit", tr("Exit Split View"), {"unsplit", "close split"}, {}, [this](const QString&) { unsplit(); });
+    addCommand("reader", tr("Reading Mode"), {"reader", "read", "reading mode", "markdown"},
+               K(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this](const QString&) { toggleReader(); });
+    addCommand("hide", tr("Hide Anything"), {"hide", "hide anything", "zap"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_H),
+               [this](const QString&) { openBoosts(); });
+    addCommand("restore-hidden", tr("Restore Hidden Elements"), {"unhide", "restore hidden"},
+               K(Qt::CTRL | Qt::SHIFT | Qt::Key_U), [this](const QString&) { restoreHidden(); });
+    addCommand("site-css", tr("Edit Style for This Site"), {"css", "style", "custom css"}, {},
+               [this](const QString&) { editSiteCss(); });
+    addCommand("capture", tr("Capture Page…"), {"capture", "screenshot"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
+               [this](const QString& arg) {
+                   if (arg.startsWith("full")) { capture("full"); return; }
+                   if (arg.startsWith("reg")) { capture("region"); return; }
+                   if (arg.startsWith("vis")) { capture("visible"); return; }
+                   QMenu m;
+                   m.addAction(tr("Visible Area"), [this] { capture("visible"); });
+                   m.addAction(tr("Select Region"), [this] { capture("region"); });
+                   m.addAction(tr("Full Page"), [this] { capture("full"); });
+                   m.exec(QCursor::pos());
+               });
+    addCommand("capture-full", tr("Capture Full Page"), {"capture full", "full screenshot"}, {},
+               [this](const QString&) { capture("full"); });
+    addCommand("capture-region", tr("Capture Region"), {"capture region"}, {}, [this](const QString&) { capture("region"); });
+    addCommand("pip", tr("Picture in Picture"), {"pip", "picture in picture", "pop out video"},
+               K(Qt::CTRL | Qt::SHIFT | Qt::Key_P), [this](const QString&) { togglePip(); });
+    addCommand("private", tr("New Private Tab"), {"private", "incognito", "inprivate"},
+               K(Qt::CTRL | Qt::SHIFT | Qt::Key_N), [this](const QString&) { newTab({}, true, true); m_omnibox->focusAndSelect(); });
+    addCommand("zoom-in", tr("Zoom In"), {"zoom in"}, K(Qt::CTRL | Qt::Key_Equal), [this](const QString&) { zoomStep(1); },
+               {K(Qt::CTRL | Qt::Key_Plus), K(Qt::CTRL | Qt::SHIFT | Qt::Key_Equal)});
+    addCommand("zoom-out", tr("Zoom Out"), {"zoom out"}, K(Qt::CTRL | Qt::Key_Minus), [this](const QString&) { zoomStep(-1); });
+    addCommand("zoom-reset", tr("Actual Size"), {"zoom reset", "actual size"}, K(Qt::CTRL | Qt::Key_0),
+               [this](const QString&) { zoomStep(0); });
+    addCommand("reload", tr("Reload"), {"reload", "refresh"}, K(Qt::Key_F5),
+               [this](const QString&) { if (auto* v = activeView()) v->reload(); }, {K(Qt::CTRL | Qt::Key_R)});
+    addCommand("back", tr("Back"), {"back"}, K(Qt::ALT | Qt::Key_Left), [this](const QString&) { if (auto* v = activeView()) v->goBack(); });
+    addCommand("forward", tr("Forward"), {"forward"}, K(Qt::ALT | Qt::Key_Right),
+               [this](const QString&) { if (auto* v = activeView()) v->goForward(); });
+    addCommand("next-tab", tr("Next Tab"), {"next tab"}, K(Qt::CTRL | Qt::Key_Tab), [this](const QString&) { cycleTab(1); });
+    addCommand("prev-tab", tr("Previous Tab"), {"previous tab"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab),
+               [this](const QString&) { cycleTab(-1); }, {K(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab)});
+    for (int i = 1; i <= 9; ++i)
+        addCommand(QString("space-%1").arg(i), tr("Go to Space %1").arg(i), {QString("space %1").arg(i)},
+                   K(QKeyCombination(Qt::CTRL, Qt::Key(Qt::Key_0 + i))), [i](const QString&) {
+                       const auto spaces = Workspace::instance()->spaces();
+                       if (i <= spaces.size()) Workspace::instance()->setCurrentSpace(spaces[i - 1].id);
+                   });
+    addCommand("new-space", tr("New Space"), {"new space", "space"}, {}, [this](const QString& name) {
+        if (!name.isEmpty()) {
+            auto* ws = Workspace::instance();
+            const auto pal = Workspace::palette();
+            const Space s = ws->addSpace(name, pal[ws->spaces().size() % pal.size()], ws->currentSpace().profileId);
+            ws->setCurrentSpace(s.id);
+            return;
+        }
+        SpaceDialog d(QString(), this);
+        if (d.exec() == QDialog::Accepted) Workspace::instance()->setCurrentSpace(d.resultSpaceId());
+    });
+    addCommand("edit-space", tr("Edit This Space"), {"edit space", "rename space"}, {},
+               [this](const QString&) { SpaceDialog d(Workspace::instance()->currentSpaceId(), this); d.exec(); });
+    addCommand("dark", tr("Dark Mode"), {"dark mode", "dark"}, {}, [](const QString&) { Theme::instance()->setMode(Theme::Mode::Dark); });
+    addCommand("light", tr("Light Mode"), {"light mode", "light"}, {}, [](const QString&) { Theme::instance()->setMode(Theme::Mode::Light); });
+    addCommand("system-theme", tr("Match Windows Theme"), {"system theme", "auto theme"}, {},
+               [](const QString&) { Theme::instance()->setMode(Theme::Mode::System); });
+    addCommand("import-arc", tr("Import from Arc"), {"import arc", "arc"}, {}, [this](const QString&) { runImport("arc"); });
+    addCommand("import-chrome", tr("Import from Chrome"), {"import chrome"}, {}, [this](const QString&) { runImport("chrome"); });
+    addCommand("import-edge", tr("Import from Edge"), {"import edge"}, {}, [this](const QString&) { runImport("edge"); });
+    addCommand("import-brave", tr("Import from Brave"), {"import brave"}, {}, [this](const QString&) { runImport("brave"); });
+    addCommand("import-firefox", tr("Import from Firefox"), {"import firefox", "firefox"}, {},
+               [this](const QString&) { openFirefoxOnboarding(); });
+    addCommand("clear-cache", tr("Clear Cache"), {"clear cache"}, {}, [this](const QString&) {
+        WebView* v = activeView();
+        if (!v) { toast(tr("Open a tab first")); return; }
+        v->clearCache([this](bool ok) { toast(ok ? tr("Cache cleared for this profile") : tr("Couldn't clear the cache")); });
+    });
+    addCommand("clear-history", tr("Clear History"), {"clear history"}, {}, [this](const QString&) {
+        if (QMessageBox::question(this, tr("Clear History"), tr("Delete all browsing history? This can't be undone.")) ==
+            QMessageBox::Yes) {
+            Database::exec("DELETE FROM history");
+            toast(tr("History cleared"));
+        }
+    });
+    addCommand("translate", tr("Translate Page"), {"translate"}, {}, [this](const QString&) { translatePage(false); });
+    addCommand("always-translate", tr("Always Translate This Site"), {"always translate"}, {},
+               [this](const QString&) { translatePage(true); });
+    addCommand("never-translate", tr("Stop Translating This Site"), {"never translate", "stop translating"}, {},
+               [this](const QString&) {
+                   if (!m_active) return;
+                   Database::exec("DELETE FROM translate_rules WHERE kind='site' AND value=?", {SiteStore::hostKey(m_active->url())});
+                   if (const QString l = m_pageLang.value(m_active); !l.isEmpty())
+                       Database::exec("DELETE FROM translate_rules WHERE kind='lang' AND value=?", {l});
+                   toast(tr("Won't translate this site automatically"));
+               });
+    addCommand("keep-awake", tr("Keep This Site Awake"), {"keep awake", "awake"}, {}, [this](const QString&) {
+        if (!m_active) return;
+        m_active->setKeepAwake(!m_active->keepAwake());
+        toast(m_active->keepAwake() ? tr("This tab won't be suspended") : tr("This tab can be suspended again"));
+    });
+    addCommand("pin-tab", tr("Pin Tab"), {"pin", "pin tab"}, K(Qt::CTRL | Qt::Key_D),
+               [this](const QString&) { if (m_active) pinTab(m_active, {}); });
+    addCommand("favorite-tab", tr("Add Tab to Favorites"), {"favorite", "favourite"}, {},
+               [this](const QString&) { if (m_active) pinTab(m_active, {}, true); });
+    addCommand("new-folder", tr("New Pin Folder"), {"new folder", "folder"}, {}, [this](const QString& name) {
+        QString n = name;
+        if (n.isEmpty()) n = QInputDialog::getText(this, tr("New Folder"), tr("Name"));
+        if (!n.isEmpty()) Workspace::instance()->addFolder(Workspace::instance()->currentSpaceId(), n);
+    });
+    addCommand("new-live-folder", tr("New Live Folder (RSS)"), {"new live folder", "live folder", "rss", "feed"}, {},
+               [this](const QString& arg) {
+                   QString u = arg;
+                   if (u.isEmpty() && m_active) u = m_active->url().toString();
+                   bool ok = false;
+                   u = QInputDialog::getText(this, tr("New Live Folder"), tr("Feed or site URL"), QLineEdit::Normal, u, &ok);
+                   if (!ok || u.trimmed().isEmpty()) return;
+                   const QUrl url = QUrl::fromUserInput(u.trimmed());
+                   Workspace::instance()->addFolder(Workspace::instance()->currentSpaceId(), url.host(), {}, url.toString());
+               });
+    addCommand("new-group", tr("New Tab Group"), {"new group", "group"}, {}, [this](const QString& name) {
+        QString n = name;
+        if (n.isEmpty()) n = QInputDialog::getText(this, tr("New Tab Group"), tr("Name"));
+        if (n.isEmpty()) return;
+        auto* ws = Workspace::instance();
+        const auto pal = Workspace::palette();
+        const TabGroup g = ws->addGroup(ws->currentSpaceId(), n, pal[ws->groups(ws->currentSpaceId()).size() % pal.size()]);
+        if (m_active && m_active->pinId().isEmpty()) m_active->setGroupId(g.id);
+    });
+    addCommand("devtools", tr("Developer Tools"), {"devtools", "inspect"}, K(Qt::Key_F12),
+               [this](const QString&) { if (auto* v = activeView()) v->openDevTools(); });
+    addCommand("settings", tr("Settings"), {"settings", "preferences", "options"}, K(Qt::CTRL | Qt::Key_Comma),
+               [this](const QString&) { openSettings(); });
+    addCommand("adblock-site", tr("Toggle Ad Blocking on This Site"), {"adblock", "block ads"}, {}, [this](const QString&) {
+        if (!m_active) return;
+        const QString h = m_active->url().host().toLower();
+        auto* ab = AdBlocker::instance();
+        ab->setSiteAllowed(h, !ab->isSiteAllowed(h));
+        toast(ab->isSiteAllowed(h) ? tr("Ads allowed on %1").arg(h) : tr("Blocking ads on %1").arg(h));
+        if (auto* v = activeView()) v->reload();
+    });
+    addCommand("new-profile", tr("New Profile"), {"new profile", "profile"}, {}, [this](const QString& name) {
+        QString n = name;
+        if (n.isEmpty()) n = QInputDialog::getText(this, tr("New Profile"), tr("Name"));
+        if (!n.isEmpty()) toast(tr("Profile \"%1\" created — link it to a Space to use it").arg(Workspace::instance()->addProfile(n).name));
+    });
+    addCommand("copy-url", tr("Copy URL"), {"copy url", "copy link"}, {}, [this](const QString&) {
+        if (m_active) { QApplication::clipboard()->setText(m_active->url().toString()); toast(tr("Link copied")); }
+    });
+    addCommand("mute", tr("Mute / Unmute Tab"), {"mute", "unmute"}, {}, [this](const QString&) {
+        if (auto* v = activeView()) v->setMuted(!v->isMuted());
+    });
+}
+
+// ================================================================== tabs
+QList<BrowserTab*> MainWindow::spaceTabs(const QString& spaceId) const {
+    QList<BrowserTab*> out;
+    for (auto* t : m_tabs) if (t->spaceId() == spaceId) out.push_back(t);
+    return out;
+}
+
+QList<BrowserTab*> MainWindow::currentTabs() const { return spaceTabs(Workspace::instance()->currentSpaceId()); }
+
+BrowserTab* MainWindow::tabById(const QString& id) const {
+    for (auto* t : m_tabs) if (t->id() == id) return t;
+    return nullptr;
+}
+
+WebView* MainWindow::activeView() const {
+    if (!m_active) return nullptr;
+    if (auto* sv = splitFor(m_active->spaceId()); sv && sv->contains(m_active) && sv->focusedTab())
+        return sv->focusedTab()->view();
+    return m_active->view();
+}
+
+BrowserTab* MainWindow::newTab(const QUrl& url, bool activate, bool inPrivate) {
+    const Space s = Workspace::instance()->currentSpace();
+    auto* t = new BrowserTab(s.id, s.profileId, url, inPrivate, m_stack);
+    addTab(t, activate);
+    return t;
+}
+
+void MainWindow::openUrl(const QUrl& url, bool inNewTab) {
+    if (!inNewTab && m_active) {
+        m_active->ensureView()->navigate(url);
+        activateTab(m_active);
+        return;
+    }
+    newTab(url, true);
+}
+
+void MainWindow::addTab(BrowserTab* t, bool activate) {
+    // New tabs go right after the active one (within the same space).
+    int at = m_tabs.size();
+    if (m_active && !m_restoring && m_active->spaceId() == t->spaceId()) at = m_tabs.indexOf(m_active) + 1;
+    m_tabs.insert(at, t);
+    if (t->parentWidget() != m_stack) t->setParent(m_stack);
+    m_stack->addWidget(t);
+    wireTab(t);
+    if (activate) activateTab(t);
+    else scheduleRebuild();
+}
+
+void MainWindow::wireTab(BrowserTab* t) {
+    connect(t, &BrowserTab::changed, this, [this, t] {
+        if (t == m_active) {
+            m_omnibox->setCurrentUrl(t->url());
+            setWindowTitle(t->title() + " — Search");
+            updateNavState();
+        }
+        scheduleRebuild();
+    });
+    connect(t, &BrowserTab::viewCreated, this, [this, t](WebView* v) { wireView(t, v); });
+    if (t->view()) wireView(t, t->view());
+}
+
+void MainWindow::wireView(BrowserTab* t, WebView* v) {
+    QPointer<BrowserTab> tp(t);
+    connect(v, &WebView::historyChanged, this, [this, t] { if (t == m_active) updateNavState(); });
+    connect(v, &WebView::newWindowRequested, this,
+            [this, tp](const QUrl& url, com::ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args) {
+                if (tp) handleNewWindow(tp, url, args);
+            });
+    connect(v, &WebView::webMessage, this, [this, tp](const QJsonObject& m) { if (tp) handleWebMessage(tp, m); });
+    connect(v, &WebView::closeRequested, this, [this, tp] { if (tp) closeTab(tp); });
+    connect(v, &WebView::downloadStarted, this, [this](const QString& id, const QString& name, qint64 total) {
+        if (!m_downloads) m_downloads = new DownloadsPill(this);
+        m_downloads->started(id, name, total, contentGlobalRect());
+    });
+    connect(v, &WebView::downloadProgress, this, [this](const QString& id, qint64 a, qint64 b) { if (m_downloads) m_downloads->progress(id, a, b); });
+    connect(v, &WebView::downloadFinished, this, [this](const QString& id, bool ok, const QString& path) { if (m_downloads) m_downloads->finished(id, ok, path); });
+    connect(v, &WebView::iconChanged, this, [tp](const QIcon& ic) { if (tp) FaviconCache::instance()->store(tp->url(), ic); });
+    connect(v, &WebView::navigationCompleted, this, [this, tp](bool ok) {
+        if (!tp || !ok) return;
+        if (!tp->isPrivate()) Search::instance()->recordVisit(tp->url(), tp->title());
+        m_markdownHints.remove(tp);
+    });
+    connect(v, &WebView::titleChanged, this, [tp](const QString& title) {
+        if (tp && !tp->isPrivate()) Search::instance()->recordVisit(tp->url(), title);
+    });
+    connect(v, &WebView::audioChanged, this, [this, tp](bool playing, bool) {
+        if (!tp) return;
+        if (playing && tp != m_active) m_media->setTab(tp);
+        else if (playing && !m_media->tab()) m_media->setTab(tp);
+        else if (!playing && m_media->tab() == tp) {
+            // keep the pill while paused from the pill; hide when another tab isn't playing either
+            BrowserTab* other = nullptr;
+            for (auto* x : m_tabs) if (x != tp && x->isPlayingAudio()) other = x;
+            if (other) m_media->setTab(other);
+        }
+        scheduleRebuild();
+    });
+    connect(v, &WebView::fullscreenChanged, this, [this](bool fs) {
+        // HTML5 fullscreen: hide chrome and go full-screen
+        m_sidebar->setVisible(!fs && !m_topTabsMode && m_sidebar->mode() != Sidebar::Mode::Hidden);
+        m_topBar->setVisible(!fs && m_topTabsMode);
+        m_hbox->setContentsMargins(0, 0, fs ? 0 : 6, fs ? 0 : 6);
+        m_titleBar->setVisible(!fs);
+        if (fs) showFullScreen(); else showNormal();
+    });
+}
+
+void MainWindow::handleNewWindow(BrowserTab* source, const QUrl& url,
+                                 com::ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args) {
+    BOOL user = FALSE;
+    args->get_IsUserInitiated(&user);
+    com::ComPtr<ICoreWebView2WindowFeatures> features;
+    args->get_WindowFeatures(features.put());
+    BOOL hasSize = FALSE;
+    if (features) features->get_HasSize(&hasSize);
+    if (hasSize) {
+        // Popup with explicit size (OAuth, payment): adopt it as a tab so window.opener keeps working.
+        auto* t = new BrowserTab(source->spaceId(), source->profileId(), source->isPrivate(), args, m_stack);
+        addTab(t, true);
+        return;
+    }
+    args->put_Handled(TRUE);
+    const bool background = QApplication::keyboardModifiers() & Qt::ControlModifier;
+    const Space s = Workspace::instance()->space(source->spaceId());
+    auto* t = new BrowserTab(s.id, source->profileId(), url, source->isPrivate(), m_stack);
+    t->setGroupId(source->groupId());
+    addTab(t, !background);
+    Q_UNUSED(user);
+}
+
+void MainWindow::activateTab(BrowserTab* t) {
+    if (!t) return;
+    if (t->spaceId() != Workspace::instance()->currentSpaceId()) {
+        m_activeBySpace[t->spaceId()] = t->id();
+        Workspace::instance()->setCurrentSpace(t->spaceId()); // switchSpace() will show it
+        return;
+    }
+    BrowserTab* prev = m_active;
+    m_active = t;
+    m_activeBySpace[t->spaceId()] = t->id();
+
+    SplitView* sv = splitFor(t->spaceId());
+    if (sv && sv->contains(t)) {
+        m_stack->setCurrentWidget(sv);
+        sv->setFocusedTab(t);
+        for (auto* x : sv->tabs()) x->activate();
+    } else {
+        m_stack->setCurrentWidget(t);
+        t->activate();
+    }
+    if (prev && prev != t) {
+        SplitView* psv = splitFor(prev->spaceId());
+        const bool prevInSplit = psv && psv->contains(prev);
+        const bool stillVisible = prevInSplit && psv == sv && sv->contains(t);
+        if (!stillVisible) {
+            if (prevInSplit) { for (auto* x : psv->tabs()) x->deactivate(); }
+            else prev->deactivate();
+        }
+    }
+    m_omnibox->setCurrentUrl(t->url());
+    setWindowTitle(t->title() + " — Search");
+    if (t->url().isEmpty()) m_omnibox->focusAndSelect();
+    else if (t->view()) t->view()->focusPage();
+    updateNavState();
+    scheduleRebuild();
+}
+
+void MainWindow::closeTab(BrowserTab* t) {
+    if (!t) return;
+    if (m_pip && m_pip->tab() == t) m_pip->close();
+    if (!t->url().isEmpty() && !t->isPrivate()) m_closedUrls.push_back(t->url());
+    if (m_closedUrls.size() > 25) m_closedUrls.removeFirst();
+    if (auto* sv = splitFor(t->spaceId()); sv && sv->contains(t)) {
+        sv->removeTab(t);
+        if (sv->tabs().size() < 2) unsplit();
+    }
+    const QList<BrowserTab*> list = spaceTabs(t->spaceId());
+    const int idx = list.indexOf(t);
+    m_tabs.removeAll(t);
+    m_markdownHints.remove(t);
+    m_pageLang.remove(t);
+    if (m_media->tab() == t) m_media->setTab(nullptr);
+    const bool wasActive = t == m_active;
+    m_stack->removeWidget(t);
+    t->deleteLater();
+    if (wasActive) {
+        m_active = nullptr;
+        const QList<BrowserTab*> rest = spaceTabs(t->spaceId());
+        if (!rest.isEmpty()) activateTab(rest.value(std::min(idx, int(rest.size()) - 1)));
+        else showCurrent();
+    }
+    scheduleRebuild();
+}
+
+void MainWindow::cycleTab(int delta) {
+    const auto list = currentTabs();
+    if (list.size() < 2) return;
+    const int i = list.indexOf(m_active);
+    activateTab(list[(i + delta + list.size()) % list.size()]);
+}
+
+void MainWindow::openPin(const QString& pinId, bool inNewTab) {
+    const Pin p = Workspace::instance()->pin(pinId);
+    if (p.id.isEmpty()) return;
+    if (!inNewTab)
+        for (auto* t : currentTabs())
+            if (t->pinId() == pinId) { activateTab(t); return; }
+    auto* t = newTab(QUrl(p.url), false);
+    if (!inNewTab) t->setPinId(pinId);
+    activateTab(t);
+}
+
+void MainWindow::pinTab(BrowserTab* t, const QString& folderId, bool favorite) {
+    if (!t || t->url().isEmpty()) return;
+    const Pin p = Workspace::instance()->addPin(t->spaceId(), t->title(), t->url().toString(), folderId, favorite);
+    t->setPinId(p.id);
+    t->setGroupId({});
+    toast(favorite ? tr("Added to Favorites") : tr("Pinned"));
+}
+
+void MainWindow::showTabMenu(BrowserTab* t, const QPoint& pos) {
+    if (!t) return;
+    auto* ws = Workspace::instance();
+    QMenu m;
+    m.addAction(tr("Reload"), [t] { if (t->view()) t->view()->reload(); });
+    m.addAction(tr("Duplicate"), [this, t] { newTab(t->url(), true, t->isPrivate()); });
+    m.addAction(tr("Copy Link"), [t] { QApplication::clipboard()->setText(t->url().toString()); });
+    m.addSeparator();
+    if (t->pinId().isEmpty()) {
+        m.addAction(tr("Pin Tab"), [this, t] { pinTab(t, {}); });
+        m.addAction(tr("Add to Favorites"), [this, t] { pinTab(t, {}, true); });
+    }
+    auto* awake = m.addAction(tr("Keep This Site Awake"), [t] { t->setKeepAwake(!t->keepAwake()); });
+    awake->setCheckable(true);
+    awake->setChecked(t->keepAwake());
+    if (t->view()) m.addAction(t->view()->isMuted() ? tr("Unmute") : tr("Mute"), [t] { t->view()->setMuted(!t->view()->isMuted()); });
+    QMenu* groups = m.addMenu(tr("Move to Group"));
+    groups->addAction(tr("No Group"), [this, t] { t->setGroupId({}); scheduleRebuild(); });
+    for (const auto& g : ws->groups(t->spaceId()))
+        groups->addAction(Theme::letterIcon(" ", g.color, 12), g.name, [this, t, gid = g.id] { t->setGroupId(gid); scheduleRebuild(); });
+    groups->addSeparator();
+    groups->addAction(tr("New Group…"), [this, t] {
+        const QString n = QInputDialog::getText(this, tr("New Tab Group"), tr("Name"));
+        if (n.isEmpty()) return;
+        const auto pal = Workspace::palette();
+        t->setGroupId(Workspace::instance()->addGroup(t->spaceId(), n, pal[Workspace::instance()->groups(t->spaceId()).size() % pal.size()]).id);
+    });
+    QMenu* spaces = m.addMenu(tr("Move to Space"));
+    for (const auto& s : ws->spaces()) {
+        if (s.id == t->spaceId()) continue;
+        spaces->addAction(Theme::letterIcon(s.name, s.color, 14), s.name, [this, t, s] {
+            if (t->profileId() != s.profileId) {
+                // Different profile = different cookie jar: reopen there instead of moving the page.
+                const QUrl u = t->url();
+                closeTab(t);
+                auto* nt = new BrowserTab(s.id, s.profileId, u, false, m_stack);
+                addTab(nt, false);
+            } else {
+                if (auto* sv = splitFor(t->spaceId()); sv && sv->contains(t)) { sv->removeTab(t); m_stack->addWidget(t); }
+                const bool wasActive = t == m_active;
+                t->setSpaceId(s.id);
+                t->setGroupId({});
+                t->setPinId({});
+                t->deactivate();
+                if (wasActive) { m_active = nullptr; showCurrent(); }
+            }
+            scheduleRebuild();
+        });
+    }
+    if (m_active && m_active != t) m.addAction(tr("Split with Current Tab"), [this, t] { splitAdd(t); });
+    m.addSeparator();
+    m.addAction(tr("Close Tab"), [this, t] { closeTab(t); });
+    m.addAction(tr("Close Other Tabs"), [this, t] {
+        for (auto* x : spaceTabs(t->spaceId())) if (x != t && x->pinId().isEmpty()) closeTab(x);
+    });
+    m.exec(pos);
+}
+
+// ============================================================ messages
+void MainWindow::handleWebMessage(BrowserTab* tab, const QJsonObject& msg) {
+    const QString type = msg.value("type").toString();
+    if (type == "peek") {
+        peek(tab, QUrl(msg.value("url").toString()));
+    } else if (type == "media") {
+        const auto st = msg.value("state").toObject();
+        if (m_media->tab() == tab || (!m_media->tab() && st.value("playing").toBool())) {
+            if (!m_media->tab()) m_media->setTab(tab);
+            m_media->updateState(st.value("title").toString(), st.value("artist").toString(),
+                                 st.value("playing").toBool(), st.value("canNext").toBool());
+        }
+    } else if (type == "hide-pick") {
+        SiteStore::instance()->addHideRule(SiteStore::hostKey(tab->url()), msg.value("selector").toString());
+    } else if (type == "hide-undo") {
+        SiteStore::instance()->undoLastHideRule(SiteStore::hostKey(tab->url()));
+    } else if (type == "hide-done") {
+        const int n = SiteStore::instance()->hideRules(SiteStore::hostKey(tab->url())).size();
+        if (n) toast(tr("%n element(s) hidden on this site · Ctrl+Shift+U restores", nullptr, n));
+    } else if (type == "markdown-link") {
+        m_markdownHints.insert(tab, QUrl(msg.value("url").toString()));
+    } else if (type == "page-lang") {
+        const QString lang = msg.value("lang").toString().left(2);
+        m_pageLang.insert(tab, lang);
+        maybeAutoTranslate(tab, lang);
+    }
+}
+
+// ============================================================ spaces
+void MainWindow::switchSpace(const QString& spaceId) {
+    auto* ws = Workspace::instance();
+    Theme::instance()->setAccent(ws->space(spaceId).color);
+    if (m_active && m_active->spaceId() != spaceId) {
+        if (auto* sv = splitFor(m_active->spaceId()); sv && sv->contains(m_active))
+            for (auto* x : sv->tabs()) x->deactivate();
+        else m_active->deactivate();
+        m_active = nullptr;
+    }
+    showCurrent();
+}
+
+void MainWindow::showCurrent() {
+    const QString spaceId = Workspace::instance()->currentSpaceId();
+    BrowserTab* t = tabById(m_activeBySpace.value(spaceId));
+    if (!t || t->spaceId() != spaceId) {
+        const auto list = spaceTabs(spaceId);
+        t = list.isEmpty() ? nullptr : list.first();
+    }
+    if (t) { activateTab(t); return; }
+    m_active = nullptr;
+    m_stack->setCurrentWidget(m_empty);
+    m_omnibox->setCurrentUrl({});
+    setWindowTitle("Search");
+    updateNavState();
+    scheduleRebuild();
+}
+
+void MainWindow::scheduleRebuild() { m_rebuildTimer.start(); }
+
+void MainWindow::rebuildChrome() {
+    const auto tabs = currentTabs();
+    m_sidebar->rebuild(tabs, m_active);
+
+    if (m_topTabsMode) {
+        QSignalBlocker b(m_topTabs);
+        while (m_topTabs->count()) m_topTabs->removeTab(0);
+        for (auto* t : tabs) {
+            const int i = m_topTabs->addTab(t->icon().isNull() ? FaviconCache::instance()->icon(t->url()) : t->icon(),
+                                            t->title());
+            m_topTabs->setTabData(i, t->id());
+            m_topTabs->setTabToolTip(i, t->url().toString());
+            if (t == m_active) m_topTabs->setCurrentIndex(i);
+        }
+        while (auto* item = m_topPins->takeAt(0)) { delete item->widget(); delete item; }
+        for (const auto& p : Workspace::instance()->favorites(Workspace::instance()->currentSpaceId())) {
+            auto* b = new QToolButton(m_topBar);
+            b->setObjectName("Chrome");
+            b->setIcon(FaviconCache::instance()->icon(QUrl(p.url), 16));
+            b->setToolTip(p.title);
+            b->setFixedSize(30, 30);
+            connect(b, &QToolButton::clicked, this, [this, id = p.id] { openPin(id, false); });
+            m_topPins->addWidget(b);
+        }
+        auto* menu = new QMenu(m_topSpaceBtn);
+        for (const auto& s : Workspace::instance()->spaces())
+            menu->addAction(Theme::letterIcon(s.name, s.color, 14), s.name,
+                            [id = s.id] { Workspace::instance()->setCurrentSpace(id); });
+        menu->addSeparator();
+        menu->addAction(tr("New Space…"), [] { Commands::instance()->run("new space"); });
+        delete m_topSpaceBtn->menu();
+        m_topSpaceBtn->setMenu(menu);
+        m_topSpaceBtn->setText(Workspace::instance()->currentSpace().name + "  ▾");
+    }
+}
+
+void MainWindow::updateNavState() {
+    WebView* v = activeView();
+    m_sidebar->setNavState(v && v->canGoBack(), v && v->canGoForward());
+}
+
+// Ctrl+S cycles Full (240) -> Icon strip (52) -> Hidden (0, hover the left edge to peek) -> Full.
+void MainWindow::toggleSidebarFold() {
+    if (m_topTabsMode) { setTopTabs(false); return; }
+    if (m_drawer) {
+        setSidebarDrawer(false);
+        m_sidebar->setMode(Sidebar::Mode::Expanded);
+    } else if (m_sidebar->mode() == Sidebar::Mode::Compact) {
+        setSidebarDrawer(true);
+    } else {
+        m_sidebar->setMode(Sidebar::Mode::Compact);
+    }
+    m_media->setCompact(m_sidebar->mode() == Sidebar::Mode::Compact);
+    Database::setSetting("ui.sidebarMode", m_drawer ? 2 : m_sidebar->mode() == Sidebar::Mode::Compact ? 1 : 0);
+    scheduleRebuild();
+}
+
+void MainWindow::setSidebarDrawer(bool drawer) {
+    m_drawer = drawer;
+    if (drawer) {
+        // Float the sidebar as a native child above the page; reveal it at the left edge.
+        m_hbox->removeWidget(m_sidebar);
+        m_sidebar->setMode(Sidebar::Mode::Expanded);
+        m_sidebar->setAttribute(Qt::WA_NativeWindow);
+        m_sidebar->hide();
+        m_hbox->setContentsMargins(6, 0, 6, 6);
+        m_drawerTimer.start();
+    } else {
+        m_drawerTimer.stop();
+        m_hbox->insertWidget(0, m_sidebar);
+        m_hbox->setContentsMargins(0, 0, 6, 6);
+        m_sidebar->show();
+    }
+}
+
+void MainWindow::pollDrawer() {
+    if (!m_drawer || !isActiveWindow()) return;
+    const QPoint p = m_central->mapFromGlobal(QCursor::pos());
+    const bool inside = m_central->rect().contains(p);
+    if (!m_sidebar->isVisible()) {
+        if (inside && p.x() <= 8) {
+            m_sidebar->setGeometry(0, 0, 240, m_central->height());
+            m_sidebar->show();
+            m_sidebar->raise();
+        }
+    } else if ((p.x() > m_sidebar->width() + 24 || !inside) && !m_omnibox->hasFocus() && !QApplication::activePopupWidget()) {
+        m_sidebar->hide();
+    }
+}
+
+void MainWindow::setTopTabs(bool on) {
+    m_topTabsMode = on;
+    Database::setSetting("ui.topTabs", on);
+    m_topBar->setVisible(on);
+    if (on) {
+        if (m_drawer) setSidebarDrawer(false);
+        m_sidebar->hide();
+        m_topOmniSlot->addWidget(m_omnibox);
+        m_topMediaSlot->addWidget(m_media);
+        m_media->setCompact(true);
+        m_hbox->setContentsMargins(6, 0, 6, 6);
+    } else {
+        m_sidebar->omniboxSlot()->addWidget(m_omnibox);
+        m_sidebar->mediaSlot()->addWidget(m_media);
+        m_media->setCompact(m_sidebar->mode() == Sidebar::Mode::Compact);
+        m_sidebar->show();
+        m_hbox->setContentsMargins(0, 0, 6, 6);
+    }
+    m_sidebar->setTopTabsMode(on);
+    m_media->setVisible(m_media->tab() != nullptr);
+    scheduleRebuild();
+}
+
+QRect MainWindow::contentGlobalRect() const {
+    return QRect(m_contentFrame->mapToGlobal(QPoint(0, 0)), m_contentFrame->size());
+}
+
+void MainWindow::changeEvent(QEvent* e) {
+    QWidget::changeEvent(e);
+    if (e->type() == QEvent::ActivationChange && m_drawer && !isActiveWindow()) m_sidebar->hide();
+}
+
+// ============================================================ split view
+void MainWindow::splitAdd(BrowserTab* other) {
+    if (!m_active) return;
+    const QString spaceId = m_active->spaceId();
+    SplitView* sv = splitFor(spaceId);
+    if (!sv) {
+        sv = new SplitView(m_stack);
+        m_splits.insert(spaceId, sv);
+        m_stack->addWidget(sv);
+        connect(sv, &SplitView::focusedTabChanged, this, [this](BrowserTab* t) {
+            if (!t) return;
+            m_active = t;
+            m_activeBySpace[t->spaceId()] = t->id();
+            m_omnibox->setCurrentUrl(t->url());
+            updateNavState();
+            scheduleRebuild();
+        });
+        m_stack->removeWidget(m_active);
+        sv->addTab(m_active);
+    }
+    if (sv->tabs().size() >= 4) { toast(tr("Split View holds up to four pages")); return; }
+    if (!other) {
+        // Prefer the next unsplit tab in this space, else a fresh tab.
+        for (auto* t : spaceTabs(spaceId)) if (!sv->contains(t)) { other = t; break; }
+        if (!other) other = newTab({}, false);
+    }
+    m_stack->removeWidget(other);
+    sv->addTab(other);
+    m_stack->setCurrentWidget(sv);
+    activateTab(other);
+    saveSplit(spaceId);
+}
+
+void MainWindow::unsplit() {
+    const QString spaceId = Workspace::instance()->currentSpaceId();
+    SplitView* sv = m_splits.take(spaceId);
+    if (!sv) return;
+    BrowserTab* keep = m_active;
+    for (auto* t : sv->releaseAll()) {
+        t->setParent(m_stack);
+        m_stack->addWidget(t);
+        if (t != keep) t->deactivate();
+    }
+    m_stack->removeWidget(sv);
+    sv->deleteLater();
+    Workspace::instance()->setSplitJson(spaceId, {});
+    if (keep) activateTab(keep); else showCurrent();
+}
+
+void MainWindow::saveSplit(const QString& spaceId) {
+    SplitView* sv = splitFor(spaceId);
+    QJsonArray ids;
+    if (sv) for (auto* t : sv->tabs()) ids.push_back(t->id());
+    Workspace::instance()->setSplitJson(spaceId, ids.isEmpty() ? QString()
+        : QString::fromUtf8(QJsonDocument(QJsonObject{{"tabs", ids}}).toJson(QJsonDocument::Compact)));
+}
+
+void MainWindow::restoreSplit(const QString& spaceId) {
+    const auto obj = QJsonDocument::fromJson(Workspace::instance()->space(spaceId).splitJson.toUtf8()).object();
+    QList<BrowserTab*> list;
+    for (const auto& v : obj.value("tabs").toArray()) if (auto* t = tabById(v.toString())) list.push_back(t);
+    if (list.size() < 2) return;
+    auto* sv = new SplitView(m_stack);
+    m_splits.insert(spaceId, sv);
+    m_stack->addWidget(sv);
+    connect(sv, &SplitView::focusedTabChanged, this, [this](BrowserTab* t) {
+        if (!t) return;
+        m_active = t;
+        m_activeBySpace[t->spaceId()] = t->id();
+        m_omnibox->setCurrentUrl(t->url());
+        updateNavState();
+        scheduleRebuild();
+    });
+    for (auto* t : list) { m_stack->removeWidget(t); sv->addTab(t); }
+    for (auto* t : list) t->deactivate();
+}
+
+void MainWindow::showSplitDropZone(const QString&) {
+    if (!m_active) return;
+    if (!m_dropZone) {
+        auto* z = new SplitDropZone(this);
+        z->onDrop = [this](const QString& id) { if (auto* t = tabById(id); t && t != m_active) splitAdd(t); };
+        m_dropZone = z;
+    }
+    m_dropZone->setGeometry(contentGlobalRect());
+    m_dropZone->show();
+}
+
+// ============================================================ page tools
+void MainWindow::toggleReader() {
+    if (!m_active) return;
+    if (m_active->readerShown()) { m_active->hideReader(); return; }
+    WebView* v = m_active->view();
+    if (!v || v->url().isEmpty()) return;
+    QPointer<BrowserTab> t(m_active);
+    toast(tr("Preparing reading mode…"));
+    Reader::instance()->build(v, m_markdownHints.value(m_active), [this, t](const QString& html) {
+        if (!t) return;
+        if (html.isEmpty()) { toast(tr("Couldn't find an article on this page")); return; }
+        t->showReader(html);
+        m_toast->hide();
+    });
+}
+
+void MainWindow::openFind() {
+    WebView* v = activeView();
+    if (!v) return;
+    if (!m_find) m_find = new FindPill(this);
+    m_find->openFor(v, contentGlobalRect());
+}
+
+void MainWindow::openBoosts() {
+    WebView* v = activeView();
+    if (!v || !m_active) return;
+    if (!m_boosts) {
+        m_boosts = new BoostsPopover(this);
+        connect(m_boosts, &BoostsPopover::readerToggled, this, [this](bool on) {
+            if (m_active && on != m_active->readerShown()) toggleReader();
+        });
+        connect(m_boosts, &BoostsPopover::zapRequested, this, [this] { startHidePicker(); });
+    }
+    const QString host = SiteStore::hostKey(m_active->url());
+    const QPoint anchor = m_omnibox->mapToGlobal(QPoint(m_omnibox->width() - 280, m_omnibox->height()));
+    m_boosts->openFor(host, m_active->readerShown(), anchor);
+}
+
+void MainWindow::startHidePicker() {
+    WebView* v = activeView();
+    if (!v) return;
+    static const QString picker = resText(":/js/picker.js");
+    v->executeScript(picker);
+    v->focusPage();
+}
+
+void MainWindow::restoreHidden() {
+    if (!m_active) return;
+    const QString host = SiteStore::hostKey(m_active->url());
+    const int n = SiteStore::instance()->hideRules(host).size();
+    SiteStore::instance()->clearHideRules(host);
+    if (auto* v = activeView()) v->reload();
+    toast(n ? tr("Restored %n hidden element(s)", nullptr, n) : tr("Nothing was hidden on this site"));
+}
+
+void MainWindow::editSiteCss() {
+    WebView* v = activeView();
+    if (!v || v->pageHost().isEmpty()) { toast(tr("Open a website first")); return; }
+    CssEditorDialog d(v->pageHost(), v, this);
+    d.exec();
+}
+
+void MainWindow::capture(const QString& mode) {
+    WebView* v = activeView();
+    if (!v || !v->isReady()) return;
+    QPointer<WebView> vp(v);
+    const QString name = QString("%1 %2.png").arg(v->pageHost().isEmpty() ? "Capture" : v->pageHost(),
+                                                  QDateTime::currentDateTime().toString("yyyy-MM-dd HH.mm.ss"));
+    auto finish = [this, name](const QString& json) {
+        const auto o = QJsonDocument::fromJson(json.toUtf8()).object();
+        const QByteArray png = QByteArray::fromBase64(o.value("data").toString().toLatin1());
+        QImage img;
+        if (png.isEmpty() || !img.loadFromData(png, "PNG")) { toast(tr("Capture failed")); return; }
+        (new CaptureResult(img, name, this))->show();
+    };
+    if (mode == "visible") {
+        v->callDevTools("Page.captureScreenshot", {{"format", "png"}}, finish);
+        return;
+    }
+    if (mode == "full") {
+        v->callDevTools("Page.getLayoutMetrics", {}, [vp, finish](const QString& json) {
+            if (!vp) return;
+            const auto o = QJsonDocument::fromJson(json.toUtf8()).object();
+            const auto size = o.value("cssContentSize").toObject();
+            const double w = size.value("width").toDouble(), h = std::min(size.value("height").toDouble(), 16000.0);
+            vp->callDevTools("Page.captureScreenshot",
+                             {{"format", "png"}, {"captureBeyondViewport", true},
+                              {"clip", QJsonObject{{"x", 0}, {"y", 0}, {"width", w}, {"height", h}, {"scale", 1}}}},
+                             finish);
+        });
+        return;
+    }
+    // region
+    auto* sel = new RegionSelector(this);
+    connect(sel, &RegionSelector::selected, this, [vp, finish](const QRect& r) {
+        if (!vp) return;
+        const double zoom = vp->zoom(), dpr = vp->devicePixelRatioF();
+        vp->callDevTools("Page.getLayoutMetrics", {}, [vp, finish, r, zoom, dpr](const QString& json) {
+            if (!vp) return;
+            const auto vv = QJsonDocument::fromJson(json.toUtf8()).object().value("cssVisualViewport").toObject();
+            const double px = vv.value("pageX").toDouble(), py = vv.value("pageY").toDouble();
+            QJsonObject clip{{"x", px + r.x() / zoom}, {"y", py + r.y() / zoom},
+                             {"width", r.width() / zoom}, {"height", r.height() / zoom}, {"scale", dpr * zoom}};
+            vp->callDevTools("Page.captureScreenshot", {{"format", "png"}, {"clip", clip}}, finish);
+        });
+    });
+    sel->start(QRect(v->mapToGlobal(QPoint(0, 0)), v->size()));
+}
+
+void MainWindow::togglePip() {
+    if (m_pip) { m_pip->close(); return; }
+    if (!m_active || !m_active->view()) return;
+    m_pip = new PipWindow(m_active);
+    connect(m_pip, &PipWindow::closed, this, [this] { scheduleRebuild(); });
+    m_pip->show();
+}
+
+void MainWindow::zoomStep(int dir) {
+    WebView* v = activeView();
+    if (!v) return;
+    static const double steps[] = {0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0};
+    const double z = v->zoom();
+    double target = 1.0;
+    if (dir > 0) { target = 5.0; for (double s : steps) if (s > z + 0.01) { target = s; break; } }
+    else if (dir < 0) { target = 0.25; for (double s : steps) if (s < z - 0.01) target = s; }
+    v->setZoom(target);
+    toast(tr("Zoom %1% · remembered for %2").arg(qRound(target * 100)).arg(v->pageHost()));
+}
+
+static QUrl translatedUrl(const QUrl& page) {
+    QString tpl = Database::setting("translate.template", "https://translate.google.com/translate?sl=auto&tl={lang}&u={url}").toString();
+    const QString lang = Database::setting("translate.target", QLocale().name().left(2)).toString();
+    tpl.replace("{lang}", lang).replace("{url}", QString::fromUtf8(QUrl::toPercentEncoding(page.toString())));
+    return QUrl(tpl);
+}
+
+void MainWindow::translatePage(bool always) {
+    if (!m_active || m_active->url().isEmpty()) return;
+    const QUrl u = m_active->url();
+    if (always) {
+        Database::exec("INSERT OR IGNORE INTO translate_rules(kind,value) VALUES('site',?)", {SiteStore::hostKey(u)});
+        toast(tr("Pages on %1 will be translated automatically").arg(SiteStore::hostKey(u)));
+    }
+    if (u.host().contains("translate.goog") || u.host().contains("translate.google")) return;
+    m_active->ensureView()->navigate(translatedUrl(u));
+}
+
+void MainWindow::maybeAutoTranslate(BrowserTab* tab, const QString& lang) {
+    const QUrl u = tab->url();
+    if (u.host().contains("translate.goog") || u.host().contains("translate.google")) return;
+    const QString target = Database::setting("translate.target", QLocale().name().left(2)).toString();
+    if (lang.isEmpty() || lang == target) return;
+    const bool site = Database::scalar("SELECT 1 FROM translate_rules WHERE kind='site' AND value=?", {SiteStore::hostKey(u)}).isValid();
+    const bool byLang = Database::scalar("SELECT 1 FROM translate_rules WHERE kind='lang' AND value=?", {lang}).isValid();
+    if ((site || byLang) && tab->view()) tab->view()->navigate(translatedUrl(u));
+}
+
+void MainWindow::peek(BrowserTab* from, const QUrl& url) {
+    if (m_peek) m_peek->dismiss();
+    m_peek = new PeekWindow(this, from->profileId(), from->isPrivate());
+    connect(m_peek, &PeekWindow::promote, this, [this, from](WebView* v) {
+        auto* t = new BrowserTab(from ? from->spaceId() : Workspace::instance()->currentSpaceId(), v, m_stack);
+        addTab(t, true);
+    });
+    m_peek->open(url, contentGlobalRect());
+}
+
+void MainWindow::runImport(const QString& what) {
+    ImportReport rep;
+    if (what == "arc") {
+        QString path = ArcImporter::findSidebarFile();
+        if (path.isEmpty())
+            path = QFileDialog::getOpenFileName(this, tr("Locate Arc's StorableSidebar.json"), {}, "Arc data (*.json)");
+        if (path.isEmpty()) return;
+        rep = ArcImporter::importSidebar(path);
+        const QString archive = QFileInfo(path).dir().filePath("StorableArchive.json");
+        if (rep.error.isEmpty() && QFile::exists(archive)) rep.bookmarks += ArcImporter::importArchive(archive).bookmarks;
+    } else {
+        const auto b = what == "chrome" ? BrowserImporter::Chrome : what == "edge" ? BrowserImporter::Edge
+                     : what == "brave" ? BrowserImporter::Brave : BrowserImporter::Firefox;
+        if (!BrowserImporter::available(b)) { toast(tr("%1 data wasn't found on this PC").arg(BrowserImporter::name(b))); return; }
+        rep = BrowserImporter::import(b, Workspace::instance()->currentSpaceId());
+    }
+    QMessageBox::information(this, tr("Import"), rep.summary());
+    scheduleRebuild();
+}
+
+void MainWindow::openFirefoxOnboarding() {
+    const auto det = FirefoxImporter::detect();
+    if (!det.found) {
+        QMessageBox::information(this, tr("Import from Firefox"),
+                                tr("No Firefox profile was found on this PC."));
+        return;
+    }
+    auto* dlg = new OnboardingDialog(det, this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dlg->card(), &FirefoxImportCard::importRequested, this,
+            [this, det, card = dlg->card()](const FirefoxImporter::Options& opts) { runFirefoxImport(det, opts, card); });
+    dlg->show();
+}
+
+// Shared by the first-run dialog and Settings > Import Data.
+void MainWindow::runFirefoxImport(const FirefoxImporter::Detection& det, const FirefoxImporter::Options& opts,
+                                  FirefoxImportCard* dlgRaw) {
+    QPointer<FirefoxImportCard> dlg(dlgRaw);   // the dialog may be closed while we work
+    {
+        // A dedicated Space for the imported session, on the current profile.
+        const QString profileId = Workspace::instance()->currentSpace().profileId;
+        const Space space = Workspace::instance()->addSpace(tr("Firefox"), FirefoxImporter::firefoxColor(), profileId);
+
+        QList<FirefoxImporter::Cookie> cookies;
+        QList<QList<QString>> sessions;
+        auto progress = [dlg](const QString& s, int p) { if (dlg) dlg->setProgress(s, p); qApp->processEvents(); };
+        ImportReport rep = FirefoxImporter::run(det, opts, space.id, cookies, sessions, progress);
+
+        auto openSessionTabs = [this, space, sessions] {
+            for (const auto& window : sessions)
+                for (const QString& url : window) {
+                    auto* t = new BrowserTab(space.id, Workspace::instance()->space(space.id).profileId,
+                                             QUrl(url), false, m_stack);
+                    addTab(t, false);
+                }
+        };
+
+        auto finish = [this, dlg, rep, space](int cookiesAdded) {
+            QStringList parts;
+            if (rep.pins) parts << tr("%n pin(s)", nullptr, rep.pins);
+            if (rep.bookmarks) parts << tr("%n bookmark(s)", nullptr, rep.bookmarks);
+            if (rep.history) parts << tr("%n history entries", nullptr, rep.history);
+            if (cookiesAdded) parts << tr("%n sign-in(s)", nullptr, cookiesAdded);
+            if (rep.logins) parts << tr("%n password(s)", nullptr, rep.logins);
+            QString summary = parts.isEmpty() ? tr("Nothing to import.") : tr("Imported ") + parts.join(", ") + ".";
+            if (!rep.error.isEmpty()) summary += "  " + rep.error;
+            if (dlg) dlg->importFinished(summary);
+            Workspace::instance()->setCurrentSpace(space.id);
+            scheduleRebuild();
+        };
+
+        if (opts.cookies && !cookies.isEmpty()) {
+            // Prime the new Space's profile with cookies before its tabs load, so
+            // sign-ins apply. A blank tab gives us a WebView on that profile.
+            auto* primer = new BrowserTab(space.id, Workspace::instance()->space(space.id).profileId,
+                                          QUrl(), false, m_stack);
+            addTab(primer, false);
+            WebView* v = primer->ensureView();
+            auto inject = [v, cookies, openSessionTabs, finish] {
+                FirefoxImporter::injectCookies(v, cookies, [openSessionTabs, finish](int n) {
+                    openSessionTabs();
+                    finish(n);
+                });
+            };
+            if (v->isReady()) inject();
+            else connect(v, &WebView::ready, this, inject, Qt::SingleShotConnection);
+        } else {
+            openSessionTabs();
+            finish(0);
+        }
+    }
+}
+
+void MainWindow::openSettings() {
+    SettingsDialog d(this);
+    connect(&d, &SettingsDialog::loadExtensionRequested, this, [this](const QString& dir) {
+        WebView* v = activeView();
+        if (!v) { toast(tr("Open a tab in the profile you want the extension in")); return; }
+        v->addExtension(dir, [this](bool ok, const QString& name) {
+            toast(ok ? tr("Extension \"%1\" added to this profile").arg(name) : tr("Couldn't load that extension: %1").arg(name));
+        });
+    });
+    connect(&d, &SettingsDialog::firefoxImportRequested, this,
+            [this](const FirefoxImporter::Options& o, FirefoxImportCard* card) {
+                runFirefoxImport(FirefoxImporter::detect(), o, card);
+            });
+    d.exec();
+    m_feeds->start();
+    scheduleRebuild();
+}
+
+void MainWindow::suspendTick() {
+    const int minutes = Database::setting("tabs.suspendMinutes", 15).toInt();
+    if (minutes <= 0) return;
+    const QDateTime cutoff = QDateTime::currentDateTime().addSecs(-60 * minutes);
+    for (auto* t : m_tabs) {
+        if (t == m_active || !t->view() || t->keepAwake() || t->isPlayingAudio() || t->isSuspended()) continue;
+        if (m_pip && m_pip->tab() == t) continue;
+        if (auto* sv = splitFor(t->spaceId()); sv && sv->contains(t) && m_stack->currentWidget() == sv) continue;
+        if (t->lastActive() < cutoff) t->view()->trySuspend();
+    }
+}
+
+// ============================================================ session
+void MainWindow::saveSession() {
+    Database::transaction();
+    Database::exec("DELETE FROM open_tabs");
+    int pos = 0;
+    for (auto* t : m_tabs) {
+        if (t->isPrivate() || t->url().isEmpty()) continue;
+        Database::exec("INSERT INTO open_tabs(id,space_id,group_id,url,title,position,keep_awake,active,pin_id)"
+                       " VALUES(?,?,?,?,?,?,?,?,?)",
+                       {t->id(), t->spaceId(), t->groupId(), t->url().toString(), t->title(), pos++,
+                        int(t->keepAwake()), int(m_activeBySpace.value(t->spaceId()) == t->id()), t->pinId()});
+    }
+    Database::commit();
+    for (auto it = m_splits.begin(); it != m_splits.end(); ++it) saveSplit(it.key());
+    Database::setSetting("ui.width", width());
+    Database::setSetting("ui.height", height());
+}
+
+void MainWindow::restoreSession() {
+    if (!Database::setting("tabs.restore", true).toBool()) return;
+    m_restoring = true;
+    auto q = Database::exec("SELECT id,space_id,group_id,url,title,keep_awake,active,pin_id FROM open_tabs ORDER BY position");
+    while (q.next()) {
+        const Space s = Workspace::instance()->space(q.value(1).toString());
+        if (s.id.isEmpty()) continue;
+        auto* t = new BrowserTab(s.id, s.profileId, QUrl(q.value(3).toString()), false, m_stack);
+        t->setId(q.value(0).toString());
+        t->setGroupId(q.value(2).toString());
+        t->setRestoredState(QUrl(q.value(3).toString()), q.value(4).toString());
+        t->setKeepAwake(q.value(5).toBool());
+        t->setPinId(q.value(7).toString());
+        addTab(t, false);           // lazy: no WebView until it's shown
+        if (q.value(6).toBool()) m_activeBySpace[s.id] = t->id();
+    }
+    for (const auto& s : Workspace::instance()->spaces()) restoreSplit(s.id);
+    m_restoring = false;
+}
+
+void MainWindow::closeEvent(QCloseEvent* e) {
+    saveSession();
+    if (m_pip) m_pip->close();
+    if (m_peek) m_peek->dismiss();
+    m_palette->hide();
+    QWidget::closeEvent(e);
+    qApp->quit();
+}
+
+// ============================================================ quick entries
+void MainWindow::onQuickEntry(const QuickEntry& e, bool inNewTab) {
+    switch (e.kind) {
+    case QuickEntry::Tab:
+        activateTab(tabById(e.payload));
+        break;
+    case QuickEntry::Pin: {
+        const Pin p = Workspace::instance()->pin(e.payload);
+        if (p.spaceId != Workspace::instance()->currentSpaceId()) Workspace::instance()->setCurrentSpace(p.spaceId);
+        openPin(e.payload, inNewTab);
+        break;
+    }
+    case QuickEntry::Cmd: {
+        if (Commands::instance()->run(e.title)) break;
+        for (const auto& c : Commands::instance()->all())
+            if (c.id == e.payload) { c.run(QString()); break; }
+        break;
+    }
+    case QuickEntry::Suggestion: {
+        const auto r = Search::instance()->resolve(e.payload);
+        const bool reuse = m_active && (m_active->url().isEmpty() || !inNewTab);
+        openUrl(r.url, !reuse);
+        break;
+    }
+    default: {
+        const QUrl url(e.payload);
+        if (!url.isValid() || url.isEmpty()) break;
+        // Empty current tab gets reused; otherwise new tab when asked (Alt+Enter) or from the switcher.
+        const bool reuse = m_active && (m_active->url().isEmpty() || !inNewTab);
+        openUrl(url, !reuse);
+        break;
+    }
+    }
+}
+
+void MainWindow::toast(const QString& text) {
+    auto* th = Theme::instance();
+    m_toast->setStyleSheet(QString("QLabel{background:%1;color:%2;border:1px solid %3;border-radius:10px;font-size:12px;}")
+                               .arg(th->window().name(), th->text().name(), th->hairline().name(QColor::HexArgb)));
+    m_toast->setText(text);
+    m_toast->adjustSize();
+    const QRect r = contentGlobalRect();
+    m_toast->move(r.center().x() - m_toast->width() / 2, r.bottom() - m_toast->height() - 24);
+    m_toast->show();
+    m_toast->raise();
+    m_toastTimer.start(2600);
+}
+
+
+// ---- frameless chrome: resize borders + draggable title strip + rounded corners
+#ifdef _WIN32
+bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
+    if (type == "windows_generic_MSG") {
+        const MSG* msg = static_cast<const MSG*>(message);
+        if (msg->message == WM_NCCALCSIZE && msg->wParam) {
+            // Client area = whole window (no native frame). When maximised Windows overhangs the monitor by the
+            // sizing-frame width, so pull the rectangle back in.
+            if (IsZoomed(msg->hwnd)) {
+                auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
+                const int fx = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+                const int fy = GetSystemMetrics(SM_CYSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+                params->rgrc[0].left += fx; params->rgrc[0].right -= fx;
+                params->rgrc[0].top += fy; params->rgrc[0].bottom -= fy;
+            }
+            *result = 0;
+            return true;
+        }
+        if (msg->message == WM_NCHITTEST) {
+            const qreal dpr = devicePixelRatioF();
+            const QPoint p = mapFromGlobal(QPoint(int(GET_X_LPARAM(msg->lParam) / dpr), int(GET_Y_LPARAM(msg->lParam) / dpr)));
+            if (!isMaximized() && !isFullScreen()) {
+                const int b = 6;
+                const bool l = p.x() < b, r = p.x() >= width() - b, t = p.y() < b, bo = p.y() >= height() - b;
+                if (t && l) { *result = HTTOPLEFT; return true; }
+                if (t && r) { *result = HTTOPRIGHT; return true; }
+                if (bo && l) { *result = HTBOTTOMLEFT; return true; }
+                if (bo && r) { *result = HTBOTTOMRIGHT; return true; }
+                if (l) { *result = HTLEFT; return true; }
+                if (r) { *result = HTRIGHT; return true; }
+                if (t) { *result = HTTOP; return true; }
+                if (bo) { *result = HTBOTTOM; return true; }
+            }
+            if (m_titleBar && m_titleBar->isVisible() && m_titleBar->geometry().contains(p)) {
+                QWidget* w = childAt(p);
+                if (!w || w == m_titleBar || qobject_cast<QLabel*>(w)) { *result = HTCAPTION; return true; }
+            }
+        }
+    }
+    return QWidget::nativeEvent(type, message, result);
+}
+void MainWindow::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    // A frameless Qt window is a bare WS_POPUP; give it the sizing/min/max styles so edge-resize and Aero Snap work.
+    static bool styled = false;
+    if (!styled) {
+        styled = true;
+        HWND h = reinterpret_cast<HWND>(winId());
+        SetWindowLongPtrW(h, GWL_STYLE, GetWindowLongPtrW(h, GWL_STYLE) | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX);
+        SetWindowPos(h, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+#else
+bool MainWindow::nativeEvent(const QByteArray& t, void* m, qintptr* r) { return QWidget::nativeEvent(t, m, r); }
+void MainWindow::showEvent(QShowEvent* e) { QWidget::showEvent(e); }
+#endif
+
+} // namespace sb
