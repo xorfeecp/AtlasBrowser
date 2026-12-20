@@ -45,6 +45,7 @@ public:
 protected:
     void closeEvent(QCloseEvent*) override;
     void changeEvent(QEvent*) override;
+    bool eventFilter(QObject*, QEvent*) override;
     bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
     void showEvent(QShowEvent*) override;
 
@@ -151,6 +152,7 @@ private:
     QPointer<QWidget> m_dropZone;
 
     QWidget* m_titleBar = nullptr;
+    QWidget* m_grip = nullptr;
     WindowControls* m_winControls = nullptr;
     FindPill* m_find = nullptr;
     BoostsPopover* m_boosts = nullptr;

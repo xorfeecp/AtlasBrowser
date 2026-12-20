@@ -55,6 +55,10 @@
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QToolButton>
+#include <QScreen>
+#include <QGuiApplication>
+#include <QMouseEvent>
+#include <QWindow>
 #include <QVBoxLayout>
 
 namespace sb {
@@ -109,10 +113,11 @@ MainWindow::MainWindow() {
     setObjectName("Main");
     setAttribute(Qt::WA_StyledBackground);
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
-    setMinimumSize(720, 480);
+    setMinimumSize(640, 420);
     buildUi();
     registerCommands();
     WebView::s_acceleratorHandler = [this](const QKeySequence& k) { return routeShortcut(k); };
+    qApp->installEventFilter(this);
 
     m_rebuildTimer.setSingleShot(true);
     m_rebuildTimer.setInterval(30);
@@ -153,8 +158,11 @@ MainWindow::MainWindow() {
     const int sbMode = Database::setting("ui.sidebarMode", 0).toInt();
     if (sbMode == 1) m_sidebar->setMode(Sidebar::Mode::Compact);
     else if (sbMode == 2) setSidebarDrawer(true);
+    m_grip->setVisible(!m_drawer && !m_topTabsMode && m_sidebar->mode() == Sidebar::Mode::Expanded);
 
-    resize(Database::setting("ui.width", 1280).toInt(), Database::setting("ui.height", 820).toInt());
+    // Always start compact (like a small utility window), centred; the user can maximise or resize from there.
+    resize(1040, 680);
+    if (QScreen* sc = QGuiApplication::primaryScreen()) move(sc->availableGeometry().center() - QPoint(width() / 2, height() / 2));
     Theme::instance()->applyWindowEffects(this);
     showCurrent();
 
@@ -180,8 +188,17 @@ void MainWindow::buildUi() {
     m_titleBar->setAttribute(Qt::WA_StyledBackground);
     m_titleBar->setFixedHeight(34);
     auto* tbl = new QHBoxLayout(m_titleBar);
-    tbl->setContentsMargins(14, 0, 4, 0);
+    tbl->setContentsMargins(8, 0, 4, 0);
     tbl->setSpacing(0);
+    auto* fold = new QToolButton(m_titleBar);
+    fold->setObjectName("Chrome");
+    fold->setIcon(Theme::instance()->glyph(Theme::Sidebar, 16));
+    fold->setIconSize({16, 16});
+    fold->setFixedSize(28, 28);
+    fold->setToolTip(tr("Fold sidebar (Ctrl+S)"));
+    connect(fold, &QToolButton::clicked, this, [this] { toggleSidebarFold(); });
+    tbl->addWidget(fold);
+    tbl->addSpacing(6);
     auto* brand = new QLabel(tr("Search"), m_titleBar);
     brand->setFont(Theme::instance()->headerFont(12, QFont::DemiBold));
     brand->setStyleSheet(QString("color:%1;").arg(Theme::instance()->text2().name()));
@@ -258,6 +275,13 @@ void MainWindow::buildUi() {
 
     m_sidebar = new Sidebar(m_central);
     m_hbox->addWidget(m_sidebar);
+    m_sidebar->setExpandedWidth(Database::setting("ui.sidebarWidth", 240).toInt());
+    // Drag handle on the sidebar's right edge (200-380px).
+    m_grip = new QWidget(m_central);
+    m_grip->setFixedWidth(5);
+    m_grip->setCursor(Qt::SizeHorCursor);
+    m_grip->installEventFilter(this);
+    m_hbox->addWidget(m_grip);
 
     m_contentFrame = new QWidget(m_central);
     m_contentFrame->setObjectName("ContentFrame");
@@ -939,25 +963,21 @@ void MainWindow::toggleSidebarFold() {
         m_sidebar->setMode(Sidebar::Mode::Compact);
     }
     m_media->setCompact(m_sidebar->mode() == Sidebar::Mode::Compact);
+    m_grip->setVisible(!m_drawer && !m_topTabsMode && m_sidebar->mode() == Sidebar::Mode::Expanded);
     Database::setSetting("ui.sidebarMode", m_drawer ? 2 : m_sidebar->mode() == Sidebar::Mode::Compact ? 1 : 0);
     scheduleRebuild();
 }
 
+// "Drawer" = sidebar fully hidden. The title-bar button (or Ctrl+S) brings it back.
 void MainWindow::setSidebarDrawer(bool drawer) {
     m_drawer = drawer;
+    m_drawerTimer.stop();
     if (drawer) {
-        // Float the sidebar as a native child above the page; reveal it at the left edge.
-        m_hbox->removeWidget(m_sidebar);
-        m_sidebar->setMode(Sidebar::Mode::Expanded);
-        m_sidebar->setAttribute(Qt::WA_NativeWindow);
         m_sidebar->hide();
         m_hbox->setContentsMargins(6, 0, 6, 6);
-        m_drawerTimer.start();
     } else {
-        m_drawerTimer.stop();
-        m_hbox->insertWidget(0, m_sidebar);
-        m_hbox->setContentsMargins(0, 0, 6, 6);
         m_sidebar->show();
+        m_hbox->setContentsMargins(0, 0, 6, 6);
     }
 }
 
@@ -995,6 +1015,7 @@ void MainWindow::setTopTabs(bool on) {
         m_hbox->setContentsMargins(0, 0, 6, 6);
     }
     m_sidebar->setTopTabsMode(on);
+    m_grip->setVisible(!on && !m_drawer && m_sidebar->mode() == Sidebar::Mode::Expanded);
     m_media->setVisible(m_media->tab() != nullptr);
     scheduleRebuild();
 }
@@ -1130,7 +1151,7 @@ void MainWindow::openBoosts() {
         connect(m_boosts, &BoostsPopover::zapRequested, this, [this] { startHidePicker(); });
     }
     const QString host = SiteStore::hostKey(m_active->url());
-    const QPoint anchor = m_omnibox->mapToGlobal(QPoint(m_omnibox->width() - 280, m_omnibox->height()));
+    const QPoint anchor = m_omnibox->mapToGlobal(QPoint(0, m_omnibox->height()));
     m_boosts->openFor(host, m_active->readerShown(), anchor);
 }
 
@@ -1400,8 +1421,6 @@ void MainWindow::saveSession() {
     }
     Database::commit();
     for (auto it = m_splits.begin(); it != m_splits.end(); ++it) saveSplit(it.key());
-    Database::setSetting("ui.width", width());
-    Database::setSetting("ui.height", height());
 }
 
 void MainWindow::restoreSession() {
@@ -1484,6 +1503,38 @@ void MainWindow::toast(const QString& text) {
 
 // ---- frameless chrome: resize borders + draggable title strip + rounded corners
 #ifdef _WIN32
+// Fallback edge-resize for when WM_NCHITTEST isn't honoured: a press within 6px of the border starts a system resize.
+bool MainWindow::eventFilter(QObject* o, QEvent* e) {
+    if (o == m_grip) {
+        if (e->type() == QEvent::MouseMove && (static_cast<QMouseEvent*>(e)->buttons() & Qt::LeftButton)) {
+            const int x = m_central->mapFromGlobal(static_cast<QMouseEvent*>(e)->globalPosition().toPoint()).x();
+            m_sidebar->setExpandedWidth(x);
+            return true;
+        }
+        if (e->type() == QEvent::MouseButtonRelease) {
+            Database::setSetting("ui.sidebarWidth", m_sidebar->expandedWidth());
+            return true;
+        }
+        if (e->type() == QEvent::MouseButtonPress) return true;
+        return false;
+    }
+    if (e->type() == QEvent::MouseButtonPress && !isMaximized() && !isFullScreen()) {
+        auto* w = qobject_cast<QWidget*>(o);
+        auto* me = static_cast<QMouseEvent*>(e);
+        if (w && w->window() == this && me->button() == Qt::LeftButton && windowHandle()) {
+            const QPoint p = mapFromGlobal(me->globalPosition().toPoint());
+            const int b = 6;
+            Qt::Edges ed;
+            if (p.x() < b) ed |= Qt::LeftEdge;
+            if (p.x() >= width() - b) ed |= Qt::RightEdge;
+            if (p.y() < b) ed |= Qt::TopEdge;
+            if (p.y() >= height() - b) ed |= Qt::BottomEdge;
+            if (ed) { windowHandle()->startSystemResize(ed); return true; }
+        }
+    }
+    return QWidget::eventFilter(o, e);
+}
+
 bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
     if (type == "windows_generic_MSG") {
         const MSG* msg = static_cast<const MSG*>(message);

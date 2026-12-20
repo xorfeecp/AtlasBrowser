@@ -22,20 +22,16 @@ void Search::load() {
     while (q.next())
         m_engines.push_back({q.value(0).toString(), q.value(1).toString(), q.value(2).toString(),
                              q.value(3).toString(), q.value(4).toString(), q.value(5).toBool()});
-    if (!m_engines.isEmpty()) return;
+    // v2: only Google (default) and YouTube. Older installs seeded eight engines; replace them once.
+    if (!m_engines.isEmpty() && Database::setting("engines.v2", false).toBool()) return;
+    Database::setSetting("engines.v2", true);
 
-    // First run defaults. %s is replaced by the URL-encoded query.
+    // %s is replaced by the URL-encoded query.
     const QList<SearchEngine> defaults = {
         {"", "Google", "g", "https://www.google.com/search?q=%s",
          "https://suggestqueries.google.com/complete/search?client=firefox&q=%s", true},
-        {"", "DuckDuckGo", "d", "https://duckduckgo.com/?q=%s", "https://duckduckgo.com/ac/?q=%s&type=list", false},
-        {"", "Kagi", "k", "https://kagi.com/search?q=%s", "https://kagi.com/api/autosuggest?q=%s", false},
-        {"", "Perplexity", "p", "https://www.perplexity.ai/search?q=%s", "", false},
-        {"", "SearXNG", "sx", "https://searx.be/search?q=%s", "https://searx.be/autocompleter?q=%s", false},
-        {"", "YouTube", "yt", "https://www.youtube.com/results?search_query=%s", "", false},
-        {"", "GitHub", "gh", "https://github.com/search?q=%s&type=repositories", "", false},
-        {"", "Wikipedia", "w", "https://en.wikipedia.org/w/index.php?search=%s",
-         "https://en.wikipedia.org/w/api.php?action=opensearch&format=json&search=%s", false},
+        {"", "YouTube", "yt", "https://www.youtube.com/results?search_query=%s",
+         "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=%s", false},
     };
     setEngines(defaults);
 }

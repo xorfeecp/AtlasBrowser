@@ -73,7 +73,6 @@ private:
     ToggleSwitch* m_restore = nullptr;
     QLineEdit* m_translateLang = nullptr;
     QLineEdit* m_translateTpl = nullptr;
-    QTableWidget* m_engines = nullptr;
     ToggleSwitch* m_adblock = nullptr;
     QPlainTextEdit* m_lists = nullptr;
     QLineEdit* m_browserArgs = nullptr;

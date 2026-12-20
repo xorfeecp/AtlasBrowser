@@ -3,6 +3,7 @@
 #include "ui/Theme.h"
 #include "model/Workspace.h"
 #include "features/FaviconCache.h"
+#include <algorithm>
 #include <QApplication>
 #include <QDrag>
 #include <QGridLayout>
@@ -389,6 +390,11 @@ void Sidebar::setTopTabsMode(bool on) {
     m_newTabBtn->setVisible(!on);
 }
 
+void Sidebar::setExpandedWidth(int w) {
+    m_expandedWidth = std::clamp(w, 200, 380);
+    if (m_mode == Mode::Expanded) setFixedWidth(m_expandedWidth);
+}
+
 void Sidebar::setMode(Mode m) {
     m_mode = m;
     const bool expanded = m == Mode::Expanded;
@@ -408,7 +414,7 @@ void Sidebar::setMode(Mode m) {
     m_newTabBtn->setText(expanded ? tr("  New Tab") : QString());
     m_tree->setCompact(!expanded);
     m_root->setContentsMargins(expanded ? 10 : 4, 4, expanded ? 10 : 4, 0);
-    setFixedWidth(m == Mode::Compact ? 52 : 240);
+    setFixedWidth(m == Mode::Compact ? 52 : m_expandedWidth);
     setVisible(m != Mode::Hidden);
 }
 

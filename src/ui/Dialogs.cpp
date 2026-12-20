@@ -378,59 +378,22 @@ QWidget* SettingsDialog::generalPage() {
 
 QWidget* SettingsDialog::searchPage() {
     return pageShell(tr("Search"), [this](QVBoxLayout* v) {
+        auto* th = Theme::instance();
         auto* card = new CardBox;
-        auto* lay = card->lay();
-        auto* hint = new QLabel(tr("Type a keyword and a space in the address bar to search a site "
-                                   "(for example <b>yt</b> cats). Use %s where the query goes."), card);
-        hint->setWordWrap(true);
-        hint->setStyleSheet(QString("color:%1;padding:10px 0;").arg(Theme::instance()->muted().name()));
-        lay->addWidget(hint);
-        m_engines = new QTableWidget(0, 5, card);
-        m_engines->setHorizontalHeaderLabels({tr("Default"), tr("Name"), tr("Keyword"), tr("Search URL"), tr("Suggestions URL")});
-        m_engines->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
-        m_engines->verticalHeader()->hide();
-        m_engines->setFrameShape(QFrame::NoFrame);
-        m_engines->setMinimumHeight(220);
-        auto addRow = [this](const SearchEngine& e) {
-            QSignalBlocker b(m_engines);
-            const int r = m_engines->rowCount();
-            m_engines->insertRow(r);
-            auto* def = new QTableWidgetItem;
-            def->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
-            def->setCheckState(e.isDefault ? Qt::Checked : Qt::Unchecked);
-            m_engines->setItem(r, 0, def);
-            m_engines->setItem(r, 1, new QTableWidgetItem(e.name));
-            m_engines->setItem(r, 2, new QTableWidgetItem(e.keyword));
-            m_engines->setItem(r, 3, new QTableWidgetItem(e.urlTemplate));
-            m_engines->setItem(r, 4, new QTableWidgetItem(e.suggestTemplate));
-            m_engines->item(r, 1)->setData(Qt::UserRole, e.id);
+        auto badge = [th](const QString& text, bool accent) {
+            auto* l = new QLabel(text);
+            l->setFont(th->uiFont(12, QFont::DemiBold));
+            l->setStyleSheet(accent ? QString("color:white;background:%1;border-radius:10px;padding:3px 10px;").arg(th->accent().name())
+                                    : QString("color:%1;background:%2;border-radius:10px;padding:3px 10px;").arg(th->text2().name(), th->fill().name()));
+            return l;
         };
-        for (const auto& e : Search::instance()->engines()) addRow(e);
-        connect(m_engines, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* it) {
-            if (it->column() == 0 && it->checkState() == Qt::Checked) {
-                QSignalBlocker b(m_engines);
-                for (int r = 0; r < m_engines->rowCount(); ++r)
-                    if (m_engines->item(r, 0) != it) m_engines->item(r, 0)->setCheckState(Qt::Unchecked);
-            }
-            changed();
-        });
-        lay->addWidget(m_engines);
-        auto* row = new QHBoxLayout;
-        row->setContentsMargins(0, 8, 0, 8);
-        auto* add = new QPushButton(tr("Add engine"), card);
-        auto* remove = new QPushButton(tr("Remove"), card);
-        row->addWidget(add);
-        row->addWidget(remove);
-        row->addStretch();
-        lay->addLayout(row);
-        connect(add, &QPushButton::clicked, this, [this, addRow] {
-            addRow({"", tr("New engine"), "", "https://example.com/search?q=%s", "", false});
-            changed();
-        });
-        connect(remove, &QPushButton::clicked, this, [this] {
-            if (m_engines->currentRow() >= 0) { m_engines->removeRow(m_engines->currentRow()); changed(); }
-        });
+        card->row(tr("Google"), tr("Type anything in the address bar, or start with g and a space."), badge(tr("Default"), true));
+        card->row(tr("YouTube"), tr("Start with yt and a space: yt lo-fi beats."), badge(tr("yt"), false));
         v->addWidget(card);
+        auto* note = new QLabel(tr("Suggestions appear as you type."));
+        note->setFont(th->uiFont(12));
+        note->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
+        v->addWidget(note);
     });
 }
 
@@ -571,15 +534,6 @@ void SettingsDialog::apply() {
     Database::setSetting("translate.target", m_translateLang->text().trimmed());
     Database::setSetting("translate.template", m_translateTpl->text().trimmed());
     Database::setSetting("engine.args", m_browserArgs->text().trimmed());
-
-    QList<SearchEngine> engines;
-    for (int r = 0; r < m_engines->rowCount(); ++r) {
-        auto txt = [&](int c) { return m_engines->item(r, c) ? m_engines->item(r, c)->text().trimmed() : QString(); };
-        if (txt(3).isEmpty()) continue;
-        engines.push_back({m_engines->item(r, 1)->data(Qt::UserRole).toString(), txt(1), txt(2), txt(3), txt(4),
-                           m_engines->item(r, 0)->checkState() == Qt::Checked});
-    }
-    Search::instance()->setEngines(engines);
 
     AdBlocker::instance()->setEnabled(m_adblock->isChecked());
     AdBlocker::instance()->setListUrls(m_lists->toPlainText().split('\n', Qt::SkipEmptyParts));

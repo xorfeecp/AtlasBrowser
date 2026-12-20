@@ -58,6 +58,8 @@ public:
 
     void setMode(Mode m);
     Mode mode() const { return m_mode; }
+    int expandedWidth() const { return m_expandedWidth; }
+    void setExpandedWidth(int w);
 
     QVBoxLayout* omniboxSlot() const { return m_omniSlot; }
     QVBoxLayout* mediaSlot() const { return m_mediaSlot; }
@@ -99,6 +101,7 @@ private:
     BrowserTab* tabForPin(const QString& pinId, const QList<BrowserTab*>& tabs) const;
 
     Mode m_mode = Mode::Expanded;
+    int m_expandedWidth = 240;
     bool m_topTabs = false;
     QVBoxLayout* m_root = nullptr;
     QWidget* m_navRow = nullptr;
