@@ -1,6 +1,8 @@
 // MainWindow: the flagship layer — Normal / Ultra-Low RAM Minimalistic (Zen) mode, AI side panel, undo, Ctrl-hold
 // badges, Space routing, Copy Clean Link / QR, zoom badge, password vault pills and extra windows.
 #include "ui/MainWindow.h"
+#include "perf/AdaptivePerformance.h"
+#include "ui/redesign/ResourceIndicator.h"
 #include "ui/ExtensionToolbar.h"
 #include "core/Engine.h"
 #include "core/WebView.h"
@@ -89,8 +91,8 @@ void MainWindow::setZenMode(bool on) {
     }
     // 36px header <-> 28px strip (domain pill + RAM badge + caption buttons)
     m_header->setFixedHeight(on ? 28 : kHeaderH);
-    for (auto* w : m_normalOnly) if (w) w->setVisible(!on);
-    if (m_extBar) { m_extBar->setProperty("zen", on); if (!on) m_extBar->refreshVisibility(); }
+    if (m_extBar) m_extBar->setProperty("zen", on);
+    relayoutHeader();                       // the toolbar shows / hides its items for Zen
     m_zenCenter->setVisible(on);
     m_winControls->setButtonHeight(on ? 28 : 34);
     if (!on) updateZoomBadge(); else if (m_zoomPop) m_zoomPop->hide();
@@ -99,11 +101,10 @@ void MainWindow::setZenMode(bool on) {
     rebuildChrome();
     if (on) {
         m_ramBadge->setText(tr("Zen • …"));
-        m_ramTimer.start();
         QTimer::singleShot(350, this, &MainWindow::zenSqueeze);
         toast(tr("Minimalistic Mode · background tabs sleep · Ctrl+Shift+M for Normal"));
     } else {
-        QTimer::singleShot(0, this, &MainWindow::updateRamBadge);    // the timer keeps feeding the Normal-mode pill
+        QTimer::singleShot(0, this, &MainWindow::updateRamBadge);
         toast(tr("Normal Mode"));
     }
 }
@@ -111,9 +112,11 @@ void MainWindow::setZenMode(bool on) {
 // Live memory figure: the Zen strip's RAM badge, and the "Zen • 51 MB" toggle pill in Normal Mode.
 void MainWindow::updateRamBadge() {
     if (isMinimized() || !isVisible()) return;
-    const quint64 mb = Engine::instance()->memoryUsageBytes() / (1024 * 1024);
-    if (m_zen) m_ramBadge->setText(tr("Zen • %1 MB").arg(mb));
-    else if (m_modePill) { m_modePill->setText(tr("Zen • %1 MB").arg(mb)); m_modePill->updateGeometry(); }
+    const auto smp = AdaptivePerformance::instance()->last();
+    if (smp.sysTotalMb == 0) return;                 // no sample yet
+    const quint64 mb = smp.atlasMb + smp.engineMb;
+    if (m_zen) m_ramBadge->setText(tr("Zen • %1").arg(ResourceIndicator::format(mb)));
+    updateResourceIndicator();
 }
 
 static bool tabOnScreen(BrowserTab* t, BrowserTab* active, SplitView* sv, QStackedWidget* stack) {
@@ -131,7 +134,7 @@ void MainWindow::zenSqueeze() {
         if (!t->isPlayingAudio() && !t->keepAwake() && !(m_pip && m_pip->tab() == t)) v->trySuspend();
     }
     trimWorkingSet();
-    QTimer::singleShot(1500, this, &MainWindow::updateRamBadge);
+    QTimer::singleShot(1500, this, [] { AdaptivePerformance::instance()->sampleNow(); });
 }
 
 void MainWindow::scheduleZenSuspend(BrowserTab* left) {

@@ -29,43 +29,68 @@
     };
   }
   function mediaEls() { return Array.prototype.slice.call(document.querySelectorAll('video,audio')); }
+  // The element the controls act on: the one playing, else the one that played last, else the first.
+  function primary() {
+    var els = mediaEls();
+    var p = els.filter(function (m) { return !m.paused; })[0];
+    if (p) return p;
+    var started = els.filter(function (m) { return m.currentTime > 0; });
+    return started[0] || els[0] || null;
+  }
   window.__sbMedia = {
     toggle: function () {
       var els = mediaEls(), playing = els.filter(function (m) { return !m.paused; });
       if (playing.length) {
         if (handlers.pause) handlers.pause({ action: 'pause' }); else playing.forEach(function (m) { m.pause(); });
       } else {
-        if (handlers.play) handlers.play({ action: 'play' }); else if (els[0]) els[0].play();
+        if (handlers.play) handlers.play({ action: 'play' }); else { var v = primary(); if (v) v.play(); }
       }
+      return true;
     },
     next: function () {
       if (handlers.nexttrack) { handlers.nexttrack({ action: 'nexttrack' }); return true; }
-      var v = mediaEls().filter(function (m) { return !m.paused; })[0];
+      var v = primary();
       if (v && isFinite(v.duration)) { v.currentTime = Math.min(v.duration, v.currentTime + 10); return true; }
       return false;
     },
     previous: function () {
       if (handlers.previoustrack) { handlers.previoustrack({ action: 'previoustrack' }); return true; }
-      var v = mediaEls()[0]; if (v) v.currentTime = Math.max(0, v.currentTime - 10);
+      var v = primary(); if (v) v.currentTime = Math.max(0, v.currentTime - 10);
       return !!v;
     },
+    seek: function (t) {
+      if (handlers.seekto) { try { handlers.seekto({ action: 'seekto', seekTime: t }); return true; } catch (e) {} }
+      var v = primary(); if (v && isFinite(v.duration)) { v.currentTime = Math.max(0, Math.min(v.duration, t)); return true; }
+      return false;
+    },
+    setVolume: function (x) { var v = primary(); if (v) { v.volume = Math.max(0, Math.min(1, x)); if (x > 0) v.muted = false; } return !!v; },
+    setMuted: function (on) { var v = primary(); if (v) v.muted = !!on; return !!v; },
+    pauseAll: function () { mediaEls().forEach(function (m) { try { m.pause(); } catch (e) {} }); return true; },
     state: function () {
       var md = navigator.mediaSession && navigator.mediaSession.metadata;
       var art = md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '';
+      var v = primary();
       return {
-        title: md ? md.title : document.title,
-        artist: md ? md.artist : location.hostname,
+        hasMedia: !!v,
+        title: md && md.title ? md.title : document.title,
+        artist: md && md.artist ? md.artist : '',
+        site: location.hostname,
         artwork: art,
         playing: mediaEls().some(function (m) { return !m.paused; }),
-        canNext: !!handlers.nexttrack
+        canNext: !!handlers.nexttrack,
+        canPrev: !!handlers.previoustrack,
+        position: v ? v.currentTime : 0,
+        duration: v && isFinite(v.duration) ? v.duration : -1,
+        volume: v ? v.volume : 1,
+        muted: v ? v.muted : false
       };
     }
   };
   if (isTop) {
     var report = function () { post({ type: 'media', state: window.__sbMedia.state() }); };
-    document.addEventListener('play', report, true);
-    document.addEventListener('pause', report, true);
-    document.addEventListener('loadedmetadata', report, true);
+    ['play', 'pause', 'loadedmetadata', 'durationchange', 'volumechange', 'ended', 'emptied'].forEach(function (ev) {
+      document.addEventListener(ev, report, true);
+    });
   }
 
   // ---- Lazy background tabs: middle-click / Ctrl+click opens the link unloaded (0 MB until shown)

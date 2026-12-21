@@ -16,19 +16,28 @@ $Classic = (Resolve-Path $Classic).Path
 $Redesign = (Resolve-Path $Redesign).Path
 $data = Join-Path $env:LOCALAPPDATA 'Atlas'
 
-# ---- 1. Redesign in each edition
-foreach ($ed in @('minimal', 'balanced', 'premium')) {
-  $rep = Join-Path $pwd "smoke-$ed.json"
+# ---- 1. Redesign in each edition (plus Balanced at 150% display scaling)
+$runs = @(
+  @{ ed = 'minimal'; label = 'minimal'; scale = '' },
+  @{ ed = 'balanced'; label = 'balanced'; scale = '' },
+  @{ ed = 'premium'; label = 'premium'; scale = '' },
+  @{ ed = 'balanced'; label = 'balanced-150'; scale = '1.5' }
+)
+foreach ($run in $runs) {
+  $ed = $run.ed; $label = $run.label
+  $rep = Join-Path $pwd "smoke-$label.json"
   Remove-Item $rep -ErrorAction SilentlyContinue
-  $p = Start-Process $Redesign -ArgumentList "--smoke-test=$rep", "--smoke-edition=$ed", "--smoke-shots=$pwd" -PassThru
-  $exited = WaitExit $p 150
+  if ($run.scale) { $env:QT_SCALE_FACTOR = $run.scale } else { Remove-Item Env:QT_SCALE_FACTOR -ErrorAction SilentlyContinue }
+  $p = Start-Process $Redesign -ArgumentList "--smoke-test=$rep", "--smoke-edition=$ed", "--smoke-label=$label", "--smoke-shots=$pwd" -PassThru
+  $exited = WaitExit $p 300
   if (-not $exited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
   if (Test-Path $rep) {
     $r = Get-Content $rep -Raw | ConvertFrom-Json
-    foreach ($c in $r.checks) { Check "redesign [$ed] $($c.name)" $c.ok $c.detail }
-    Check "redesign [$ed] exits cleanly" ($exited -and $p.ExitCode -eq 0) "exit $($p.ExitCode)"
-  } else { Check "redesign [$ed] smoke report" $false "no report (exited=$exited, code=$($p.ExitCode))" }
+    foreach ($c in $r.checks) { Check "redesign [$label] $($c.name)" $c.ok $c.detail }
+    Check "redesign [$label] exits cleanly" ($exited -and $p.ExitCode -eq 0) "exit $($p.ExitCode)"
+  } else { Check "redesign [$label] smoke report" $false "no report (exited=$exited, code=$($p.ExitCode))" }
 }
+Remove-Item Env:QT_SCALE_FACTOR -ErrorAction SilentlyContinue
 
 # ---- 2. Classic still opens the shared, migrated data
 $c = Start-Process $Classic -PassThru

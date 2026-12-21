@@ -10,6 +10,23 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Which programs changed in this push. The classic release is only rebuilt and republished when its own
+      # sources change, so an unchanged Atlas.exe is never overwritten. The redesign is published under its version.
+      - name: Detect changes and version
+        id: meta
+        shell: pwsh
+        run: |
+          $before = '${{ github.event.before }}'
+          $changed = @()
+          if ($before -and $before -notmatch '^0+$') { $changed = git diff --name-only $before ${{ github.sha }} }
+          $classic = ($changed | Where-Object { $_ -match '^(stable/|shared/|installer\.iss$)' }).Count -gt 0
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') { $classic = $false }
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(Atlas VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          "classic=$($classic.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "classic sources changed: $classic; redesign version: $version"
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -119,7 +136,42 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer_redesign.iss
           Copy-Item out\Atlas-Setup.exe out\SearchBrowser-Setup.exe     # keep the old download name working
           Compress-Archive -Path dist-redesign\* -DestinationPath out\AtlasBrowser-Redesign-portable.zip
+          $v = '${{ steps.meta.outputs.version }}'
+          Copy-Item out\Atlas-Redesign-Setup.exe "out\Atlas-Redesign-$v-Setup.exe"
+          Copy-Item out\AtlasBrowser-Redesign-portable.zip "out\AtlasBrowser-Redesign-$v-portable.zip"
           Get-ChildItem out | Format-Table Name, Length
+
+      # The packaged build, not the build folder: install the new setup into a fresh folder and run the same
+      # smoke test (toolbar, media, settings, library) on the installed AtlasBrowser-Redesign.exe.
+      - name: Verify the packaged build
+        shell: pwsh
+        run: |
+          $v = '${{ steps.meta.outputs.version }}'
+          $dir = Join-Path $env:RUNNER_TEMP 'AtlasRedesignInstalled'
+          $inst = Start-Process "out\Atlas-Redesign-$v-Setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir", '/NOICONS' -PassThru -Wait
+          $exe = Join-Path $dir 'AtlasBrowser-Redesign.exe'
+          if (-not (Test-Path $exe)) { Write-Host "installer exit $($inst.ExitCode); $exe missing"; exit 1 }
+          $rep = Join-Path $pwd 'smoke-installed.json'
+          $p = Start-Process $exe -ArgumentList "--smoke-test=$rep", '--smoke-edition=balanced', '--smoke-label=installed', "--smoke-shots=$pwd" -PassThru
+          if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; Write-Host 'installed build did not finish'; exit 1 }
+          if (-not (Test-Path $rep)) { Write-Host "installed build wrote no report (exit $($p.ExitCode))"; exit 1 }
+          "## Packaged build ($exe)" >> $env:GITHUB_STEP_SUMMARY
+          $r = Get-Content $rep -Raw | ConvertFrom-Json
+          foreach ($c in $r.checks) {
+            $line = "$(if ($c.ok) {'PASS'} else {'FAIL'}) installed $($c.name): $($c.detail)"
+            Write-Host $line
+            "- $line" >> $env:GITHUB_STEP_SUMMARY
+          }
+          Write-Host "installed build exit $($p.ExitCode)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: packaged-build-report
+          path: |
+            smoke-installed.json
+            smoke-installed-*.png
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
@@ -133,6 +185,7 @@ jobs:
             out/AtlasBrowser-Redesign-portable.zip
 
       - name: Publish classic release (unchanged asset names)
+        if: steps.meta.outputs.classic == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -142,12 +195,14 @@ jobs:
             out/Atlas-Setup.exe
             out/SearchBrowser-Setup.exe
 
-      # The redesign has its own release, so the classic build's updater never offers it.
+      # The redesign has its own releases, so the classic build's updater never offers it. Each version gets its
+      # own tag and file names, so publishing never overwrites an executable that was released before.
+      # (redesign-latest, which the in-app updater reads, is left as it is: promoting a version there is a manual step.)
       - name: Publish redesign release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: redesign-latest
-          name: Atlas Redesign (latest build)
+          tag_name: redesign-v${{ steps.meta.outputs.version }}
+          name: Atlas Redesign ${{ steps.meta.outputs.version }}
           prerelease: true
           body: |
             Built from commit ${{ github.sha }}
@@ -155,5 +210,5 @@ jobs:
             Atlas Redesign installs beside Atlas and shares its data (bookmarks, history, Spaces, Profiles, extensions).
             Only one of the two can run at a time.
           files: |
-            out/Atlas-Redesign-Setup.exe
-            out/AtlasBrowser-Redesign-portable.zip
+            out/Atlas-Redesign-${{ steps.meta.outputs.version }}-Setup.exe
+            out/AtlasBrowser-Redesign-${{ steps.meta.outputs.version }}-portable.zip

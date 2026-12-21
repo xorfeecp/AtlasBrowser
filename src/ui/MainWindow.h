@@ -27,7 +27,6 @@ class BrowserTab;
 class WebView;
 class Omnibox;
 class CommandPalette;
-class MediaPill;
 class SplitView;
 class PeekWindow;
 class PipWindow;
@@ -70,6 +69,7 @@ public:
     static inline QString s_smokeShotsDir;
     static inline qint64 s_processStartMs = 0;
     static inline int s_smokeHoldSeconds = 0;
+    static inline QString s_smokeLabel;       // overrides the edition in report/screenshot names (e.g. balanced-150)
     // Saves the session and starts a new process that waits for this one, then quits (mode switch, updates).
     void restartAtlas(const QStringList& extraArgs = {});
     void requestEditionSwitch(int edition = -1);      // -1: open Settings > Atlas Mode
@@ -98,6 +98,32 @@ private:
     void saveNamedSession(const QString& name);
     void registerRedesignCommands();
     void openSettingsPage(const QString& page);
+    // ---- toolbar (ui/redesign/Toolbar.cpp): one priority system for every header item
+    struct TbItem {
+        QPointer<QWidget> w;
+        int priority = 0;                      // >= 100: essential, never moved to the overflow menu
+        std::function<bool()> wanted;          // logical visibility (mode, Zen, layout, content)
+        QString label;
+        int glyph = 0;
+        std::function<void(QWidget* anchor)> trigger;   // from the overflow menu
+    };
+    QList<TbItem> m_tb;
+    QList<int> m_tbOverflow;
+    QToolButton* m_moreBtn = nullptr;
+    QToolButton* m_zenBtn = nullptr;
+    class ResourceIndicator* m_ramInd = nullptr;
+    class MediaController* m_mediaCtl = nullptr;
+    bool m_inRelayout = false;
+    void initToolbar();
+    void relayoutHeader();
+    void openToolbarOverflow();
+    bool ramIndicatorWanted() const;
+    void updateResourceIndicator();
+    QWidget* anchorFor(QWidget* b) const;
+    // CI smoke test extras (ui/redesign/SmokeExtras.cpp)
+    using SmokeCheck = std::function<void(const QString&, bool, const QString&)>;
+    void smokeToolbar(const SmokeCheck& check, const QString& shots, const QString& tag);
+    void smokeMedia(SmokeCheck check, QString shots, QString tag, std::function<void()> done);
     QString m_settingsPage;
     class NotificationCenter* m_notices = nullptr;
     class UpdateManager* m_updates = nullptr;
@@ -206,7 +232,6 @@ private:
     QLabel* m_toast = nullptr;
     Omnibox* m_omnibox = nullptr;
     CommandPalette* m_palette = nullptr;
-    MediaPill* m_media = nullptr;
     LiveFolderWorker* m_feeds = nullptr;
 
     QList<BrowserTab*> m_tabs;

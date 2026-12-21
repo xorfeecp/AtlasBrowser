@@ -69,9 +69,11 @@ public:
     explicit ExtensionToolbar(QWidget* parent = nullptr);
     void setProfile(const QString& profileId);
     QString profileId() const { return m_profile; }
-    void refreshVisibility();            // hidden with no buttons, and while the header is in Zen mode
+    void refreshVisibility();            // asks the toolbar to re-fit (it decides visibility: Zen, room, content)
+    int buttonCount() const { return m_shown; }
 
 signals:
+    void contentChanged();
     void openUrl(const QUrl& url);          // options pages open as a normal tab
 
 private:

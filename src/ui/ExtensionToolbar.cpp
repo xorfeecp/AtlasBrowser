@@ -280,6 +280,6 @@ void ExtensionToolbar::rebuild() {
     refreshVisibility();
 }
 
-void ExtensionToolbar::refreshVisibility() { setVisible(m_shown > 0 && !property("zen").toBool()); }
+void ExtensionToolbar::refreshVisibility() { emit contentChanged(); }
 
 } // namespace sb

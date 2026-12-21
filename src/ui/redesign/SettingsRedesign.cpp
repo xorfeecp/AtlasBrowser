@@ -282,6 +282,23 @@ QWidget* SettingsDialog::performancePage() {
         auto* tier = new QLabel(t.tier);
         card->row(tr("Hardware profile"), tr("%1 GB memory, %2 threads. Atlas picks its limits from this; there's nothing to tune.")
                                               .arg(QString::number(hw.totalRamMb / 1024.0, 'f', 0)).arg(hw.cores), tier);
+        auto* em = EditionManager::instance();
+        const QString ramKey = "toolbar.ram." + EditionPolicy::id(em->edition());
+        auto* ram = new ToggleSwitch;
+        ram->setChecked(Database::setting(ramKey, !em->is(Edition::Minimal)).toBool());
+        connect(ram, &QAbstractButton::toggled, this, [ramKey](bool on) { Database::setSetting(ramKey, on); });
+        card->row(tr("Show memory in the toolbar"),
+                  em->is(Edition::Minimal) ? tr("Off by default in Minimal, so the page keeps every pixel. Hover it for details.")
+                                           : tr("Hover it for details. It moves to the More menu when the window is narrow."), ram);
+        if (em->is(Edition::Premium)) {
+            auto* style = new SegmentedControl({tr("Memory"), tr("Memory and CPU"), tr("Atlas + pages")});
+            const QString st = Database::setting("toolbar.ramStyle", "memory").toString();
+            style->setCurrentIndex(st == "cpu" ? 1 : st == "split" ? 2 : 0);
+            connect(style, &SegmentedControl::currentIndexChanged, this, [](int i) {
+                Database::setSetting("toolbar.ramStyle", i == 1 ? "cpu" : i == 2 ? "split" : "memory");
+            });
+            card->row(tr("Indicator shows"), {}, style);
+        }
         auto* motion = new ToggleSwitch;
         motion->setChecked(Database::setting("appearance.reduceMotion", false).toBool());
         connect(motion, &QAbstractButton::toggled, this, [](bool on) { EditionManager::instance()->setReducedMotion(on); });

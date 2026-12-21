@@ -29,7 +29,8 @@
 #include "storage/Database.h"
 #include "ui/BrowserTab.h"
 #include "ui/Dialogs.h"
-#include "ui/MediaPill.h"
+#include "ui/redesign/MediaController.h"
+#include "perf/AdaptivePerformance.h"
 #include "ui/FirefoxImportDialog.h"
 #include "ui/OnboardingDialog.h"
 #include "ui/Overlays.h"
@@ -228,10 +229,10 @@ MainWindow::MainWindow() {
         const QRect r = m_topTabs->tabRect(m_topPreviewIndex);
         TabPreview::show(m_topTabs->mapToGlobal(QPoint(r.center().x(), r.bottom() + 6)), d, true);
     });
-    m_ramTimer.setInterval(5000);                         // Zen RAM badge refresh
-    connect(&m_ramTimer, &QTimer::timeout, this, &MainWindow::updateRamBadge);
-    m_ramTimer.start();                                   // also feeds the "Zen • XX MB" pill in Normal Mode
-    QTimer::singleShot(2500, this, &MainWindow::updateRamBadge);
+    // Memory figures (Zen badge, toolbar indicator) come from the Adaptive Performance sample, taken every 10 s
+    // anyway; no separate process scan. One early sample so the toolbar shows a number soon after start.
+    connect(AdaptivePerformance::instance(), &AdaptivePerformance::sampled, this, [this] { updateRamBadge(); });
+    QTimer::singleShot(2500, this, [] { AdaptivePerformance::instance()->sampleNow(); });
     m_ctrlTimer.setInterval(50);                          // Ctrl held 300 ms -> number badges
     connect(&m_ctrlTimer, &QTimer::timeout, this, &MainWindow::pollCtrl);
     m_ctrlTimer.start();
@@ -602,13 +603,15 @@ void MainWindow::buildUi() {
     m_palette = new CommandPalette(this);
     m_palette->setTabsProvider(tabsProvider);
     connect(m_palette, &CommandPalette::entryActivated, this, &MainWindow::onQuickEntry);
-    m_media = new MediaPill(this);
-    connect(m_media, &MediaPill::dismissed, this, [this](BrowserTab*) { scheduleRebuild(); });
-    connect(m_media, &MediaPill::jumpToTab, this, [this](BrowserTab* t) {
+    // Media: one toolbar button + popover (MediaController). Nothing is placed under the tabs or in the sidebar.
+    m_mediaCtl = new MediaController(this);
+    m_mediaCtl->windowRect = [this] { return QRect(mapToGlobal(QPoint(0, 0)), size()); };
+    connect(m_mediaCtl, &MediaController::visibilityChanged, this, &MainWindow::relayoutHeader);
+    connect(m_mediaCtl, &MediaController::jumpToTab, this, [this](BrowserTab* t) {
         if (t->spaceId() != Workspace::instance()->currentSpaceId()) Workspace::instance()->setCurrentSpace(t->spaceId());
         activateTab(t);
     });
-    m_omnibox->setFixedWidth(340);
+    m_omnibox->setFixedWidth(340);                       // relayoutHeader() sizes it to the space left (200-480)
     m_omnibox->setPlaceholderText(tr("Search or type URL…  (Ctrl+K)"));
     m_omniSlotHeader->addWidget(m_omnibox);
     m_zoomPop = new ZoomPopover(this);
@@ -634,7 +637,7 @@ void MainWindow::buildUi() {
     m_normalOnly << m_omnibox;
     connect(m_omnibox, &Omnibox::copyCleanClicked, this, &MainWindow::copyCleanLink);
     connect(m_omnibox, &Omnibox::qrClicked, this, &MainWindow::showQr);
-    m_sidebar->mediaSlot()->addWidget(m_media);
+    m_headerMediaSlot->addWidget(m_mediaCtl->button(), 0, Qt::AlignVCenter);
     m_headerMediaSlot->setSpacing(0);
     m_sidebar->setHeaderMode(true);          // nav buttons live in the header now
 
@@ -1257,15 +1260,7 @@ void MainWindow::wireView(BrowserTab* t, WebView* v) {
     });
     connect(v, &WebView::audioChanged, this, [this, tp](bool playing, bool) {
         if (!tp) return;
-        if (!playing && m_media->isDismissedFor(tp)) { m_media->clearDismissal(tp); m_media->syncVisibility(); }
-        if (playing && tp != m_active) m_media->setTab(tp);
-        else if (playing && !m_media->tab()) m_media->setTab(tp);
-        else if (!playing && m_media->tab() == tp) {
-            // keep the pill while paused from the pill; hide when another tab isn't playing either
-            BrowserTab* other = nullptr;
-            for (auto* x : m_tabs) if (x != tp && x->isPlayingAudio()) other = x;
-            if (other) m_media->setTab(other);
-        }
+        m_mediaCtl->onAudio(tp, playing);
         scheduleRebuild();
     });
     connect(v, &WebView::fullscreenChanged, this, [this](bool fs) {
@@ -1380,7 +1375,7 @@ void MainWindow::closeTab(BrowserTab* t) {
     m_markdownHints.remove(t);
     m_pageLang.remove(t);
     if (!t->customTitle().isEmpty() && !s_ephemeral) Database::setSetting("tabTitle." + t->id(), QString());
-    if (m_media->tab() == t) m_media->setTab(nullptr);
+    m_mediaCtl->tabClosed(t);
     const bool wasActive = t == m_active;
     m_stack->removeWidget(t);
     t->deleteLater();
@@ -1491,12 +1486,7 @@ void MainWindow::handleWebMessage(BrowserTab* tab, const QJsonObject& msg) {
     if (type == "peek") {
         peek(tab, QUrl(msg.value("url").toString()));
     } else if (type == "media") {
-        const auto st = msg.value("state").toObject();
-        if (m_media->tab() == tab || (!m_media->tab() && st.value("playing").toBool())) {
-            if (!m_media->tab()) m_media->setTab(tab);
-            m_media->updateState(st.value("title").toString(), st.value("artist").toString(),
-                                 st.value("playing").toBool(), st.value("canNext").toBool());
-        }
+        m_mediaCtl->onState(tab, msg.value("state").toObject());
     } else if (type == "hide-pick") {
         const QString host = SiteStore::hostKey(tab->url()), sel = msg.value("selector").toString();
         SiteStore::instance()->addHideRule(host, sel);
@@ -1591,7 +1581,7 @@ void MainWindow::refreshSidebarTabs() {
 }
 
 void MainWindow::refreshTopTabBar() {
-    if (m_hNewTab) m_hNewTab->setVisible(m_topTabsMode && !m_zen);
+    relayoutHeader();                                    // New Tab button: tabs-on-top only
     if (!m_topTabsMode) {                // sidebar layout: the strip is hidden, keep it empty so nothing lingers
         if (m_topTabs->count()) { QSignalBlocker b(m_topTabs); while (m_topTabs->count()) m_topTabs->removeTab(0); }
         while (auto* item = m_topPins->takeAt(0)) { delete item->widget(); delete item; }
@@ -1865,15 +1855,9 @@ void MainWindow::setRail(bool on) {
 // The media player lives in exactly one place: the sidebar footer card while the expanded sidebar is on screen, else
 // the 28px pill in the header (tabs on top, 52px rail, hidden sidebar, Zen). Hidden when Mini Media Player is off.
 void MainWindow::placeMedia() {
-    if (!m_media) return;
-    const bool card = !m_topTabsMode && !m_drawer && !m_rail && !m_zen;
-    QLayout* want = card ? static_cast<QLayout*>(m_sidebar->mediaSlot()) : static_cast<QLayout*>(m_headerMediaSlot);
-    if (m_media->pillMode() == card || m_media->parentWidget() == nullptr || want->indexOf(m_media) < 0) {
-        if (card) m_sidebar->mediaSlot()->addWidget(m_media);
-        else m_headerMediaSlot->addWidget(m_media, 0, Qt::AlignVCenter);
-        m_media->setPillMode(!card);
-    }
-    m_media->syncVisibility();
+    // The media controller is a toolbar button in every layout (no sidebar card, nothing under the tabs);
+    // the toolbar decides what fits.
+    relayoutHeader();
 }
 
 void MainWindow::applyProfileTint() {
@@ -2063,7 +2047,7 @@ void MainWindow::toggleExtensions() {
             if (m_active) peek(m_active, u); else newTab(u, true);
         });
     }
-    m_extPop->openFor(activeView(), m_hExt->mapToGlobal(QPoint(m_hExt->width(), m_hExt->height())));
+    m_extPop->openFor(activeView(), anchorFor(m_hExt)->mapToGlobal(QPoint(anchorFor(m_hExt)->width(), anchorFor(m_hExt)->height())));
 }
 
 void MainWindow::refreshExtensionsPopover() {
@@ -2091,7 +2075,7 @@ void MainWindow::openBoosts() {
     if (m_boosts->isVisible()) { m_boosts->hide(); return; }
     if (m_boosts->justClosed()) return;      // the click that dismissed it was on the sliders button: stay closed
     const QString host = SiteStore::hostKey(m_active->url());
-    const QPoint anchor = m_hBoosts->mapToGlobal(QPoint(0, m_hBoosts->height()));   // openFor() adds the 6px gap
+    const QPoint anchor = anchorFor(m_hBoosts)->mapToGlobal(QPoint(0, anchorFor(m_hBoosts)->height()));   // openFor() adds the 6px gap
     m_boosts->openFor(host, m_active->readerShown(), anchor, v->blockedCount(),
                       !AdBlocker::instance()->isSiteAllowed(m_active->url().host().toLower()));
 }
@@ -2602,7 +2586,7 @@ void MainWindow::toggleBookmarks() {
                                 [this, url = p.url] { openUrl(QUrl(url), true); });
     };
     for (const auto& r : roots) fill(m.addMenu(th->glyph(Theme::Folder, 16), r.name), r.id);
-    m.exec(m_hBookmarks->mapToGlobal(QPoint(0, m_hBookmarks->height() + 4)));
+    m.exec(anchorFor(m_hBookmarks)->mapToGlobal(QPoint(0, anchorFor(m_hBookmarks)->height() + 4)));
 }
 
 // ============================================================ Ctrl+Tab MRU switcher
@@ -2837,7 +2821,7 @@ void MainWindow::toggleDownloads() {
     ensureDownloads();
     if (m_downloads->isVisible()) { m_downloads->hide(); return; }
     if (m_downloads->justClosed()) return;
-    m_downloads->openList(m_hDownloads->mapToGlobal(QPoint(m_hDownloads->width(), m_hDownloads->height())));
+    m_downloads->openList(anchorFor(m_hDownloads)->mapToGlobal(QPoint(anchorFor(m_hDownloads)->width(), anchorFor(m_hDownloads)->height())));
 }
 
 

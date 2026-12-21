@@ -52,6 +52,7 @@ namespace sb {
 
 // ================================================================================ start-up
 void MainWindow::initRedesign() {
+    initToolbar();
     m_notices = new NotificationCenter(this);
     m_notices->anchorRect = [this] { return contentGlobalRect(); };
 
@@ -154,11 +155,8 @@ void MainWindow::applyEditionPresentation() {
     if (lean) WebView::dropWarm();
     SidebarTree::s_previewsEnabled = !lean && !m_zen && Database::setting("ui.tabPreviews", true).toBool();
     if (lean) m_thumbTimer.stop(); else if (!m_thumbTimer.isActive()) m_thumbTimer.start();
-    m_ramTimer.setInterval(lean ? 15000 : 5000);
     if (lean && m_ai && !m_ai->property("open").toBool()) m_ai->unload();
-    // The header RAM pill is part of the classic (Minimal) look; Balanced keeps the header quiet, Premium shows
-    // resources in its Diagnostics panel instead.
-    if (m_modePill) m_modePill->setVisible(em->is(Edition::Minimal) && !m_zen);
+    relayoutHeader();                    // the memory indicator's default differs per mode
     scheduleRebuild();
 }
 
@@ -500,7 +498,7 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
     s->report = reportPath;
     s->shots = s_smokeShotsDir;
     s->edition = EditionPolicy::id(EditionManager::instance()->edition());
-    const QString tag = "smoke-" + s->edition;
+    const QString tag = "smoke-" + (s_smokeLabel.isEmpty() ? s->edition : s_smokeLabel);
     QElapsedTimer* clock = new QElapsedTimer;
     clock->start();
 
@@ -576,23 +574,26 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                         flow.close();
                         s->check("setup flow renders every page", true, QStringLiteral("%1 pages").arg(flow.pageCount()));
                     }
-                    // Real resource figures for this mode: one fresh sample with a page and a New Tab open.
-                    AdaptivePerformance::instance()->sampleNow();
-                    const auto sample = AdaptivePerformance::instance()->last();
-                    s->check("resource sampling (Atlas vs engine)", sample.sysTotalMb > 0 && sample.atlasMb > 0,
-                             QStringLiteral("atlas %1 MB, engine %2 MB, cpu %3%, avail %4/%5 MB, tabs %6/%7 awake")
-                                 .arg(sample.atlasMb).arg(sample.engineMb).arg(QString::number(sample.cpuPercent, 'f', 1))
-                                 .arg(sample.sysAvailMb).arg(sample.sysTotalMb).arg(sample.awakeTabs).arg(sample.openTabs));
-                    int failed = 0;
-                    for (const auto& c : s->checks) if (!c.toObject().value("ok").toBool()) ++failed;
-                    QFile out(s->report);
-                    if (out.open(QIODevice::WriteOnly))
-                        out.write(QJsonDocument(QJsonObject{{"checks", s->checks}, {"elapsedMs", qint64(clock->elapsed())}})
-                                      .toJson(QJsonDocument::Indented));
-                    delete tmp;
-                    delete clock;
-                    delete s;
-                    qApp->exit(failed ? 1 : 0);
+                    auto chk = [s](const QString& n, bool ok, const QString& d) { s->check(n, ok, d); };
+                    smokeMedia(chk, s->shots, tag, [this, s, tmp, clock] {
+                        // Real resource figures for this mode: one fresh sample with a page and a New Tab open.
+                        AdaptivePerformance::instance()->sampleNow();
+                        const auto sample = AdaptivePerformance::instance()->last();
+                        s->check("resource sampling (Atlas vs engine)", sample.sysTotalMb > 0 && sample.atlasMb > 0,
+                                 QStringLiteral("atlas %1 MB, engine %2 MB, cpu %3%, avail %4/%5 MB, tabs %6/%7 awake")
+                                     .arg(sample.atlasMb).arg(sample.engineMb).arg(QString::number(sample.cpuPercent, 'f', 1))
+                                     .arg(sample.sysAvailMb).arg(sample.sysTotalMb).arg(sample.awakeTabs).arg(sample.openTabs));
+                        int failed = 0;
+                        for (const auto& c : s->checks) if (!c.toObject().value("ok").toBool()) ++failed;
+                        QFile out(s->report);
+                        if (out.open(QIODevice::WriteOnly))
+                            out.write(QJsonDocument(QJsonObject{{"checks", s->checks}, {"elapsedMs", qint64(clock->elapsed())}})
+                                          .toJson(QJsonDocument::Indented));
+                        delete tmp;
+                        delete clock;
+                        delete s;
+                        qApp->exit(failed ? 1 : 0);
+                    });
                 });
             });
         });

@@ -424,7 +424,6 @@ QToolButton#CaptionClose:pressed { background: #F1707A; }
 QPushButton#Flat { text-align: left; border: none; border-radius: 8px; padding: 7px 10px; color: %TEXT2%; background: transparent; }
 QPushButton#Flat:hover { background: %FILL%; color: %TEXT%; }
 QFrame#Card { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: 14px; }
-QFrame#MediaPill { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: 10px; }
 QListWidget#Popup { background: %SURFACE%; color: %TEXT%; border: 1px solid %HAIR%; border-radius: 12px; padding: 6px; }
 QListWidget#Popup::item { border-radius: 8px; }
 QSplitter::handle { background: transparent; }

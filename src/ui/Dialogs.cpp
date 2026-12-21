@@ -416,7 +416,7 @@ QWidget* SettingsDialog::generalPage() {
             Database::setSetting("ui.enableMiniMediaPlayer", on);
             emit layoutSettingsChanged();
         });
-        look->row(tr("Top-Bar Mini Media Player"), tr("A small player for the tab that's making sound. Off hides it everywhere."), media);
+        look->row(tr("Media controls in the toolbar"), tr("A button appears while a tab plays audio or video; click it for play, pause, track, progress and volume."), media);
         auto* prev = new ToggleSwitch;
         prev->setChecked(Database::setting("ui.tabPreviews", true).toBool());
         connect(prev, &QAbstractButton::toggled, this, [](bool on) {

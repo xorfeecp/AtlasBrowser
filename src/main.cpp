@@ -73,6 +73,7 @@ int main(int argc, char* argv[]) {
         if (a.startsWith("--smoke-edition=")) smokeEdition = a.mid(16);
         if (a.startsWith("--smoke-shots=")) MainWindow::s_smokeShotsDir = a.mid(14);
         if (a.startsWith("--smoke-hold=")) smokeHold = a.mid(13).toInt();
+        if (a.startsWith("--smoke-label=")) MainWindow::s_smokeLabel = a.mid(14);
     }
     MainWindow::s_processStartMs = processStart;
     waitForParent(flags);
