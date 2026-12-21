@@ -93,20 +93,22 @@ void MainWindow::setZenMode(bool on) {
     if (!on && m_preZenTopTabs) setTopTabs(true);
     rebuildChrome();
     if (on) {
-        m_ramBadge->setText(tr(" Zen • …"));
+        m_ramBadge->setText(tr("Zen • …"));
         m_ramTimer.start();
         QTimer::singleShot(350, this, &MainWindow::zenSqueeze);
         toast(tr("Minimalistic Mode · background tabs sleep · Ctrl+Shift+M for Normal"));
     } else {
-        m_ramTimer.stop();
+        QTimer::singleShot(0, this, &MainWindow::updateRamBadge);    // the timer keeps feeding the Normal-mode pill
         toast(tr("Normal Mode"));
     }
 }
 
+// Live memory figure: the Zen strip's RAM badge, and the "Zen • 51 MB" toggle pill in Normal Mode.
 void MainWindow::updateRamBadge() {
-    if (!m_zen) return;
+    if (isMinimized() || !isVisible()) return;
     const quint64 mb = Engine::instance()->memoryUsageBytes() / (1024 * 1024);
-    m_ramBadge->setText(tr(" Zen • %1 MB").arg(mb));
+    if (m_zen) m_ramBadge->setText(tr("Zen • %1 MB").arg(mb));
+    else if (m_modePill) { m_modePill->setText(tr("Zen • %1 MB").arg(mb)); m_modePill->updateGeometry(); }
 }
 
 static bool tabOnScreen(BrowserTab* t, BrowserTab* active, SplitView* sv, QStackedWidget* stack) {

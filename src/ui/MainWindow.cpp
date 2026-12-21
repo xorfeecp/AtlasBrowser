@@ -149,7 +149,7 @@ MainWindow::MainWindow() {
     qApp->installEventFilter(this);
 
     m_rebuildTimer.setSingleShot(true);
-    m_rebuildTimer.setInterval(30);
+    m_rebuildTimer.setInterval(16);
     connect(&m_rebuildTimer, &QTimer::timeout, this, &MainWindow::rebuildChrome);
 
     m_suspendTimer.start(60 * 1000);
@@ -159,6 +159,8 @@ MainWindow::MainWindow() {
     connect(&m_sessionTimer, &QTimer::timeout, this, [this] { if (!m_restoring) saveSession(); });
     m_ramTimer.setInterval(5000);                         // Zen RAM badge refresh
     connect(&m_ramTimer, &QTimer::timeout, this, &MainWindow::updateRamBadge);
+    m_ramTimer.start();                                   // also feeds the "Zen • XX MB" pill in Normal Mode
+    QTimer::singleShot(2500, this, &MainWindow::updateRamBadge);
     m_ctrlTimer.setInterval(50);                          // Ctrl held 300 ms -> number badges
     connect(&m_ctrlTimer, &QTimer::timeout, this, &MainWindow::pollCtrl);
     m_ctrlTimer.start();
@@ -280,24 +282,28 @@ void MainWindow::buildUi() {
         zl->setSpacing(6);
         zl->addStretch(1);
         auto* th = Theme::instance();
-        m_zenDomain = new QPushButton(m_zenCenter);
+        auto* zd = new PillButton(m_zenCenter);
+        zd->setRadius(10);
+        zd->setPadding(14);
+        zd->setColors(QColor("#F3F4F6"), QColor("#E5E7EB"), QColor("#E5E7EB"), QColor("#374151"));
+        zd->setMinimumWidth(160);
+        m_zenDomain = zd;
         m_zenDomain->setObjectName("ZenDomain");
         m_zenDomain->setCursor(Qt::PointingHandCursor);
         m_zenDomain->setFocusPolicy(Qt::NoFocus);
         m_zenDomain->setFont(th->uiFont(12, QFont::Medium));
         m_zenDomain->setToolTip(tr("Search or type a URL (Ctrl+K)"));
-        m_zenDomain->setStyleSheet("QPushButton#ZenDomain{background:#F3F4F6;color:#374151;border:1px solid #E5E7EB;"
-                                   "border-radius:10px;padding:1px 14px;min-width:160px;}"
-                                   "QPushButton#ZenDomain:hover{background:#E5E7EB;}");
-        m_ramBadge = new QPushButton(m_zenCenter);
+        auto* rb = new PillButton(m_zenCenter);
+        rb->setPadding(10);
+        rb->setIconSize({12, 12});
+        rb->setColors(QColor("#ECFDF5"), QColor("#D1FAE5"), QColor("#D1FAE5"), QColor("#047857"));
+        m_ramBadge = rb;
         m_ramBadge->setObjectName("RamBadge");
         m_ramBadge->setCursor(Qt::PointingHandCursor);
         m_ramBadge->setFocusPolicy(Qt::NoFocus);
         m_ramBadge->setFont(th->uiFont(11, QFont::DemiBold));
         m_ramBadge->setIcon(th->glyph(Theme::Leaf, 12, QColor("#047857")));
         m_ramBadge->setToolTip(tr("Ultra-Low RAM Minimalistic Mode · click to return to Normal (Ctrl+Shift+M)"));
-        m_ramBadge->setStyleSheet("QPushButton#RamBadge{background:#ECFDF5;color:#047857;border:1px solid #D1FAE5;"
-                                  "border-radius:10px;padding:1px 10px;}QPushButton#RamBadge:hover{background:#D1FAE5;}");
         zl->addWidget(m_zenDomain);
         zl->addWidget(m_ramBadge);
         zl->addStretch(1);
@@ -311,14 +317,21 @@ void MainWindow::buildUi() {
     m_headerMediaSlot = new QHBoxLayout;
     m_headerMediaSlot->setContentsMargins(0, 0, 0, 0);
     hl->addLayout(m_headerMediaSlot);
-    m_modePill = new QPushButton(Theme::instance()->glyph(Theme::Leaf, 14, QColor("#047857")), tr(" Zen"), m_header);
+    m_hNewTab = hbtn(Theme::Add, tr("New Tab (Ctrl+T)"));
+    connect(m_hNewTab, &QToolButton::clicked, this, [this] { newTab(); m_omnibox->focusAndSelect(); });
+    m_hNewTab->hide();                                   // tabs-on-top only (refreshTopTabBar)
+    hl->addWidget(m_hNewTab);
+    auto* mp = new PillButton(Theme::instance()->glyph(Theme::Leaf, 14, QColor("#047857")), tr("Zen"), m_header);
+    mp->setPadding(10);
+    mp->setIconSize({14, 14});
+    mp->setColors(QColor("#FFFFFF"), QColor("#F3F4F6"), QColor("#E5E7EB"), QColor("#374151"));
+    mp->setFixedHeight(24);
+    m_modePill = mp;
     m_modePill->setObjectName("ModePill");
     m_modePill->setCursor(Qt::PointingHandCursor);
     m_modePill->setFocusPolicy(Qt::NoFocus);
     m_modePill->setFont(Theme::instance()->uiFont(12, QFont::Medium));
     m_modePill->setToolTip(tr("Switch to Ultra-Low RAM Minimalistic Mode (Ctrl+Shift+M)"));
-    m_modePill->setStyleSheet("QPushButton#ModePill{background:#FFFFFF;color:#374151;border:1px solid #E5E7EB;"
-                              "border-radius:12px;padding:3px 10px;}QPushButton#ModePill:hover{background:#F3F4F6;}");
     connect(m_modePill, &QPushButton::clicked, this, [this] { setZenMode(!m_zen); });
     hl->addWidget(m_modePill);
     hl->addSpacing(4);
@@ -422,8 +435,7 @@ void MainWindow::buildUi() {
         const int i = m_topTabs->tabAt(p);
         if (i >= 0) showTabMenu(tabById(m_topTabs->tabData(i).toString()), m_topTabs->mapToGlobal(p));
     });
-    row2->addWidget(m_topTabs, 1);
-    row2->addWidget(mk(Theme::Add, tr("New Tab (Ctrl+T)"), [this] { newTab(); m_omnibox->focusAndSelect(); }));
+    row2->addWidget(m_topTabs, 1);        // the "+" lives in the header, right beside the Zen pill
     tb->addLayout(row2);
     root->addWidget(m_topBar);
 
@@ -454,6 +466,14 @@ void MainWindow::buildUi() {
     m_contentFrame = new QWidget(m_central);
     m_contentFrame->setObjectName("ContentFrame");
     m_contentFrame->setAttribute(Qt::WA_StyledBackground);
+    // Antialiased 12px white card with a #E5E7EB hairline; square and borderless edge-to-edge / fullscreen, bare in Split View.
+    RoundedSurface::install(m_contentFrame, {
+        [this] { return m_contentFrame->property("edge").toBool() ? 0.0 : 12.0; },
+        [this] { return m_contentFrame->property("split").toBool() ? QColor(Qt::transparent) : Theme::instance()->surface(); },
+        [this] {
+            const bool bare = m_contentFrame->property("split").toBool() || m_contentFrame->property("edge").toBool();
+            return bare ? QColor() : Theme::instance()->hairline();
+        }});
     auto* cf = new QVBoxLayout(m_contentFrame);
     cf->setContentsMargins(1, 1, 1, 1);
     m_stack = new QStackedWidget(m_contentFrame);
@@ -466,6 +486,7 @@ void MainWindow::buildUi() {
         m_contentFrame->layout()->setContentsMargins(split ? 0 : 1, split ? 0 : 1, split ? 0 : 1, split ? 0 : 1);
         m_contentFrame->style()->unpolish(m_contentFrame);
         m_contentFrame->style()->polish(m_contentFrame);
+        m_contentFrame->update();
     });
 
     auto* start = new StartPage(m_stack);      // shown when there is no tab at all (e.g. after closing the last one)
@@ -617,6 +638,9 @@ void MainWindow::addCommand(const QString& id, const QString& title, const QStri
     // Every command gets an action, so Settings › Keyboard Shortcuts can bind keys to any of them.
     auto* a = new QAction(title, this);
     a->setShortcutContext(Qt::WindowShortcut);
+    // Holding a chord must not fire toggles over and over (Ctrl+S collapsing, then re-opening, the sidebar).
+    static const QSet<QString> repeatable{"zoom-in", "zoom-out", "tab-right", "tab-left", "back", "forward", "next-tab", "prev-tab"};
+    a->setAutoRepeat(repeatable.contains(id));
     connect(a, &QAction::triggered, this, [fn] { fn(QString()); });
     addAction(a);
     m_actionsById.insert(id, a);
@@ -695,7 +719,10 @@ bool MainWindow::routeShortcut(const QKeySequence& k) {
     // Ctrl+Z undoes a zap / unpin from the last 20 s; otherwise it stays the page's own undo.
     if (k == QKeySequence(Qt::CTRL | Qt::Key_Z) && undoLast(true)) return true;
     for (QAction* a : actions())
-        if (a->isEnabled() && a->shortcuts().contains(k)) { a->trigger(); return true; }
+        if (a->isEnabled() && a->shortcuts().contains(k)) {
+            if (!WebView::s_keyRepeat || a->autoRepeat()) a->trigger();   // a held key repeats only zoom / tab cycling
+            return true;                                                  // ...but never reaches the page (Ctrl+S = Save As)
+        }
     return false;
 }
 
@@ -1365,63 +1392,109 @@ void MainWindow::showCurrent() {
     scheduleRebuild();
 }
 
-void MainWindow::scheduleRebuild() { m_rebuildTimer.start(); }
+// Throttle, never debounce: restarting the timer on every title / favicon / audio change could starve it while a page
+// loads, so new tabs never reached the sidebar. The first request arms a 16 ms timer; everything until it fires is
+// folded into that one rebuild (one frame later, so a tab added by Ctrl+N / Ctrl+T / middle-click shows at once).
+void MainWindow::scheduleRebuild() { if (!m_rebuildTimer.isActive()) m_rebuildTimer.start(); }
 
 void MainWindow::rebuildChrome() {
-    const auto tabs = currentTabs();
-    m_sidebar->rebuild(tabs, m_active);
+    m_rebuildTimer.stop();
+    refreshSidebarTabs();
+    refreshTopTabBar();
+}
+
+void MainWindow::refreshSidebarTabs() {
+    m_sidebar->rebuild(currentTabs(), m_active);
     if (m_zen && m_zenDomain) {
         QString host = m_active ? m_active->url().host() : QString();
         if (host.startsWith("www.")) host = host.mid(4);
         m_zenDomain->setText(host.isEmpty() ? (m_active ? m_active->title() : tr("Search or type URL")) : host);
     }
+}
 
-    if (m_topTabsMode) {
+void MainWindow::refreshTopTabBar() {
+    if (m_hNewTab) m_hNewTab->setVisible(m_topTabsMode && !m_zen);
+    if (!m_topTabsMode) {                // sidebar layout: the strip is hidden, keep it empty so nothing lingers
+        if (m_topTabs->count()) { QSignalBlocker b(m_topTabs); while (m_topTabs->count()) m_topTabs->removeTab(0); }
+        while (auto* item = m_topPins->takeAt(0)) { delete item->widget(); delete item; }
+        return;
+    }
+    const auto tabs = currentTabs();
+    auto* th = Theme::instance();
+    // Pinned favourites: one favicon-only tile per site, far left, never repeated in the tab strip.
+    QList<Pin> favs;
+    {
+        QSet<QString> seen;
+        for (const auto& f : Workspace::instance()->favorites(Workspace::instance()->currentSpaceId())) {
+            const QUrl u(f.url);
+            const QString key = u.host().remove(QStringLiteral("www.")).toLower() + u.path();
+            if (seen.contains(key)) continue;
+            seen.insert(key);
+            favs << f;
+        }
+    }
+    QSet<QString> favIds;
+    for (const auto& f : Workspace::instance()->favorites(Workspace::instance()->currentSpaceId())) favIds.insert(f.id);
+    {
         QSignalBlocker b(m_topTabs);
         while (m_topTabs->count()) m_topTabs->removeTab(0);
-        const auto favs = Workspace::instance()->favorites(Workspace::instance()->currentSpaceId());
-        QSet<QString> favIds;
-        for (const auto& p : favs) favIds.insert(p.id);
         for (auto* t : tabs) {
-            if (!t->pinId().isEmpty() && favIds.contains(t->pinId())) continue;   // already shown as a pinned favicon tab
-            const int i = m_topTabs->addTab(t->icon().isNull() ? FaviconCache::instance()->icon(t->url()) : t->icon(),
-                                            t->title());
+            if (!t->pinId().isEmpty() && favIds.contains(t->pinId())) continue;   // already a pinned favicon tile
+            const QIcon ic = !t->icon().isNull() ? t->icon()
+                             : t->isBlank() ? th->glyph(Theme::Globe, 16, th->muted()) : FaviconCache::instance()->icon(t->url());
+            const int i = m_topTabs->addTab(ic, t->title());
             m_topTabs->setTabData(i, t->id());
             m_topTabs->setTabToolTip(i, t->url().toString());
+            WebView* v = t->view();
+            if (t->isPlayingAudio() || (v && v->isMuted())) {            // [favicon + title + audio mute + x]
+                auto* mb = new QToolButton(m_topTabs);
+                mb->setObjectName("Chrome");
+                mb->setAutoRaise(true);
+                mb->setFixedSize(20, 20);
+                mb->setIconSize({13, 13});
+                mb->setFocusPolicy(Qt::NoFocus);
+                mb->setIcon(th->glyph(v && v->isMuted() ? Theme::Mute : Theme::Volume, 13, th->text2()));
+                mb->setAccessibleName(v && v->isMuted() ? tr("Unmute tab") : tr("Mute tab (Ctrl+M)"));
+                QPointer<BrowserTab> tp(t);
+                connect(mb, &QToolButton::clicked, this, [this, tp] {
+                    if (tp && tp->view()) { tp->view()->setMuted(!tp->view()->isMuted()); scheduleRebuild(); }
+                });
+                m_topTabs->setTabButton(i, QTabBar::LeftSide, mb);
+            }
             if (t == m_active) m_topTabs->setCurrentIndex(i);
         }
-        while (auto* item = m_topPins->takeAt(0)) { delete item->widget(); delete item; }
-        for (const auto& p : favs) {
-            auto* b = new QToolButton(m_topBar);
-            b->setObjectName("PinnedTab");
-            b->setIcon(FaviconCache::instance()->icon(QUrl(p.url), 16));
-            b->setIconSize({16, 16});
-            b->setToolTip(p.title);
-            b->setFixedSize(34, 30);
-            b->setFocusPolicy(Qt::NoFocus);
-            b->setCheckable(true);
-            b->setChecked(m_active && m_active->pinId() == p.id);
-            connect(b, &QToolButton::clicked, this, [this, id = p.id] { openPin(id, false); });
-            m_topPins->addWidget(b);
-        }
-        if (!favs.isEmpty()) {          // hairline between the pinned favicon tabs and the regular tabs
-            auto* sep = new QFrame(m_topBar);
-            sep->setObjectName("HeaderDivider");
-            sep->setFixedSize(1, 18);
-            m_topPins->addSpacing(4);
-            m_topPins->addWidget(sep);
-            m_topPins->addSpacing(4);
-        }
-        auto* menu = new QMenu(m_topSpaceBtn);
-        for (const auto& s : Workspace::instance()->spaces())
-            menu->addAction(Theme::letterIcon(s.name, s.color, 14), s.name,
-                            [id = s.id] { Workspace::instance()->setCurrentSpace(id); });
-        menu->addSeparator();
-        menu->addAction(tr("New Space…"), [] { Commands::instance()->run("new space"); });
-        delete m_topSpaceBtn->menu();
-        m_topSpaceBtn->setMenu(menu);
-        m_topSpaceBtn->setText(Workspace::instance()->currentSpace().name + "  ▾");
     }
+    while (auto* item = m_topPins->takeAt(0)) { delete item->widget(); delete item; }
+    for (const auto& p : favs) {
+        auto* b = new QToolButton(m_topBar);
+        b->setObjectName("PinnedTab");
+        b->setIcon(FaviconCache::instance()->icon(QUrl(p.url), 16));
+        b->setIconSize({16, 16});
+        b->setToolTip(p.title);
+        b->setFixedSize(34, 30);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setCheckable(true);
+        b->setChecked(m_active && m_active->pinId() == p.id);
+        connect(b, &QToolButton::clicked, this, [this, id = p.id] { openPin(id, false); });
+        m_topPins->addWidget(b);
+    }
+    if (!favs.isEmpty()) {          // hairline between the pinned favicon tabs and the regular tabs
+        auto* sep = new QFrame(m_topBar);
+        sep->setObjectName("HeaderDivider");
+        sep->setFixedSize(1, 18);
+        m_topPins->addSpacing(4);
+        m_topPins->addWidget(sep);
+        m_topPins->addSpacing(4);
+    }
+    auto* menu = new QMenu(m_topSpaceBtn);
+    for (const auto& s : Workspace::instance()->spaces())
+        menu->addAction(Theme::letterIcon(s.name, s.color, 14), s.name,
+                        [id = s.id] { Workspace::instance()->setCurrentSpace(id); });
+    menu->addSeparator();
+    menu->addAction(tr("New Space…"), [] { Commands::instance()->run("new space"); });
+    delete m_topSpaceBtn->menu();
+    m_topSpaceBtn->setMenu(menu);
+    m_topSpaceBtn->setText(Workspace::instance()->currentSpace().name + "  ▾");
 }
 
 void MainWindow::updateNavState() {
@@ -1491,10 +1564,13 @@ void MainWindow::applyShellLayout() {
         m_contentFrame->setProperty("edge", edge || fs);
         m_contentFrame->style()->unpolish(m_contentFrame);
         m_contentFrame->style()->polish(m_contentFrame);
+        m_contentFrame->update();
     }
     if (m_ai) m_ai->setVisible(!fs && !m_zen && m_ai->property("open").toBool());
-    m_sidebar->setVisible(!fs && side);
     m_sidebar->setMode(m_rail && side ? Sidebar::Mode::Compact : Sidebar::Mode::Expanded);
+    // m_drawer is the single source of truth for Ctrl+S: while collapsed the docked sidebar stays hidden at 0px and
+    // nothing (resize, rebuild, mode change) may bring it back until Ctrl+S again or the 8px left-edge hover drawer.
+    m_sidebar->setVisible(!fs && side);
     m_topBar->setVisible(!fs && m_topTabsMode);
     m_grip->setVisible(!fs && side);
     m_media->setCompact(m_topTabsMode);
@@ -1595,7 +1671,12 @@ void MainWindow::applyProfileTint() {
 }
 
 void MainWindow::applySidebarWidth() {
-    if (m_sidebar) m_sidebar->setExpandedWidth(sidebarWidthFor(width(), m_customSidebar));
+    if (!m_sidebar) return;
+    // Mid-animation the animation owns the width; a resize event must not jump it back to the expanded size.
+    if (m_sidebarAnim && m_sidebarAnim->state() == QAbstractAnimation::Running) return;
+    m_sidebar->setExpandedWidth(sidebarWidthFor(width(), m_customSidebar));
+    // Collapsed (Ctrl+S): keep the docked sidebar hidden; the floating hover drawer shows it on its own card.
+    if (m_drawer && !m_topTabsMode && m_sidebar->parentWidget() == m_central && m_sidebar->isVisible()) m_sidebar->hide();
 }
 
 void MainWindow::syncOverlays() {

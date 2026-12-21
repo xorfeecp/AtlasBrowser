@@ -685,7 +685,9 @@ void Sidebar::setMode(Mode m) {
     if (m_railNav) m_railNav->setVisible(!expanded && m != Mode::Hidden && !m_topTabs && !m_headerMode);
     if (m_favs) m_favs->setRail(!expanded);
     if (m_account) m_account->update();
-    setVisible(m != Mode::Hidden);
+    // Visibility belongs to the shell (MainWindow::applyShellLayout / the Ctrl+S animation). Re-showing here was what
+    // snapped a just-collapsed sidebar straight back open at full width.
+    if (m == Mode::Hidden) hide();
 }
 
 BrowserTab* Sidebar::tabForPin(const QString& pinId, const QList<BrowserTab*>& tabs) const {
@@ -887,6 +889,7 @@ void Sidebar::rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active) {
             ti->setData(0, RoleId, t->id());
             ti->setIcon(0, !t->icon().isNull() && !FaviconCache::lettersOnly() ? t->icon()
                            : t->isPrivate() ? Theme::instance()->glyph(Theme::Private, 16, Theme::instance()->muted())
+                           : t->isBlank()   ? Theme::instance()->glyph(Theme::Globe, 16, Theme::instance()->text2())
                                             : FaviconCache::instance()->icon(t->url()));
             ti->setData(0, RoleActive, t == active);
             ti->setData(0, RolePlaying, t->isPlayingAudio());

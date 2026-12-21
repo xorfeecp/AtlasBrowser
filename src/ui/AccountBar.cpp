@@ -1,3 +1,4 @@
+#include <QRegularExpression>
 #include "ui/AccountBar.h"
 #include "ui/Popovers.h"
 #include "model/Workspace.h"
@@ -5,6 +6,9 @@
 #include "ui/Modal.h"
 #include "ui/Theme.h"
 #include <QApplication>
+#include <QGuiApplication>
+#include <QScreen>
+#include <algorithm>
 #include <QGraphicsDropShadowEffect>
 #include <QMouseEvent>
 #include <QPainter>
@@ -19,6 +23,52 @@ static QColor profileColor(const Profile& p) {
     return pal.isEmpty() ? QColor("#6366F1") : pal[qHash(p.id) % pal.size()];
 }
 
+// "Personal • you@gmail.com" -> {"Personal", "you@gmail.com"}. A bare e-mail gets a friendly label on the top line.
+struct ProfileLabel { QString name, email; };
+static ProfileLabel splitProfile(const Profile& pr) {
+    static const QRegularExpression mail(QStringLiteral(R"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})"));
+    ProfileLabel out;
+    const auto m = mail.match(pr.name);
+    if (!m.hasMatch()) { out.name = pr.name.trimmed(); return out; }
+    out.email = m.captured(0);
+    QString rest = QString(pr.name).remove(m.capturedStart(0), m.capturedLength(0));
+    static const QRegularExpression seps(QStringLiteral(R"([\s•·|<>()\[\],\-–—]+)"));
+    rest = rest.replace(seps, QStringLiteral(" ")).trimmed();
+    if (rest.isEmpty()) {
+        const auto profiles = Workspace::instance()->profiles();
+        const bool first = !profiles.isEmpty() && profiles.first().id == pr.id;
+        rest = first ? QObject::tr("Personal") : out.email.section('@', 0, 0);
+        if (!first && !rest.isEmpty()) rest[0] = rest[0].toUpper();
+    }
+    out.name = rest;
+    return out;
+}
+
+// Two lines: profile name on top, e-mail elided (never cut mid-letter) underneath.
+static void drawProfileText(QPainter& p, const QRect& box, const Profile& pr, bool bold) {
+    auto* th = Theme::instance();
+    const ProfileLabel l = splitProfile(pr);
+    const QFont nf = th->uiFont(13, bold ? QFont::DemiBold : QFont::Medium);
+    if (l.email.isEmpty()) {
+        p.setFont(nf);
+        p.setPen(th->text());
+        p.drawText(box, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(nf).elidedText(l.name, Qt::ElideRight, box.width()));
+        return;
+    }
+    const QFont ef = th->uiFont(11);
+    const QFontMetrics nm(nf), em(ef);
+    const int total = nm.height() + em.height();
+    const int top = box.top() + (box.height() - total) / 2;
+    p.setFont(nf);
+    p.setPen(th->text());
+    p.drawText(QRect(box.left(), top, box.width(), nm.height()), Qt::AlignVCenter | Qt::AlignLeft,
+               nm.elidedText(l.name, Qt::ElideRight, box.width()));
+    p.setFont(ef);
+    p.setPen(th->muted());
+    p.drawText(QRect(box.left(), top + nm.height(), box.width(), em.height()), Qt::AlignVCenter | Qt::AlignLeft,
+               em.elidedText(l.email, Qt::ElideRight, box.width()));
+}
+
 static void drawAvatar(QPainter& p, const QRectF& r, const Profile& pr) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
@@ -27,7 +77,7 @@ static void drawAvatar(QPainter& p, const QRectF& r, const Profile& pr) {
     p.setPen(Qt::white);
     QFont f = Theme::instance()->headerFont(int(r.height() * 0.5), QFont::DemiBold);
     p.setFont(f);
-    p.drawText(r, Qt::AlignCenter, pr.name.left(1).toUpper());
+    p.drawText(r, Qt::AlignCenter, splitProfile(pr).name.left(1).toUpper());
 }
 
 // ---------------------------------------------------------------- popover
@@ -62,7 +112,13 @@ public:
         Scrim::acquire(bar, this);
         adjustSize();
         const QPoint tl = bar->mapToGlobal(QPoint(-2, 0));
-        move(tl.x(), tl.y() - height() + 6);
+        QPoint pos(tl.x(), tl.y() - height() + 6);
+        if (QScreen* sc = QGuiApplication::screenAt(tl)) {       // keep the card within 8px of the screen edges
+            const QRect a = sc->availableGeometry().adjusted(8 - 14, 8 - 10, 14 - 8, 18 - 8);   // minus the shadow margins
+            pos.setX(std::clamp(pos.x(), a.left(), std::max(a.left(), a.right() - width())));
+            pos.setY(std::clamp(pos.y(), a.top(), std::max(a.top(), a.bottom() - height())));
+        }
+        move(pos);
         show();
         Scrim::acquire(bar, this);   // keep the popover above the scrim
     }
@@ -76,7 +132,7 @@ private:
     public:
         enum Kind { Account, Divider, Rename, Add, Tint };
         Row(AccountPopover* pop, Kind k, const QString& id, bool current) : QWidget(pop), m_pop(pop), m_kind(k), m_id(id), m_cur(current) {
-            setFixedHeight(k == Divider ? 9 : 36);
+            setFixedHeight(k == Divider ? 9 : k == Account ? 42 : 36);
             setAttribute(Qt::WA_Hover);
             setCursor(k == Divider ? Qt::ArrowCursor : Qt::PointingHandCursor);
             if (k == Tint) { setToolTip(tr("Crisp White · Warm Sand · Mist Blue · Sage · Soft Lavender")); }
@@ -136,10 +192,7 @@ private:
             if (m_kind == Account) {
                 const Profile pr = Workspace::instance()->profile(m_id);
                 drawAvatar(p, QRectF(10, (height() - 22) / 2.0, 22, 22), pr);
-                p.setPen(th->text());
-                p.setFont(f);
-                p.drawText(QRect(42, 0, width() - 42 - 34, height()), Qt::AlignVCenter | Qt::AlignLeft,
-                           QFontMetrics(f).elidedText(pr.name, Qt::ElideRight, width() - 42 - 34));
+                drawProfileText(p, QRect(42, 0, width() - 42 - 34, height()), pr, m_cur);
                 if (m_cur) th->glyph(Theme::Check, 14, th->text()).paint(&p, QRect(width() - 28, (height() - 14) / 2, 14, 14));
             } else {
                 const bool add = m_kind == Add;
@@ -197,13 +250,9 @@ void AccountBar::paintEvent(QPaintEvent*) {
     const QRect card = rect().adjusted(8, 5, -8, -5);
     if (m_hover) { p.setPen(Qt::NoPen); p.setBrush(th->fill()); p.drawRoundedRect(card, 9, 9); }
     drawAvatar(p, QRectF(card.left() + 6, (height() - 24) / 2.0, 24, 24), pr);
-    const QFont f = th->uiFont(13, QFont::Medium);
-    p.setFont(f);
-    p.setPen(th->text());
     const int tx = card.left() + 6 + 24 + 8;
     const int right = plusRect().left() - 22;
-    p.drawText(QRect(tx, 0, right - tx, height()), Qt::AlignVCenter | Qt::AlignLeft,
-               QFontMetrics(f).elidedText(pr.name, Qt::ElideRight, right - tx));
+    drawProfileText(p, QRect(tx, card.top(), right - tx, card.height()), pr, false);
     th->glyph(Theme::ChevronDown, 12, th->muted()).paint(&p, QRect(right + 4, (height() - 12) / 2, 12, 12));
     if (m_hoverPlus) { p.setPen(Qt::NoPen); p.setBrush(th->fillHover()); p.drawRoundedRect(plusRect(), 7, 7); }
     th->glyph(Theme::Add, 14, th->text2()).paint(&p, QRect(plusRect().center() - QPoint(7, 7), QSize(14, 14)));
@@ -222,6 +271,7 @@ void AccountBar::mousePressEvent(QMouseEvent* e) {
 }
 
 void AccountBar::openPopover() {
+    FloatCard::closeAllPopovers();                 // single instance: the profile switcher closes any other popover
     auto* pop = new AccountPopover(this);
     pop->showAbove(this);
 }

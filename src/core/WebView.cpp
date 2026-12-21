@@ -391,9 +391,13 @@ void WebView::wireEvents() {
             args->get_VirtualKey(&vk);
             const QKeySequence seq = keyFromVirtualKey(vk);
             if (seq.isEmpty()) return S_OK;
+            COREWEBVIEW2_PHYSICAL_KEY_STATUS ks{};
+            args->get_PhysicalKeyStatus(&ks);
             bool handled = false;
             if (self->m_accelOverride) handled = self->m_accelOverride(seq);
+            s_keyRepeat = ks.WasKeyDown != FALSE;
             if (!handled && s_acceleratorHandler) handled = s_acceleratorHandler(seq);
+            s_keyRepeat = false;
             if (handled) args->put_Handled(TRUE);
             return S_OK;
         }).get(), &tok);

@@ -95,6 +95,7 @@ public:
     // Global shortcut router: WebView2 swallows keys while focused, so every
     // view forwards key chords here first (set once by MainWindow).
     static std::function<bool(const QKeySequence&)> s_acceleratorHandler;
+    static inline bool s_keyRepeat = false;   // true while s_acceleratorHandler runs for an auto-repeated key
     // Optional per-view handler checked before the global one (Peek panel).
     void setAcceleratorOverride(std::function<bool(const QKeySequence&)> fn) { m_accelOverride = std::move(fn); }
 

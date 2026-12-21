@@ -100,7 +100,9 @@ private:
     void switchSpace(const QString& spaceId);
     void showCurrent();
     void scheduleRebuild();
-    void rebuildChrome();
+    void rebuildChrome();               // refreshSidebarTabs() + refreshTopTabBar()
+    void refreshSidebarTabs();
+    void refreshTopTabBar();
     void toggleSidebarFold();
     void setTopTabs(bool on);
     void setSidebarDrawer(bool hidden);
@@ -195,6 +197,7 @@ private:
     QToolButton* m_hBookmarks = nullptr;
     QToolButton* m_hDownloads = nullptr;
     QToolButton* m_hReload = nullptr;
+    QToolButton* m_hNewTab = nullptr;   // "+" beside the Zen pill, tabs-on-top layout only
 
     // F11 / Esc fullscreen (window fullscreen chosen by the user, independent of HTML5 page fullscreen)
     bool m_userFullscreen = false;

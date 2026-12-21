@@ -29,6 +29,21 @@ jobs:
           Copy-Item build\SearchBrowser.exe dist\
           Get-ChildItem build -Filter WebView2Loader.dll -Recurse | Select-Object -First 1 | Copy-Item -Destination dist\ -ErrorAction SilentlyContinue
           windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist\SearchBrowser.exe
+          # Icons are Lucide SVGs: QtSvg + the SVG icon engine / image format plugins must ship with the exe.
+          $qtBin = Split-Path (Get-Command windeployqt).Source
+          $qtPlugins = Join-Path (Split-Path $qtBin) 'plugins'
+          if (-not (Test-Path dist\Qt6Svg.dll)) { Copy-Item (Join-Path $qtBin 'Qt6Svg.dll') dist\ }
+          foreach ($pair in @(@('iconengines','qsvgicon.dll'), @('imageformats','qsvg.dll'))) {
+            $dir = Join-Path dist $pair[0]
+            if (-not (Test-Path (Join-Path $dir $pair[1]))) {
+              New-Item -ItemType Directory -Force $dir | Out-Null
+              Copy-Item (Join-Path (Join-Path $qtPlugins $pair[0]) $pair[1]) $dir
+            }
+          }
+          foreach ($f in @('Qt6Svg.dll', 'iconengines\qsvgicon.dll', 'imageformats\qsvg.dll', 'platforms\qwindows.dll', 'WebView2Loader.dll')) {
+            if (-not (Test-Path (Join-Path dist $f))) { throw "Missing from the bundle: $f" }
+            Write-Host "bundled: $f"
+          }
       - name: Build installer
         shell: pwsh
         run: |
