@@ -65,6 +65,10 @@ endif()
 
 # ---- keep the binary small -------------------------------------------------
 if(MSVC)
+  # The size flags below use /O1; drop CMake's default /O2 so cl doesn't warn D9025 on every file.
+  foreach(_cfg CMAKE_CXX_FLAGS_RELEASE CMAKE_CXX_FLAGS_MINSIZEREL)
+    string(REPLACE "/O2" "" ${_cfg} "${${_cfg}}")
+  endforeach()
   target_compile_options(Atlas PRIVATE /W3 /permissive- /Zc:__cplusplus /utf-8
     $<$<CONFIG:Release,MinSizeRel>:/O1 /Gy /GL>)
   # app.rc embeds our own manifest, so stop the linker generating a second one
