@@ -36,6 +36,8 @@ public:
 
     // First run: runs the flow and applies edition + appearance (+ Premium options). Returns the import choices.
     static QList<OnboardingDialog::ImportChoice> runFirstRun();
+    int pageCount() const { return Count; }
+    void showPageForTest(int page) { goTo(page); }       // CI smoke test: render every page
 
 protected:
     void paintEvent(QPaintEvent*) override;

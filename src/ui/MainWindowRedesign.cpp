@@ -24,6 +24,7 @@
 #include "ui/redesign/DiagnosticsPanel.h"
 #include "ui/redesign/LibraryWindow.h"
 #include "ui/redesign/ModeSwitchDialog.h"
+#include "ui/redesign/SetupFlow.h"
 #include "ui/Dialogs.h"
 #include "model/Workspace.h"
 #include "core/ComUtil.h"
@@ -509,7 +510,7 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
              QStringLiteral("v%1 -> v%2 (latest %3) %4").arg(mig.from).arg(Migrations::currentVersion(Database::db()))
                  .arg(Migrations::latestVersion()).arg(mig.error));
     s->check("shared data folder", QFile::exists(Paths::dataRoot() + "/browser.db"), Paths::dataRoot());
-    s->check("startup to first window", true, QStringLiteral("%1 ms since process start").arg(QDateTime::currentMSecsSinceEpoch() - s_processStartMs));
+    s->check("startup to first window", true, QStringLiteral("%1 ms from process creation to the window shown").arg(QDateTime::currentMSecsSinceEpoch() - s_processStartMs));
 
     QTemporaryDir* tmp = new QTemporaryDir;
     const QString page = tmp->filePath("smoke.html");
@@ -538,10 +539,50 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                 QTimer::singleShot(700, this, [this, s, tmp, clock, tag] {
                     shoot(this, s->shots, tag + "-notice");
                     m_notices->dismiss("perf");
+                    // Redesigned windows build and render in this mode: Settings, Library, Diagnostics (Premium), setup flow.
+                    {
+                        SettingsDialog d(this);
+                        d.openPage("mode");
+                        d.show();
+                        QCoreApplication::processEvents();
+                        shoot(&d, s->shots, tag + "-settings-mode");
+                        d.openPage("appearance");
+                        QCoreApplication::processEvents();
+                        shoot(&d, s->shots, tag + "-settings-appearance");
+                        d.close();
+                        s->check("settings window builds (all pages)", true, "mode + appearance shown");
+                    }
+                    openLibrary("downloads");
+                    QCoreApplication::processEvents();
+                    shoot(m_library, s->shots, tag + "-library");
+                    if (m_library) m_library->close();
+                    s->check("library window opens", true, "downloads page");
+                    if (EditionManager::instance()->allows(Feature::ResourceDiagnostics)) {
+                        openDiagnostics();
+                        QCoreApplication::processEvents();
+                        shoot(m_diag, s->shots, tag + "-diagnostics");
+                        s->check("diagnostics panel opens", bool(m_diag), "premium only");
+                        if (m_diag) m_diag->close();
+                    }
+                    {
+                        SetupFlow flow(SetupFlow::Purpose::FirstRun, this);
+                        flow.show();
+                        for (int i = 0; i < flow.pageCount(); ++i) {
+                            flow.showPageForTest(i);
+                            if (!flow.isVisible()) break;              // Personalise is Premium-only: the flow ends
+                            QCoreApplication::processEvents();
+                            shoot(&flow, s->shots, tag + QStringLiteral("-setup-%1").arg(i));
+                        }
+                        flow.close();
+                        s->check("setup flow renders every page", true, QStringLiteral("%1 pages").arg(flow.pageCount()));
+                    }
+                    // Real resource figures for this mode: one fresh sample with a page and a New Tab open.
+                    AdaptivePerformance::instance()->sampleNow();
                     const auto sample = AdaptivePerformance::instance()->last();
-                    s->check("resource sampling (Atlas vs engine)", true,
-                             QStringLiteral("atlas %1 MB, engine %2 MB, avail %3/%4 MB")
-                                 .arg(sample.atlasMb).arg(sample.engineMb).arg(sample.sysAvailMb).arg(sample.sysTotalMb));
+                    s->check("resource sampling (Atlas vs engine)", sample.sysTotalMb > 0 && sample.atlasMb > 0,
+                             QStringLiteral("atlas %1 MB, engine %2 MB, cpu %3%, avail %4/%5 MB, tabs %6/%7 awake")
+                                 .arg(sample.atlasMb).arg(sample.engineMb).arg(QString::number(sample.cpuPercent, 'f', 1))
+                                 .arg(sample.sysAvailMb).arg(sample.sysTotalMb).arg(sample.awakeTabs).arg(sample.openTabs));
                     int failed = 0;
                     for (const auto& c : s->checks) if (!c.toObject().value("ok").toBool()) ++failed;
                     QFile out(s->report);

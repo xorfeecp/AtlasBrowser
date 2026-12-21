@@ -41,7 +41,15 @@ static void waitForParent(const QStringList& args) {
 }
 
 int main(int argc, char* argv[]) {
-    const qint64 processStart = QDateTime::currentMSecsSinceEpoch();
+    // Start-up is measured from the moment Windows created the process (DLL loading included), not from main().
+    qint64 processStart = QDateTime::currentMSecsSinceEpoch();
+    {
+        FILETIME created{}, exited{}, kernel{}, user{};
+        if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+            const quint64 t = (quint64(created.dwHighDateTime) << 32) | created.dwLowDateTime;     // 100 ns since 1601
+            processStart = qint64(t / 10000ULL) - 11644473600000LL;
+        }
+    }
     // WebView2 requires a single-threaded apartment on the UI thread.
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     // Own taskbar identity, so Atlas Redesign isn't grouped with (or pinned as) the classic Atlas.
