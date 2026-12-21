@@ -107,6 +107,7 @@ void Workspace::setCurrentSpace(const QString& id) {
     if (id == m_current || space(id).id.isEmpty()) return;
     m_current = id;
     Database::setSetting("ui.currentSpace", id);
+    Database::setSetting("profile.lastSpace." + space(id).profileId, id);   // so switching back to a profile restores its last Space
     emit currentSpaceChanged(id);
 }
 
@@ -176,7 +177,18 @@ QList<Pin> Workspace::pins(const QString& spaceId) const {
 QList<Pin> Workspace::favorites(const QString& spaceId) const {
     QList<Pin> r;
     for (const auto& p : m_pins) if (p.spaceId == spaceId && p.favorite) r.push_back(p);
+    std::stable_sort(r.begin(), r.end(), [](const Pin& a, const Pin& b) { return a.position < b.position; });
     return r;
+}
+
+void Workspace::setFavoriteOrder(const QStringList& ids) {
+    // Favourites are only ever compared with each other (pins() excludes them), so 0..n-1 is a safe, tie-free order.
+    for (int i = 0; i < ids.size(); ++i) {
+        Pin p = pin(ids[i]);
+        if (p.id.isEmpty()) continue;
+        p.position = i;
+        updatePin(p);
+    }
 }
 
 Pin Workspace::pin(const QString& id) const {

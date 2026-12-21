@@ -1,5 +1,6 @@
 #include "ui/BrowserTab.h"
 #include "storage/Database.h"
+#include "ui/StartPage.h"
 #include <QStackedLayout>
 
 namespace sb {
@@ -31,6 +32,14 @@ void BrowserTab::init() {
     m_stack->setContentsMargins(0, 0, 0, 0);
     m_stack->setStackingMode(QStackedLayout::StackOne);
     setAttribute(Qt::WA_NativeWindow); // native parent keeps reparenting (split/PiP) cheap
+    m_start = new StartPage(this);
+    m_stack->addWidget(m_start);
+    connect(m_start, &StartPage::navigate, this, [this](const QUrl& u) {
+        if (m_view) { m_view->navigate(u); return; }
+        m_url = u;
+        ensureView();
+    });
+    connect(m_start, &StartPage::action, this, &BrowserTab::startAction);
 }
 
 QUrl BrowserTab::url() const { return m_view && !m_view->url().isEmpty() ? m_view->url() : m_url; }
@@ -93,6 +102,11 @@ void BrowserTab::restoreView(WebView* v) {
 
 void BrowserTab::activate() {
     m_lastActive = QDateTime::currentDateTime();
+    if (isBlank() && !m_newWindowArgs) {      // empty "New Tab": show the start page, don't spin up a renderer
+        m_start->refresh();
+        m_stack->setCurrentWidget(m_start);
+        return;
+    }
     ensureView()->setPageVisible(true);
 }
 

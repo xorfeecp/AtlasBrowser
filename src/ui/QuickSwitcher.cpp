@@ -1,5 +1,6 @@
 #include "ui/QuickSwitcher.h"
 #include "ui/Theme.h"
+#include "ui/Modal.h"
 #include "features/Search.h"
 #include <QApplication>
 #include <QFocusEvent>
@@ -323,10 +324,19 @@ CommandPalette::CommandPalette(QWidget* owner)
     connect(m_edit, &QLineEdit::textEdited, this, [this] { m_suggestions.clear(); refresh(); m_debounce.start(); });
 }
 
+void CommandPalette::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    Scrim::acquire(m_owner, this);     // slate backdrop over the main window while the palette is open
+}
+void CommandPalette::hideEvent(QHideEvent* e) {
+    Scrim::release(this);
+    QWidget::hideEvent(e);
+}
+
 void CommandPalette::open(const QString& initial) {
     const QRect g = m_owner->window()->frameGeometry();
     const int w = std::min(560, g.width() - 80);
-    resize(w + 48, 500);
+    resize(w + 48, std::max(240, std::min(500, g.height() - 60)));
     move(g.center().x() - width() / 2, g.top() + g.height() / 6);
     m_edit->setText(initial);
     m_suggestions.clear();

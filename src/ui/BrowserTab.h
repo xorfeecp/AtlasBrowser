@@ -6,6 +6,8 @@
 
 class QStackedLayout;
 
+namespace sb { class StartPage; }
+
 namespace sb {
 
 // One tab. The WebView is created lazily (restored and suspended tabs cost
@@ -52,6 +54,7 @@ public:
     bool isSuspended() const { return m_view && m_view->isSuspended(); }
     bool isPlayingAudio() const { return m_view && m_view->isPlayingAudio(); }
 
+    bool isBlank() const { return !m_view && m_url.isEmpty(); }   // shows the start page, no renderer yet
     bool readerShown() const;
     void showReader(const QString& html);
     void hideReader();
@@ -59,6 +62,7 @@ public:
 signals:
     void changed();
     void viewCreated(sb::WebView* view);
+    void startAction(const QString& id);
 
 private:
     void init();
@@ -72,6 +76,7 @@ private:
     QPointer<WebView> m_view;
     QPointer<WebView> m_reader;
     QStackedLayout* m_stack = nullptr;
+    StartPage* m_start = nullptr;
     com::ComPtr<ICoreWebView2NewWindowRequestedEventArgs> m_newWindowArgs;
 };
 

@@ -24,7 +24,7 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHeaderView>
-#include <QInputDialog>
+#include "ui/Modal.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
@@ -147,7 +147,7 @@ void SpaceDialog::accept() {
     QString profileId = m_profile->currentData().toString();
     if (profileId == "__new__") {
         bool ok = false;
-        const QString n = QInputDialog::getText(this, tr("New Profile"), tr("Profile name"), QLineEdit::Normal, {}, &ok);
+        const QString n = CustomModalDialog::getText(this, tr("New Profile"), tr("Profile name"), {}, &ok);
         if (!ok || n.trimmed().isEmpty()) return;
         profileId = ws->addProfile(n.trimmed()).id;
     }
@@ -426,6 +426,19 @@ QWidget* SettingsDialog::privacyPage() {
         m_browserArgs->setPlaceholderText("--lang=en --force-dark-mode");
         connect(m_browserArgs, &QLineEdit::textEdited, this, [this] { changed(); });
         eng->row(tr("Extra engine flags"), tr("Passed to WebView2. Needs a restart."), m_browserArgs, true);
+        // Raw Chromium switches live behind an expandable row so they don't clutter the page.
+        auto* adv = new QPushButton(Theme::instance()->glyph(Theme::ChevronRight, 12, Theme::instance()->muted()),
+                                    tr("  Advanced Engine Flags"));
+        adv->setObjectName("Flat");
+        adv->setCursor(Qt::PointingHandCursor);
+        adv->setFocusPolicy(Qt::NoFocus);
+        eng->setVisible(false);
+        connect(adv, &QPushButton::clicked, this, [adv, eng] {
+            const bool open = !eng->isVisible();
+            eng->setVisible(open);
+            adv->setIcon(Theme::instance()->glyph(open ? Theme::ChevronDown : Theme::ChevronRight, 12, Theme::instance()->muted()));
+        });
+        v->addWidget(adv);
         v->addWidget(eng);
 
         auto* note = new QLabel(tr("SearchBrowser sends no telemetry. Private tabs (Ctrl+Shift+N) use an in-memory "
@@ -470,14 +483,14 @@ QWidget* SettingsDialog::profilesPage() {
         lay->addLayout(row);
         connect(add, &QPushButton::clicked, this, [this, fill] {
             bool ok = false;
-            const QString n = QInputDialog::getText(this, tr("New Profile"), tr("Name"), QLineEdit::Normal, {}, &ok);
+            const QString n = CustomModalDialog::getText(this, tr("New Profile"), tr("Name"), {}, &ok);
             if (ok && !n.trimmed().isEmpty()) { Workspace::instance()->addProfile(n.trimmed()); fill(); }
         });
         connect(rename, &QPushButton::clicked, this, [this, fill] {
             auto* it = m_profiles->currentItem();
             if (!it) return;
             bool ok = false;
-            const QString n = QInputDialog::getText(this, tr("Rename Profile"), tr("Name"), QLineEdit::Normal, it->text(), &ok);
+            const QString n = CustomModalDialog::getText(this, tr("Rename Profile"), tr("Name"), it->text(), &ok);
             if (ok && !n.trimmed().isEmpty()) { Workspace::instance()->renameProfile(it->data(Qt::UserRole).toString(), n.trimmed()); fill(); }
         });
         connect(remove, &QPushButton::clicked, this, [this, fill] {

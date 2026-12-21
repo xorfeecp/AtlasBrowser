@@ -3,12 +3,14 @@
 #include "ui/Theme.h"
 #include "model/Workspace.h"
 #include "features/FaviconCache.h"
+#include "ui/AccountBar.h"
+#include "ui/FavoritesGrid.h"
+#include "ui/Modal.h"
 #include <algorithm>
 #include <QApplication>
 #include <QDrag>
 #include <QGridLayout>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QMimeData>
@@ -38,16 +40,16 @@ public:
         const int kind = idx.data(RoleKind).toInt();
         if (kind == KindSection) return {10, m_tree->compact() ? 10 : 28};
         if (kind == KindFeedItem) return {10, m_tree->compact() ? 0 : 26};
-        return {10, 34};
+        return {10, 36};
     }
 
-    static QRect closeRect(const QRect& row) { return QRect(row.right() - 26, row.top() + 6, 20, row.height() - 12); }
+    static QRect closeRect(const QRect& row) { return QRect(row.right() - 28, row.top() + 7, 20, row.height() - 14); }
 
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
         auto* th = Theme::instance();
         const int kind = idx.data(RoleKind).toInt();
         const bool compact = m_tree->compact();
-        QRect r = opt.rect.adjusted(4, 1, -4, -1);
+        QRect r = opt.rect.adjusted(2, 1, -2, -1);   // 34px row card
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
 
@@ -70,16 +72,16 @@ public:
         const bool isHover = hovered == idx;
         if (active || isHover) {
             QPainterPath path;
-            path.addRoundedRect(r, 9, 9);
+            path.addRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
             if (active && !th->dark()) {   // soft two-layer shadow under the white pill
                 p->fillPath(path.translated(0, 1.5), QColor(17, 19, 24, 14));
                 p->fillPath(path.translated(0, 0.5), QColor(17, 19, 24, 16));
             }
-            p->fillPath(path, active ? th->selected() : th->fillHover());
+            p->fillPath(path, active ? th->selected() : th->hover());
             if (active) { p->setPen(QPen(th->hairline(), 1)); p->drawPath(path); }
         }
 
-        int x = r.left() + (compact ? (r.width() - 16) / 2 : 10);
+        int x = r.left() + (compact ? (r.width() - 16) / 2 : 10);   // 10px padding, 16px icon
         if (kind == KindFeedItem && !compact) x += 14;
         const QIcon icon = idx.data(Qt::DecorationRole).value<QIcon>();
         const bool suspended = idx.data(RoleSuspended).toBool();
@@ -122,13 +124,14 @@ public:
                     .paint(p, QRect(right - 16, r.center().y() - 7, 14, 14));
                 right -= 20;
             }
+            if (kind == KindNewTab) { p->setPen(th->muted()); }
             QFont f = kind == KindFolder || kind == KindGroup ? th->uiFont(13, QFont::Medium)
                       : active ? th->uiFont(13, QFont::DemiBold) : th->uiFont(13);
             if (kind == KindFeedItem) f = th->uiFont(12);
             p->setFont(f);
-            p->setPen(kind == KindFeedItem && !idx.data(RoleUnread).toBool() ? th->muted()
+            p->setPen(kind == KindNewTab ? th->muted() : kind == KindFeedItem && !idx.data(RoleUnread).toBool() ? th->muted()
                       : suspended ? th->muted() : active || kind == KindFolder || kind == KindGroup ? th->text() : th->text2());
-            const int tx = x + 24;
+            const int tx = x + 16 + 8;
             const QString text = QFontMetrics(f).elidedText(idx.data().toString(), Qt::ElideRight, right - tx);
             p->drawText(QRect(tx, r.top(), right - tx, r.height()), Qt::AlignVCenter | Qt::AlignLeft, text);
         }
@@ -263,12 +266,16 @@ static QToolButton* chromeButton(Theme::Glyph g, const QString& tip, QWidget* pa
 Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     setObjectName("Sidebar");
     setAttribute(Qt::WA_StyledBackground);
+    setProperty("dragRegion", true);
+    setFocusPolicy(Qt::NoFocus);
     m_root = new QVBoxLayout(this);
-    m_root->setContentsMargins(10, 4, 10, 0);
+    m_root->setContentsMargins(10, 0, 10, 0);   // top edge of the first row == top edge of the page card (the shell adds 8px)
     m_root->setSpacing(8);
 
     // Navigation row
     m_navRow = new QWidget(this);
+    m_navRow->setProperty("dragRegion", true);
+    m_navRow->setFixedHeight(28);
     auto* nav = new QHBoxLayout(m_navRow);
     nav->setContentsMargins(0, 0, 0, 0);
     nav->setSpacing(2);
@@ -299,11 +306,12 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     connect(m_commandBtn, &QPushButton::clicked, this, &Sidebar::commandBar);
     m_commandBtn->hide();      // the omnibox pill replaces the old "Command Bar" button (Ctrl+K still opens the palette)
 
-    m_favWidget = new QWidget(this);
-    m_favGrid = new QGridLayout(m_favWidget);
-    m_favGrid->setContentsMargins(0, 2, 0, 2);
-    m_favGrid->setSpacing(8);
-    m_root->addWidget(m_favWidget);
+    m_favs = new FavoritesGrid(this);
+    m_root->addWidget(m_favs);
+    connect(m_favs, &FavoritesGrid::openRequested, this, &Sidebar::openPin);
+    connect(m_favs, &FavoritesGrid::contextRequested, this, &Sidebar::favoriteMenu);
+    connect(m_favs, &FavoritesGrid::reordered, this, [](const QStringList& ids) { Workspace::instance()->setFavoriteOrder(ids); });
+    connect(m_favs, &FavoritesGrid::tabDropped, this, &Sidebar::tabToFavorite);
 
     m_tree = new SidebarTree(this);
     m_root->addWidget(m_tree, 1);
@@ -344,7 +352,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
                                   tr("  New Tab"), this);
     m_newTabBtn->setObjectName("Flat");
     connect(m_newTabBtn, &QPushButton::clicked, this, &Sidebar::newTab);
-    m_root->addWidget(m_newTabBtn);
+    m_newTabBtn->hide();   // replaced by the "New Tab" row at the end of the tab list (same 34px geometry as every tab)
 
     m_mediaSlot = new QVBoxLayout;
     m_mediaSlot->setContentsMargins(0, 0, 0, 0);
@@ -369,8 +377,10 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_dots = new QHBoxLayout;
     m_dots->setSpacing(6);
     sb->addLayout(m_dots);
-    m_root->addWidget(m_spaceBar);
-    m_root->addSpacing(0);
+    m_spaceBar->hide();   // Spaces stay reachable from the palette; the footer is now the account / profile switcher
+    m_account = new AccountBar(this);
+    m_root->addSpacing(2);
+    m_root->addWidget(m_account);
 
     setMinimumWidth(52);
     connect(Workspace::instance(), &Workspace::spacesChanged, this, &Sidebar::buildSpaces);
@@ -378,6 +388,8 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     connect(Theme::instance(), &Theme::changed, this, &Sidebar::buildSpaces);
     buildSpaces();
 }
+
+void Sidebar::openAccountSwitcher() { if (m_account) m_account->openPopover(); }
 
 void Sidebar::setNavState(bool canBack, bool canForward) {
     m_back->setEnabled(canBack);
@@ -413,7 +425,7 @@ void Sidebar::setMode(Mode m) {
     m_newTabBtn->setIconSize({16, 16});
     m_newTabBtn->setText(expanded ? tr("  New Tab") : QString());
     m_tree->setCompact(!expanded);
-    m_root->setContentsMargins(expanded ? 10 : 4, 4, expanded ? 10 : 4, 0);
+    m_root->setContentsMargins(expanded ? 10 : 4, 0, expanded ? 10 : 4, 0);
     setFixedWidth(m == Mode::Compact ? 52 : m_expandedWidth);
     setVisible(m != Mode::Hidden);
 }
@@ -455,51 +467,47 @@ void Sidebar::buildSpaces() {
 }
 
 void Sidebar::buildFavorites(const QString& spaceId, const QList<BrowserTab*>& tabs) {
-    while (auto* item = m_favGrid->takeAt(0)) { delete item->widget(); delete item; }
     auto allFavs = Workspace::instance()->favorites(spaceId);
-    QList<Pin> favs;
+    QList<FavItem> items;
     QSet<QString> seen;
     for (const auto& f : allFavs) {                 // one tile per site
         const QString key = QUrl(f.url).host().remove(QStringLiteral("www.")).toLower() + QUrl(f.url).path();
         if (seen.contains(key)) continue;
         seen.insert(key);
-        favs.push_back(f);
+        BrowserTab* open = tabForPin(f.id, tabs);
+        FavItem it;
+        it.id = f.id; it.title = f.title; it.url = f.url;
+        it.icon = open && !open->icon().isNull() ? open->icon() : FaviconCache::instance()->icon(QUrl(f.url), 22);
+        it.open = open != nullptr;
+        it.active = open && open == m_activeTab;
+        items << it;
     }
-    m_favWidget->setVisible(!favs.isEmpty());
-    const int cols = m_mode == Mode::Expanded ? 3 : 1;
-    int i = 0;
-    for (const auto& p : favs) {
-        auto* b = new QToolButton(m_favWidget);
-        b->setObjectName("Chrome");
-        BrowserTab* open = tabForPin(p.id, tabs);
-        b->setIcon(open && !open->icon().isNull() ? open->icon() : FaviconCache::instance()->icon(QUrl(p.url), 20));
-        b->setIconSize({20, 20});
-        b->setToolTip(p.title);
-        b->setFixedHeight(46);
-        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        b->setStyleSheet(QString("QToolButton{background:%1;border:1px solid %2;border-radius:10px;}"
-                                 "QToolButton:hover{background:%3;}")
-                             .arg(open ? Theme::instance()->surface().name() : Theme::instance()->fill().name(),
-                                  open ? Theme::instance()->hairline().name(QColor::HexArgb) : QString("transparent"),
-                                  Theme::instance()->fillHover().name()));
-        connect(b, &QToolButton::clicked, this, [this, id = p.id] { emit openPin(id, false); });
-        b->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(b, &QToolButton::customContextMenuRequested, this, [this, p, b](const QPoint& pos) {
-            QMenu m;
-            m.addAction(tr("Open in New Tab"), [this, p] { emit openPin(p.id, true); });
-            m.addAction(tr("Move to Pins"), [p] { Pin x = p; x.favorite = false; Workspace::instance()->updatePin(x); });
-            m.addAction(tr("Rename…"), [p] {
-                bool ok = false;
-                const QString n = QInputDialog::getText(nullptr, tr("Rename"), tr("Name"), QLineEdit::Normal, p.title, &ok);
-                if (ok) { Pin x = p; x.title = n; Workspace::instance()->updatePin(x); }
-            });
-            m.addSeparator();
-            m.addAction(tr("Remove"), [p] { Workspace::instance()->removePin(p.id); });
-            m.exec(b->mapToGlobal(pos));
-        });
-        m_favGrid->addWidget(b, i / cols, i % cols);
-        ++i;
-    }
+    m_favs->setVisible(!items.isEmpty());
+    m_favs->setItems(items);
+}
+
+void Sidebar::favoriteMenu(const QString& id, const QPoint& global) {
+    const Pin p = Workspace::instance()->pin(id);
+    if (p.id.isEmpty()) return;
+    QMenu m;
+    m.addAction(tr("Open in New Tab"), [this, id] { emit openPin(id, true); });
+    m.addAction(tr("Open in Split View"), [this, id] { emit openPinInSplit(id); });
+    m.addSeparator();
+    m.addAction(tr("Edit Favorite…"), [this, p] {
+        QStringList v;
+        if (!CustomModalDialog::getFields(window(), tr("Edit Favorite"), tr("Change title and address for this pin"),
+                                          {{tr("Name"), p.title, {}}, {tr("URL"), p.url, "https://"}}, &v, tr("Save Changes")))
+            return;
+        Pin x = p;
+        if (!v[0].isEmpty()) x.title = v[0];
+        if (!v[1].isEmpty()) x.url = QUrl::fromUserInput(v[1]).toString();
+        Workspace::instance()->updatePin(x);           // the tile re-requests the favicon for the (new) host on rebuild
+        if (x.url != p.url) FaviconCache::instance()->icon(QUrl(x.url), 22);
+    });
+    m.addAction(tr("Move to Regular Tabs"), [this, id] { emit favoriteToTab(id); });
+    m.addSeparator();
+    m.addAction(tr("Remove"), [id] { Workspace::instance()->removePin(id); });
+    m.exec(global);
 }
 
 void Sidebar::addFolderChildren(QTreeWidgetItem* parent, const QString& spaceId, const QString& folderId,
@@ -547,6 +555,7 @@ void Sidebar::addFolderChildren(QTreeWidgetItem* parent, const QString& spaceId,
 
 void Sidebar::rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active) {
     auto* ws = Workspace::instance();
+    m_activeTab = active;
     const QString spaceId = ws->currentSpaceId();
     buildFavorites(spaceId, tabs);
 
@@ -554,10 +563,13 @@ void Sidebar::rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active) {
     m_tree->setUpdatesEnabled(false);
     m_tree->clear();
 
-    auto* pinsHeader = new QTreeWidgetItem(m_tree, {tr("Pinned")});
-    pinsHeader->setData(0, RoleKind, KindSection);
-    pinsHeader->setData(0, RoleId, "pins");
-    pinsHeader->setFlags(Qt::ItemIsEnabled | Qt::ItemIsDropEnabled);
+    const bool anyPinned = !ws->pins(spaceId).isEmpty() || !ws->folders(spaceId).isEmpty();
+    if (anyPinned) {      // hide the "PINNED" header when nothing is pinned vertically
+        auto* pinsHeader = new QTreeWidgetItem(m_tree, {tr("Pinned")});
+        pinsHeader->setData(0, RoleKind, KindSection);
+        pinsHeader->setData(0, RoleId, "pins");
+        pinsHeader->setFlags(Qt::ItemIsEnabled | Qt::ItemIsDropEnabled);
+    }
     addFolderChildren(m_tree->invisibleRootItem(), spaceId, QString(), tabs);
 
     // Mark the pin whose tab is active
@@ -597,11 +609,15 @@ void Sidebar::rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active) {
             ti->setData(0, RoleActive, t == active);
             ti->setData(0, RolePlaying, t->isPlayingAudio());
             ti->setData(0, RoleMuted, t->view() && t->view()->isMuted());
-            ti->setData(0, RoleSuspended, t->isSuspended() || !t->view());
+            ti->setData(0, RoleSuspended, t->isSuspended() || (!t->view() && !t->isBlank()));
             ti->setToolTip(0, t->title() + "\n" + t->url().toString());
             ti->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
         }
         for (const auto& g : ws->groups(spaceId)) groupItems.value(g.id)->setExpanded(!g.collapsed);
+        auto* nt = new QTreeWidgetItem(m_tree, {tr("New Tab")});     // same row geometry as every other tab
+        nt->setData(0, RoleKind, KindNewTab);
+        nt->setIcon(0, Theme::instance()->glyph(Theme::Add, 16, Theme::instance()->muted()));
+        nt->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     }
     m_tree->setUpdatesEnabled(true);
     m_tree->verticalScrollBar()->setValue(scroll);
@@ -613,6 +629,7 @@ void Sidebar::onItemClicked(QTreeWidgetItem* item, int) {
     switch (kind) {
     case KindPin: emit openPin(item->data(0, RoleId).toString(), newTab); break;
     case KindTab: emit activateTab(item->data(0, RoleId).toString()); break;
+    case KindNewTab: emit Sidebar::newTab(); break;
     case KindFeedItem:
         emit openFeedItem(item->data(0, RoleId).toLongLong(), item->data(0, Qt::UserRole + 50).toString());
         break;
@@ -631,9 +648,9 @@ void Sidebar::onContextMenu(const QPoint& pos) {
     const int kind = item ? item->data(0, RoleKind).toInt() : 0;
     const QString id = item ? item->data(0, RoleId).toString() : QString();
 
-    auto askText = [](const QString& title, const QString& label, const QString& def = {}) {
+    auto askText = [this](const QString& title, const QString& label, const QString& def = {}) {
         bool ok = false;
-        const QString t = QInputDialog::getText(nullptr, title, label, QLineEdit::Normal, def, &ok);
+        const QString t = CustomModalDialog::getText(window(), title, label, def, &ok);
         return ok ? t.trimmed() : QString();
     };
 

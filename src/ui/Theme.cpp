@@ -72,13 +72,13 @@ void Theme::setAccent(const QColor& c) {
 
 QColor Theme::canvas() const { return m_dark ? QColor("#1b1b1e") : QColor("#F6F6F8"); }
 QColor Theme::surface() const { return m_dark ? QColor("#232327") : QColor("#FFFFFF"); }
-QColor Theme::fill() const { return m_dark ? QColor(255, 255, 255, 18) : QColor("#ECECEF"); }
-QColor Theme::fillHover() const { return m_dark ? QColor(255, 255, 255, 30) : QColor("#E4E4E8"); }
+QColor Theme::fill() const { return m_dark ? QColor(255, 255, 255, 18) : QColor("#F3F4F6"); }
+QColor Theme::fillHover() const { return m_dark ? QColor(255, 255, 255, 30) : QColor("#E5E7EB"); }
 QColor Theme::text() const { return m_dark ? QColor("#ECECEF") : QColor("#111318"); }
 QColor Theme::text2() const { return m_dark ? QColor("#B4B8C2") : QColor("#5E6472"); }
 QColor Theme::muted() const { return m_dark ? QColor("#8C92A0") : QColor("#8C92A0"); }
-QColor Theme::hairline() const { return m_dark ? QColor(255, 255, 255, 22) : QColor(0, 0, 0, 18); }  // rgba(0,0,0,.07)
-QColor Theme::hover() const { return m_dark ? QColor(255, 255, 255, 18) : QColor("#ECECEF"); }
+QColor Theme::hairline() const { return m_dark ? QColor(255, 255, 255, 22) : QColor("#E5E7EB"); }  // crisp 1px hairline
+QColor Theme::hover() const { return m_dark ? QColor(255, 255, 255, 18) : QColor("#F3F4F6"); }
 QColor Theme::selected() const { return m_dark ? QColor(255, 255, 255, 30) : QColor("#FFFFFF"); }
 
 QFont Theme::headerFont(int px, int weight) const {
@@ -168,6 +168,7 @@ void Theme::drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color
     case Copy: p.drawRoundedRect(QRectF(5.5, 5.5, 8, 8), 1.6, 1.6); poly({{3, 10.5}, {2.5, 10.5}, {2.5, 2.5}, {10.5, 2.5}, {10.5, 3}}); break;
     case ExternalLink: poly({{9, 2.5}, {13.5, 2.5}, {13.5, 7}}); line(13.5, 2.5, 7.5, 8.5);
         poly({{11.5, 9.5}, {11.5, 13}, {3, 13}, {3, 4.5}, {6.5, 4.5}}); break;
+    case Check: poly({{3.2, 8.4}, {6.4, 11.5}, {12.8, 4.6}}); break;
     case Text: poly({{3, 12.5}, {6.6, 3.5}, {10.2, 12.5}}); line(4.4, 9.5, 8.8, 9.5); line(11, 7, 13.5, 7); line(12.2, 7, 12.2, 12.5); break;
     }
     p.restore();
@@ -225,6 +226,7 @@ QString Theme::styleSheet() const {
     const auto c = [](const QColor& col) { return col.name(QColor::HexArgb); };
     QString s = QStringLiteral(R"(
 * { outline: none; }
+QDialog:focus, QFrame:focus, QWidget#Main:focus { border: none; }
 QWidget#Main { background: %CANVAS%; }
 QToolTip { color: %TEXT%; background: %SURFACE%; border: 1px solid %HAIR%; padding: 5px 9px; border-radius: 8px; }
 QMenu { background: %SURFACE%; color: %TEXT%; border: 1px solid %HAIR%; border-radius: 12px; padding: 6px; }
@@ -241,9 +243,11 @@ QScrollBar:horizontal { height: 0; }
 #Sidebar { background: %CANVAS%; }
 #TitleBar { background: %CANVAS%; }
 #TopBar { background: %CANVAS%; }
-#ContentFrame { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: 10px; }
+#ContentFrame { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: 12px; }
 #ContentFrame[split="true"] { background: transparent; border: none; }
 #SpaceBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
+#AccountBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
+QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 12px; border-top-right-radius: 12px; }
 QToolButton#Chrome { border: none; border-radius: 8px; padding: 4px; color: %TEXT%; background: transparent; }
 QToolButton#Chrome:hover { background: %FILL%; }
 QToolButton#Chrome:pressed { background: %FILLHOVER%; }

@@ -4,6 +4,7 @@
 #include <QPointer>
 
 class QGridLayout;
+class QPoint;
 class QLabel;
 class QHBoxLayout;
 class QVBoxLayout;
@@ -13,6 +14,8 @@ class QToolButton;
 namespace sb {
 
 class BrowserTab;
+class FavoritesGrid;
+class AccountBar;
 
 enum ItemKind { KindSection = 1, KindFolder, KindPin, KindFeedItem, KindGroup, KindTab, KindNewTab };
 enum ItemRole {
@@ -64,6 +67,7 @@ public:
     QVBoxLayout* omniboxSlot() const { return m_omniSlot; }
     QVBoxLayout* mediaSlot() const { return m_mediaSlot; }
     void setNavState(bool canBack, bool canForward);
+    void openAccountSwitcher();
     void setTopTabsMode(bool on);  // hides the tab list, keeps pins + spaces
 
     // Rebuild from Workspace + the current Space's open tabs.
@@ -90,10 +94,14 @@ signals:
     void tabDragFinished();
     void settings();
     void foldToggled();
+    void openPinInSplit(const QString& pinId);
+    void favoriteToTab(const QString& pinId);
+    void tabToFavorite(const QString& tabId);
 
 private:
     void buildFavorites(const QString& spaceId, const QList<BrowserTab*>& tabs);
     void buildSpaces();
+    void favoriteMenu(const QString& id, const QPoint& global);
     void addFolderChildren(QTreeWidgetItem* parent, const QString& spaceId, const QString& folderId,
                            const QList<BrowserTab*>& tabs);
     void onItemClicked(QTreeWidgetItem* item, int column);
@@ -112,8 +120,9 @@ private:
     QHBoxLayout* m_spaceLay = nullptr;
     QVBoxLayout* m_omniSlot = nullptr;
     QPushButton* m_commandBtn = nullptr;
-    QWidget* m_favWidget = nullptr;
-    QGridLayout* m_favGrid = nullptr;
+    FavoritesGrid* m_favs = nullptr;
+    AccountBar* m_account = nullptr;
+    QPointer<BrowserTab> m_activeTab;
     SidebarTree* m_tree = nullptr;
     QPushButton* m_newTabBtn = nullptr;
     QVBoxLayout* m_mediaSlot = nullptr;

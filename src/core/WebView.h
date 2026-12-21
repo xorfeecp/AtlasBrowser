@@ -122,6 +122,7 @@ private:
     void updateBounds();
     void applyRegion();
     void fetchFavicon();
+    void recover(bool browserProcessGone);   // ProcessFailed: reload the page, or rebuild the controller
     void registerDocumentScripts();
     static QKeySequence keyFromVirtualKey(UINT vk);
 

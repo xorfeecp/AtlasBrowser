@@ -72,6 +72,8 @@ signals:
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
     void paintEvent(QPaintEvent*) override;
+    void showEvent(QShowEvent*) override;
+    void hideEvent(QHideEvent*) override;
 
 private:
     void refresh();

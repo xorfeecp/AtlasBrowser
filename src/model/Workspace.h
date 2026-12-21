@@ -40,6 +40,7 @@ public:
     Pin addPin(const QString& spaceId, const QString& title, const QString& url,
                const QString& folderId = {}, bool favorite = false);
     void updatePin(const Pin& p);
+    void setFavoriteOrder(const QStringList& idsInOrder);   // re-uses the favourites' own position slots
     void removePin(const QString& id);
     PinFolder addFolder(const QString& spaceId, const QString& name,
                         const QString& parentId = {}, const QString& feedUrl = {});

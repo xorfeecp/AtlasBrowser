@@ -27,6 +27,8 @@ Q_SIGNALS:
     void importRequested(const sb::FirefoxImporter::Options& opts);
 
 private:
+    QComboBox* m_fxProfile;
+    QComboBox* m_target;
     ToggleSwitch* m_sessions;
     ToggleSwitch* m_bookmarks;
     ToggleSwitch* m_cookies;

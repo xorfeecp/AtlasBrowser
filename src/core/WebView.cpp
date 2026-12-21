@@ -1,9 +1,11 @@
 #include "core/WebView.h"
+#include <QTimer>
 #include <QUuid>
 #include <QFileInfo>
 #include "core/Engine.h"
 #include "core/AdBlocker.h"
 #include "features/SiteStore.h"
+#include "features/FaviconCache.h"
 #include <QFile>
 #include <QPointer>
 #include <QPixmap>
@@ -175,6 +177,19 @@ void WebView::wireEvents() {
             return S_OK;
         }).get(), &tok);
 
+    // Crashed or hung renderer / dead browser process: recover quietly instead of leaving a grey page.
+    m_core->add_ProcessFailed(cb<ICoreWebView2ProcessFailedEventHandler>(
+        [self](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT {
+            if (!self) return S_OK;
+            COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED;
+            args->get_ProcessFailedKind(&kind);
+            const bool browserGone = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+            if (browserGone || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED ||
+                kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE)
+                QMetaObject::invokeMethod(self.data(), [self, browserGone] { if (self) self->recover(browserGone); }, Qt::QueuedConnection);
+            return S_OK;
+        }).get(), &tok);
+
     m_core->add_NewWindowRequested(cb<ICoreWebView2NewWindowRequestedEventHandler>(
         [self](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
             if (!self) return S_OK;
@@ -333,6 +348,25 @@ void WebView::wireEvents() {
     }
 }
 
+void WebView::recover(bool browserGone) {
+    if (!m_core) return;
+    if (!browserGone) {                      // renderer died: a plain reload spawns a fresh one
+        QTimer::singleShot(250, this, [this] { if (m_core) m_core->Reload(); });
+        return;
+    }
+    // The whole browser process is gone, so the controller is dead: tear it down and build a new one on the same URL.
+    const QUrl keep = m_url;
+    if (m_controller) m_controller->Close();
+    m_controller.reset();
+    m_core.reset();
+    m_env.reset();
+    m_opts.initialUrl = keep;
+    m_opts.newWindowArgs.reset();
+    m_opts.newWindowDeferral.reset();
+    m_url = keep;
+    create();
+}
+
 void WebView::fetchFavicon() {
     auto wv15 = m_core.as<ICoreWebView2_15>();
     if (!wv15) return;
@@ -347,6 +381,7 @@ void WebView::fetchFavicon() {
             QPixmap pm;
             if (!data.isEmpty() && pm.loadFromData(data)) {
                 self->m_icon = QIcon(pm);
+                FaviconCache::instance()->store(self->m_url, self->m_icon);   // keeps pins / history icons fresh after the tab closes
                 emit self->iconChanged(self->m_icon);
             }
             return S_OK;

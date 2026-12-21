@@ -1,0 +1,215 @@
+#include "ui/AccountBar.h"
+#include "model/Workspace.h"
+#include "storage/Database.h"
+#include "ui/Modal.h"
+#include "ui/Theme.h"
+#include <QApplication>
+#include <QGraphicsDropShadowEffect>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QVBoxLayout>
+
+namespace sb {
+
+static QColor profileColor(const Profile& p) {
+    if (p.color.isValid()) return p.color;
+    const auto pal = Workspace::palette();
+    return pal.isEmpty() ? QColor("#6366F1") : pal[qHash(p.id) % pal.size()];
+}
+
+static void drawAvatar(QPainter& p, const QRectF& r, const Profile& pr) {
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(profileColor(pr));
+    p.drawEllipse(r);
+    p.setPen(Qt::white);
+    QFont f = Theme::instance()->headerFont(int(r.height() * 0.5), QFont::DemiBold);
+    p.setFont(f);
+    p.drawText(r, Qt::AlignCenter, pr.name.left(1).toUpper());
+}
+
+// ---------------------------------------------------------------- popover
+class AccountPopover : public QWidget {
+public:
+    explicit AccountPopover(QWidget* owner) : QWidget(nullptr, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint), m_owner(owner) {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_DeleteOnClose);
+        auto* th = Theme::instance();
+        auto* ws = Workspace::instance();
+        auto* outer = new QVBoxLayout(this);
+        outer->setContentsMargins(14, 10, 14, 18);
+        auto* card = new QWidget(this);
+        card->setObjectName("PopCard");
+        card->setAttribute(Qt::WA_StyledBackground);
+        card->setStyleSheet(QString("#PopCard{background:%1;border:1px solid %2;border-radius:12px;}")
+                                .arg(th->surface().name(), th->hairline().name(QColor::HexArgb)));
+        auto* sh = new QGraphicsDropShadowEffect(card);
+        sh->setBlurRadius(28); sh->setOffset(0, 8); sh->setColor(QColor(15, 23, 42, 56));
+        card->setGraphicsEffect(sh);
+        outer->addWidget(card);
+        auto* lay = new QVBoxLayout(card);
+        lay->setContentsMargins(6, 6, 6, 6);
+        lay->setSpacing(2);
+
+        const QString cur = ws->currentSpace().profileId;
+        for (const auto& pr : ws->profiles()) lay->addWidget(new Row(this, Row::Account, pr.id, pr.id == cur));
+        lay->addWidget(new Row(this, Row::Divider, {}, false));
+        lay->addWidget(new Row(this, Row::Rename, cur, false));
+        lay->addWidget(new Row(this, Row::Add, {}, false));
+        setFixedWidth(std::max(owner->width() + 4, 236));
+    }
+
+    void showAbove(QWidget* bar) {
+        Scrim::acquire(bar, this);
+        adjustSize();
+        const QPoint tl = bar->mapToGlobal(QPoint(-2, 0));
+        move(tl.x(), tl.y() - height() + 6);
+        show();
+        Scrim::acquire(bar, this);   // keep the popover above the scrim
+    }
+
+protected:
+    void hideEvent(QHideEvent* e) override { Scrim::release(this); QWidget::hideEvent(e); }
+    void closeEvent(QCloseEvent* e) override { Scrim::release(this); QWidget::closeEvent(e); }
+
+private:
+    class Row : public QWidget {
+    public:
+        enum Kind { Account, Divider, Rename, Add };
+        Row(AccountPopover* pop, Kind k, const QString& id, bool current) : QWidget(pop), m_pop(pop), m_kind(k), m_id(id), m_cur(current) {
+            setFixedHeight(k == Divider ? 9 : 36);
+            setAttribute(Qt::WA_Hover);
+            setCursor(k == Divider ? Qt::ArrowCursor : Qt::PointingHandCursor);
+        }
+    protected:
+        void enterEvent(QEnterEvent*) override { m_hover = true; update(); }
+        void leaveEvent(QEvent*) override { m_hover = false; update(); }
+        void mouseReleaseEvent(QMouseEvent* e) override {
+            if (e->button() != Qt::LeftButton || m_kind == Divider || !rect().contains(e->pos())) return;
+            QWidget* owner = m_pop->m_owner;
+            const QString id = m_id;
+            const Kind k = m_kind;
+            m_pop->close();
+            if (k == Account) AccountBar::switchToProfile(id);
+            else if (k == Add) AccountBar::addProfileInteractive(owner);
+            else if (k == Rename) {
+                const Profile pr = Workspace::instance()->profile(id);
+                bool ok = false;
+                const QString n = CustomModalDialog::getText(owner, tr("Rename Account"),
+                                                             tr("Name (for example Personal • you@gmail.com)"), pr.name, &ok);
+                if (ok && !n.isEmpty()) Workspace::instance()->renameProfile(id, n);
+            }
+        }
+        void paintEvent(QPaintEvent*) override {
+            auto* th = Theme::instance();
+            QPainter p(this);
+            p.setRenderHint(QPainter::Antialiasing);
+            if (m_kind == Divider) { p.setPen(th->hairline()); p.drawLine(8, 4, width() - 8, 4); return; }
+            if (m_hover) { p.setPen(Qt::NoPen); p.setBrush(th->fill()); p.drawRoundedRect(rect(), 8, 8); }
+            const QFont f = th->uiFont(13, m_cur ? QFont::DemiBold : QFont::Medium);
+            p.setFont(f);
+            p.setPen(th->text());
+            if (m_kind == Account) {
+                const Profile pr = Workspace::instance()->profile(m_id);
+                drawAvatar(p, QRectF(10, (height() - 22) / 2.0, 22, 22), pr);
+                p.setPen(th->text());
+                p.setFont(f);
+                p.drawText(QRect(42, 0, width() - 42 - 34, height()), Qt::AlignVCenter | Qt::AlignLeft,
+                           QFontMetrics(f).elidedText(pr.name, Qt::ElideRight, width() - 42 - 34));
+                if (m_cur) th->glyph(Theme::Check, 14, th->text()).paint(&p, QRect(width() - 28, (height() - 14) / 2, 14, 14));
+            } else {
+                const bool add = m_kind == Add;
+                th->glyph(add ? Theme::Add : Theme::Text, 14, th->text2()).paint(&p, QRect(14, (height() - 14) / 2, 14, 14));
+                p.setPen(th->text2());
+                p.drawText(QRect(42, 0, width() - 52, height()), Qt::AlignVCenter | Qt::AlignLeft,
+                           add ? tr("Add Google Account / Profile") : tr("Rename Account…"));
+            }
+        }
+    private:
+        AccountPopover* m_pop; Kind m_kind; QString m_id; bool m_cur; bool m_hover = false;
+    };
+    friend class Row;
+    QWidget* m_owner;
+};
+
+// ------------------------------------------------------------------- bar
+AccountBar::AccountBar(QWidget* parent) : QWidget(parent) {
+    setObjectName("AccountBar");
+    setAttribute(Qt::WA_StyledBackground);
+    setFixedHeight(44);
+    setMouseTracking(true);
+    setCursor(Qt::PointingHandCursor);
+    setFocusPolicy(Qt::NoFocus);
+    connect(Workspace::instance(), &Workspace::profilesChanged, this, qOverload<>(&QWidget::update));
+    connect(Workspace::instance(), &Workspace::currentSpaceChanged, this, qOverload<>(&QWidget::update));
+    connect(Theme::instance(), &Theme::changed, this, qOverload<>(&QWidget::update));
+}
+
+QRect AccountBar::plusRect() const { return QRect(width() - 8 - 26, (height() - 26) / 2, 26, 26); }
+
+void AccountBar::paintEvent(QPaintEvent*) {
+    auto* th = Theme::instance();
+    auto* ws = Workspace::instance();
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const Profile pr = ws->profile(ws->currentSpace().profileId);
+    const QRect card = rect().adjusted(8, 5, -8, -5);
+    if (m_hover) { p.setPen(Qt::NoPen); p.setBrush(th->fill()); p.drawRoundedRect(card, 9, 9); }
+    drawAvatar(p, QRectF(card.left() + 6, (height() - 24) / 2.0, 24, 24), pr);
+    const QFont f = th->uiFont(13, QFont::Medium);
+    p.setFont(f);
+    p.setPen(th->text());
+    const int tx = card.left() + 6 + 24 + 8;
+    const int right = plusRect().left() - 22;
+    p.drawText(QRect(tx, 0, right - tx, height()), Qt::AlignVCenter | Qt::AlignLeft,
+               QFontMetrics(f).elidedText(pr.name, Qt::ElideRight, right - tx));
+    th->glyph(Theme::ChevronDown, 12, th->muted()).paint(&p, QRect(right + 4, (height() - 12) / 2, 12, 12));
+    if (m_hoverPlus) { p.setPen(Qt::NoPen); p.setBrush(th->fillHover()); p.drawRoundedRect(plusRect(), 7, 7); }
+    th->glyph(Theme::Add, 14, th->text2()).paint(&p, QRect(plusRect().center() - QPoint(7, 7), QSize(14, 14)));
+}
+
+void AccountBar::mouseMoveEvent(QMouseEvent* e) {
+    const bool hp = plusRect().contains(e->pos());
+    if (!m_hover || hp != m_hoverPlus) { m_hover = true; m_hoverPlus = hp; update(); }
+}
+void AccountBar::leaveEvent(QEvent*) { m_hover = m_hoverPlus = false; update(); }
+
+void AccountBar::mousePressEvent(QMouseEvent* e) {
+    if (e->button() != Qt::LeftButton) return;
+    if (plusRect().contains(e->pos())) addProfileInteractive(this);
+    else openPopover();
+}
+
+void AccountBar::openPopover() {
+    auto* pop = new AccountPopover(this);
+    pop->showAbove(this);
+}
+
+void AccountBar::switchToProfile(const QString& profileId) {
+    auto* ws = Workspace::instance();
+    if (ws->currentSpace().profileId == profileId) return;
+    QString target = Database::setting("profile.lastSpace." + profileId, QString()).toString();
+    if (ws->space(target).id.isEmpty() || ws->space(target).profileId != profileId) {
+        target.clear();
+        for (const auto& s : ws->spaces()) if (s.profileId == profileId) { target = s.id; break; }
+    }
+    if (target.isEmpty()) {
+        const Profile pr = ws->profile(profileId);
+        target = ws->addSpace(pr.name, profileColor(pr), profileId).id;
+    }
+    ws->setCurrentSpace(target);
+}
+
+QString AccountBar::addProfileInteractive(QWidget* parent) {
+    bool ok = false;
+    const QString name = CustomModalDialog::getText(parent, tr("Add Google Account / Profile"),
+                                                    tr("Name (for example Work • you@company.com)"), {}, &ok, tr("Add"));
+    if (!ok || name.isEmpty()) return {};
+    auto* ws = Workspace::instance();
+    const Profile pr = ws->addProfile(name);          // gets its own isolated WebView2 user-data folder
+    switchToProfile(pr.id);
+    return pr.id;
+}
+
+} // namespace sb

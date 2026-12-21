@@ -1,4 +1,5 @@
 #pragma once
+#include <QHash>
 #include <QPointer>
 #include <QWidget>
 
@@ -27,15 +28,18 @@ public:
 
 signals:
     void focusedTabChanged(sb::BrowserTab* tab);
+    void closePaneRequested(sb::BrowserTab* tab);
 
 protected:
     void paintEvent(QPaintEvent*) override;
 
 private:
     void relayout();
+    QWidget* pane(BrowserTab* t);
     QList<QPointer<BrowserTab>> m_tabs;
     QPointer<BrowserTab> m_focused;
     QSplitter* m_outer = nullptr;
+    QHash<BrowserTab*, QWidget*> m_panes;
 };
 
 } // namespace sb

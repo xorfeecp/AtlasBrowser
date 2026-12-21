@@ -107,9 +107,30 @@ QString FirefoxImporter::copyLocked(const QString& src) {
 }
 
 // ---------------------------------------------------------------- detect
-FirefoxImporter::Detection FirefoxImporter::detect() {
+QList<FirefoxImporter::ProfileInfo> FirefoxImporter::listProfiles() {
+    const QString base = appData() + "/Mozilla/Firefox";
+    QList<ProfileInfo> out;
+    QSettings ini(base + "/profiles.ini", QSettings::IniFormat);
+    const QString def = findDefaultProfile(nullptr);
+    for (const QString& g : ini.childGroups()) {
+        if (!g.startsWith("Profile")) continue;
+        ini.beginGroup(g);
+        const QString name = ini.value("Name").toString();
+        const QString path = ini.value("Path").toString();
+        const bool rel = ini.value("IsRelative", 1).toInt() == 1;
+        ini.endGroup();
+        if (path.isEmpty()) continue;
+        const QString full = QDir::toNativeSeparators(QDir(rel ? base + "/" + path : path).absolutePath());
+        if (!QDir(full).exists()) continue;
+        out.push_back({name.isEmpty() ? path.section('.', -1) : name, full, QDir::toNativeSeparators(def) == full});
+    }
+    return out;
+}
+
+FirefoxImporter::Detection FirefoxImporter::detect(const QString& profilePath) {
     Detection d;
-    d.profilePath = findDefaultProfile(&d.profileName);
+    if (profilePath.isEmpty()) d.profilePath = findDefaultProfile(&d.profileName);
+    else { d.profilePath = profilePath; d.profileName = QDir(profilePath).dirName().section('.', -1); }
     if (d.profilePath.isEmpty()) return d;
     d.found = true;
 

@@ -44,17 +44,21 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QMenu>
-#include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QToolButton>
+#include <QSet>
+#include "ui/Modal.h"
+#include "ui/StartPage.h"
+#include "ui/CornerOverlay.h"
+#include "ui/FavLayout.h"
+#include "ui/AccountBar.h"
 #include <QScreen>
 #include <QGuiApplication>
 #include <QMouseEvent>
@@ -114,6 +118,8 @@ MainWindow::MainWindow() {
     setAttribute(Qt::WA_StyledBackground);
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     setMinimumSize(640, 420);
+    setFocusPolicy(Qt::NoFocus);          // no blue focus ring around the window after closing modals
+    Scrim::autoTrackDialogs();            // slate backdrop behind every dialog (Settings, rename, import, ...)
     buildUi();
     registerCommands();
     WebView::s_acceleratorHandler = [this](const QKeySequence& k) { return routeShortcut(k); };
@@ -125,8 +131,6 @@ MainWindow::MainWindow() {
 
     m_suspendTimer.start(60 * 1000);
     connect(&m_suspendTimer, &QTimer::timeout, this, &MainWindow::suspendTick);
-    m_drawerTimer.setInterval(120);
-    connect(&m_drawerTimer, &QTimer::timeout, this, &MainWindow::pollDrawer);
 
     auto* ws = Workspace::instance();
     connect(ws, &Workspace::pinsChanged, this, &MainWindow::scheduleRebuild);
@@ -155,13 +159,11 @@ MainWindow::MainWindow() {
     Theme::instance()->setAccent(ws->currentSpace().color);
     restoreSession();
     setTopTabs(Database::setting("ui.topTabs", false).toBool());
-    const int sbMode = Database::setting("ui.sidebarMode", 0).toInt();
-    if (sbMode == 1) m_sidebar->setMode(Sidebar::Mode::Compact);
-    else if (sbMode == 2) setSidebarDrawer(true);
-    m_grip->setVisible(!m_drawer && !m_topTabsMode && m_sidebar->mode() == Sidebar::Mode::Expanded);
+    if (Database::setting("ui.sidebarMode", 0).toInt() == 2) setSidebarDrawer(true);   // hidden; the old icon-strip mode is gone
+    applyShellLayout();
 
     // Always start compact (like a small utility window), centred; the user can maximise or resize from there.
-    resize(1040, 680);
+    resize(1040, 680);       // 1040x680 -> sidebar 229px, page card 798px wide (see sidebarWidthFor)
     if (QScreen* sc = QGuiApplication::primaryScreen()) move(sc->availableGeometry().center() - QPoint(width() / 2, height() / 2));
     Theme::instance()->applyWindowEffects(this);
     showCurrent();
@@ -182,38 +184,30 @@ void MainWindow::buildUi() {
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    // ---- 34px title strip: drag area + window controls (the sidebar sits right under it)
-    m_titleBar = new QWidget(this);
-    m_titleBar->setObjectName("TitleBar");
-    m_titleBar->setAttribute(Qt::WA_StyledBackground);
-    m_titleBar->setFixedHeight(34);
-    auto* tbl = new QHBoxLayout(m_titleBar);
-    tbl->setContentsMargins(8, 0, 4, 0);
-    tbl->setSpacing(0);
-    auto* fold = new QToolButton(m_titleBar);
-    fold->setObjectName("Chrome");
-    fold->setIcon(Theme::instance()->glyph(Theme::Sidebar, 16));
-    fold->setIconSize({16, 16});
-    fold->setFixedSize(28, 28);
-    fold->setToolTip(tr("Fold sidebar (Ctrl+S)"));
-    connect(fold, &QToolButton::clicked, this, [this] { toggleSidebarFold(); });
-    tbl->addWidget(fold);
-    tbl->addSpacing(6);
-    auto* brand = new QLabel(tr("Search"), m_titleBar);
-    brand->setFont(Theme::instance()->headerFont(12, QFont::DemiBold));
-    brand->setStyleSheet(QString("color:%1;").arg(Theme::instance()->text2().name()));
-    tbl->addWidget(brand);
-    tbl->addStretch(1);
-    m_winControls = new WindowControls(this, m_titleBar);
-    tbl->addWidget(m_winControls);
-    root->addWidget(m_titleBar);
+    // No title strip: the sidebar's first row and the page card start 8px from the top edge. The caption buttons
+    // (top-right) and the sidebar-expand button (top-left, only while the sidebar is hidden) float as small pills.
+    m_capPill = new CornerOverlay(this, Qt::TopRightCorner, {12, 12});
+    m_winControls = new WindowControls(this, m_capPill);
+    m_capPill->layout()->setContentsMargins(3, 3, 3, 3);
+    m_capPill->layout()->addWidget(m_winControls);
+    m_expandPill = new CornerOverlay(this, Qt::TopLeftCorner, {12, 12});
+    auto* expand = new QToolButton(m_expandPill);
+    expand->setObjectName("Chrome");
+    expand->setIcon(Theme::instance()->glyph(Theme::Sidebar, 16));
+    expand->setIconSize({16, 16});
+    expand->setFixedSize(28, 28);
+    expand->setFocusPolicy(Qt::NoFocus);
+    expand->setToolTip(tr("Show sidebar (Ctrl+S)"));
+    connect(expand, &QToolButton::clicked, this, [this] { toggleSidebarFold(); });
+    m_expandPill->layout()->addWidget(expand);
 
     // ---- top bar (tabs-on-top layout)
     m_topBar = new QWidget(this);
     m_topBar->setObjectName("TopBar");
     m_topBar->setAttribute(Qt::WA_StyledBackground);
     auto* tb = new QVBoxLayout(m_topBar);
-    tb->setContentsMargins(8, 6, 8, 0);
+    tb->setContentsMargins(8, 6, 8 + 118, 0);   // right gap: the caption pill floats over the corner
+    m_topBar->setProperty("dragRegion", true);
     tb->setSpacing(2);
     auto* row1 = new QHBoxLayout;
     auto mk = [this](Theme::Glyph g, const QString& tip, auto fn) {
@@ -268,17 +262,21 @@ void MainWindow::buildUi() {
 
     // ---- sidebar + content
     m_central = new QWidget(this);
+    m_central->setProperty("dragRegion", true);
+    m_central->setFocusPolicy(Qt::NoFocus);
     m_hbox = new QHBoxLayout(m_central);
-    m_hbox->setContentsMargins(0, 0, 6, 6);
+    m_hbox->setContentsMargins(0, 8, 8, 8);
     m_hbox->setSpacing(0);
     root->addWidget(m_central, 1);
 
     m_sidebar = new Sidebar(m_central);
     m_hbox->addWidget(m_sidebar);
-    m_sidebar->setExpandedWidth(Database::setting("ui.sidebarWidth", 240).toInt());
+    m_customSidebar = Database::setting("ui.sidebarWidth", 0).toInt();   // 0 = automatic (22% of the window, 220-300px)
+    applySidebarWidth();
     // Drag handle on the sidebar's right edge (200-380px).
     m_grip = new QWidget(m_central);
     m_grip->setFixedWidth(5);
+    m_grip->setFocusPolicy(Qt::NoFocus);
     m_grip->setCursor(Qt::SizeHorCursor);
     m_grip->installEventFilter(this);
     m_hbox->addWidget(m_grip);
@@ -291,6 +289,7 @@ void MainWindow::buildUi() {
     m_stack = new QStackedWidget(m_contentFrame);
     cf->addWidget(m_stack);
     m_hbox->addWidget(m_contentFrame, 1);
+    m_contentFrame->setFocusPolicy(Qt::NoFocus);
     connect(m_stack, &QStackedWidget::currentChanged, this, [this] {
         const bool split = qobject_cast<SplitView*>(m_stack->currentWidget()) != nullptr;
         m_contentFrame->setProperty("split", split);
@@ -299,14 +298,10 @@ void MainWindow::buildUi() {
         m_contentFrame->style()->polish(m_contentFrame);
     });
 
-    m_empty = new QWidget(m_stack);
-    auto* el = new QVBoxLayout(m_empty);
-    auto* hint = new QLabel(tr("<div style='font-size:22px;font-weight:600'>Search</div>"
-                               "<div style='margin-top:8px'>Ctrl+L to search or type an address · Ctrl+K for everything else</div>"),
-                            m_empty);
-    hint->setAlignment(Qt::AlignCenter);
-    hint->setStyleSheet(QString("color:%1;").arg(Theme::instance()->muted().name()));
-    el->addWidget(hint);
+    auto* start = new StartPage(m_stack);      // shown when there is no tab at all (e.g. after closing the last one)
+    m_empty = start;
+    connect(start, &StartPage::navigate, this, [this](const QUrl& u) { newTab(u, true); });
+    connect(start, &StartPage::action, this, [this](const QString& id) { runStartAction(id); });
     m_stack->addWidget(m_empty);
 
     // ---- omnibox, palette, media
@@ -372,6 +367,21 @@ void MainWindow::buildUi() {
     });
     connect(s, &Sidebar::editSpace, this, [this](const QString& id) { SpaceDialog d(id, this); d.exec(); });
     connect(s, &Sidebar::refreshFeed, this, [this](const QString& id) { m_feeds->refresh(id); });
+    connect(s, &Sidebar::openPinInSplit, this, [this](const QString& id) {
+        const Pin p = Workspace::instance()->pin(id);
+        if (p.id.isEmpty() || !m_active) { if (!p.id.isEmpty()) openPin(id, true); return; }
+        auto* t = newTab(QUrl(p.url), false);
+        t->setPinId(id);
+        splitAdd(t);
+    });
+    connect(s, &Sidebar::favoriteToTab, this, [this](const QString& id) {
+        const Pin p = Workspace::instance()->pin(id);
+        if (p.id.isEmpty()) return;
+        for (auto* t : currentTabs()) if (t->pinId() == id) t->setPinId({});
+        Workspace::instance()->removePin(id);
+        newTab(QUrl(p.url), true);
+    });
+    connect(s, &Sidebar::tabToFavorite, this, [this](const QString& id) { if (auto* t = tabById(id)) pinTab(t, QString(), true); });
     connect(s, &Sidebar::tabDragStarted, this, &MainWindow::showSplitDropZone);
     connect(s, &Sidebar::tabDragFinished, this, [this] { if (m_dropZone) m_dropZone->hide(); });
 }
@@ -391,8 +401,40 @@ void MainWindow::addCommand(const QString& id, const QString& title, const QStri
     addAction(a);
 }
 
+// Escape closes whatever transient surface is open (palette, find, boosts, peek). Returns false when nothing was open,
+// so Escape still reaches the page (exit fullscreen video, close a site's own dialog, ...).
+bool MainWindow::closeTransient() {
+    bool closed = false;
+    if (m_palette && m_palette->isVisible()) { m_palette->hide(); closed = true; }
+    if (m_find && m_find->isVisible()) { m_find->hide(); closed = true; }
+    if (m_boosts && m_boosts->isVisible()) { m_boosts->hide(); closed = true; }
+    if (m_peek) { m_peek->close(); closed = true; }
+    return closed;
+}
+
+void MainWindow::gotoSlot(int n) {
+    auto* ws = Workspace::instance();
+    QList<QPair<QString, bool>> entries;     // (id, isPin)
+    QSet<QString> favIds;
+    for (const auto& f : ws->favorites(ws->currentSpaceId())) { entries.push_back({f.id, true}); favIds.insert(f.id); }
+    for (auto* t : currentTabs()) if (!favIds.contains(t->pinId())) entries.push_back({t->id(), false});
+    if (entries.isEmpty()) return;
+    const int idx = n == 9 ? int(entries.size()) - 1 : n - 1;
+    if (idx < 0 || idx >= entries.size()) return;
+    if (entries[idx].second) openPin(entries[idx].first, false);
+    else activateTab(tabById(entries[idx].first));
+}
+
+void MainWindow::runStartAction(const QString& id) {
+    if (id == "switcher") m_palette->open();
+    else if (id == "settings") openSettings();
+    else if (id == "import") openFirefoxOnboarding();
+    else if (id == "split") splitAdd();
+}
+
 bool MainWindow::routeShortcut(const QKeySequence& k) {
     if (!isActiveWindow() && !(m_pip && m_pip->isActiveWindow())) return false;
+    if (k == QKeySequence(Qt::Key_Escape)) return closeTransient();
     for (QAction* a : actions())
         if (a->isEnabled() && a->shortcuts().contains(k)) { a->trigger(); return true; }
     return false;
@@ -400,16 +442,15 @@ bool MainWindow::routeShortcut(const QKeySequence& k) {
 
 void MainWindow::registerCommands() {
     using K = QKeySequence;
-    addCommand("new-tab", tr("New Tab"), {"new tab", "tab"}, K(Qt::CTRL | Qt::Key_T),
-               [this](const QString&) { newTab(); m_omnibox->focusAndSelect(); });
-    addCommand("close-tab", tr("Close Tab"), {"close", "close tab"}, K(Qt::CTRL | Qt::Key_W),
-               [this](const QString&) { if (m_active) closeTab(m_active); });
+    addCommand("new-tab", tr("New Tab"), {"new tab", "tab"}, K(Qt::CTRL | Qt::Key_N),
+               [this](const QString&) { newTab(); m_omnibox->focusAndSelect(); }, {K(Qt::CTRL | Qt::Key_T)});
+    addCommand("close-tab", tr("Close Tab"), {"close", "close tab"}, K(Qt::CTRL | Qt::Key_Q),
+               [this](const QString&) { if (m_active) closeTab(m_active); }, {K(Qt::CTRL | Qt::Key_W)});
     addCommand("reopen-tab", tr("Reopen Closed Tab"), {"reopen", "undo close"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_T),
                [this](const QString&) { if (!m_closedUrls.isEmpty()) newTab(m_closedUrls.takeLast()); });
     addCommand("focus-address", tr("Focus Address Bar"), {"address"}, K(Qt::CTRL | Qt::Key_L),
                [this](const QString&) {
-                   if (!m_topTabsMode && !m_drawer && m_sidebar->mode() == Sidebar::Mode::Compact) { m_palette->open(); return; }
-                   if (m_drawer && !m_sidebar->isVisible() && !m_topTabsMode) { m_sidebar->show(); m_sidebar->raise(); }
+                   if (!m_topTabsMode && m_drawer) { m_palette->open(); return; }   // sidebar hidden: the palette is the URL bar
                    m_omnibox->focusAndSelect();
                });
     addCommand("command-bar", tr("Quick Switcher"), {"switcher", "commands"}, K(Qt::CTRL | Qt::Key_K),
@@ -420,8 +461,11 @@ void MainWindow::registerCommands() {
                [this](const QString&) { openFind(); });
     addCommand("toggle-layout", tr("Tabs on Top / Side"), {"tabs on top", "top tabs", "side tabs", "layout"},
                K(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this](const QString&) { setTopTabs(!m_topTabsMode); });
-    addCommand("split", tr("Split View"), {"split", "split view"}, K(Qt::CTRL | Qt::ALT | Qt::Key_N),
-               [this](const QString&) { splitAdd(); });
+    addCommand("split", tr("Split View"), {"split", "split view"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_V),
+               [this](const QString&) {
+                   auto* sv = m_active ? splitFor(m_active->spaceId()) : nullptr;
+                   if (sv && sv->contains(m_active)) unsplit(); else splitAdd();   // toggles
+               }, {K(Qt::CTRL | Qt::ALT | Qt::Key_N)});
     addCommand("unsplit", tr("Exit Split View"), {"unsplit", "close split"}, {}, [this](const QString&) { unsplit(); });
     addCommand("reader", tr("Reading Mode"), {"reader", "read", "reading mode", "markdown"},
                K(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this](const QString&) { toggleReader(); });
@@ -462,12 +506,22 @@ void MainWindow::registerCommands() {
     addCommand("next-tab", tr("Next Tab"), {"next tab"}, K(Qt::CTRL | Qt::Key_Tab), [this](const QString&) { cycleTab(1); });
     addCommand("prev-tab", tr("Previous Tab"), {"previous tab"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab),
                [this](const QString&) { cycleTab(-1); }, {K(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab)});
+    // Ctrl+1..8 jump to pinned favourite / tab 1..8 (favourites first, then the open tabs); Ctrl+9 = last tab.
+    for (int i = 1; i <= 9; ++i)
+        addCommand(QString("goto-%1").arg(i), tr("Go to Tab %1").arg(i), {QString("tab %1").arg(i)},
+                   K(QKeyCombination(Qt::CTRL, Qt::Key(Qt::Key_0 + i))), [this, i](const QString&) { gotoSlot(i); });
     for (int i = 1; i <= 9; ++i)
         addCommand(QString("space-%1").arg(i), tr("Go to Space %1").arg(i), {QString("space %1").arg(i)},
-                   K(QKeyCombination(Qt::CTRL, Qt::Key(Qt::Key_0 + i))), [i](const QString&) {
+                   K(QKeyCombination(Qt::ControlModifier | Qt::AltModifier, Qt::Key(Qt::Key_0 + i))), [i](const QString&) {
                        const auto spaces = Workspace::instance()->spaces();
                        if (i <= spaces.size()) Workspace::instance()->setCurrentSpace(spaces[i - 1].id);
                    });
+    addCommand("switch-profile", tr("Switch Google Account / Profile"), {"switch account", "profile", "account", "google account"},
+               K(Qt::CTRL | Qt::ALT | Qt::Key_P), [this](const QString&) {
+                   if (m_drawer) setSidebarDrawer(false);
+                   if (m_topTabsMode) setTopTabs(false);
+                   QTimer::singleShot(0, m_sidebar, &Sidebar::openAccountSwitcher);
+               });
     addCommand("new-space", tr("New Space"), {"new space", "space"}, {}, [this](const QString& name) {
         if (!name.isEmpty()) {
             auto* ws = Workspace::instance();
@@ -489,7 +543,7 @@ void MainWindow::registerCommands() {
     addCommand("import-chrome", tr("Import from Chrome"), {"import chrome"}, {}, [this](const QString&) { runImport("chrome"); });
     addCommand("import-edge", tr("Import from Edge"), {"import edge"}, {}, [this](const QString&) { runImport("edge"); });
     addCommand("import-brave", tr("Import from Brave"), {"import brave"}, {}, [this](const QString&) { runImport("brave"); });
-    addCommand("import-firefox", tr("Import from Firefox"), {"import firefox", "firefox"}, {},
+    addCommand("import-firefox", tr("Import from Firefox"), {"import firefox", "firefox"}, K(Qt::CTRL | Qt::ALT | Qt::Key_I),
                [this](const QString&) { openFirefoxOnboarding(); });
     addCommand("clear-cache", tr("Clear Cache"), {"clear cache"}, {}, [this](const QString&) {
         WebView* v = activeView();
@@ -497,8 +551,8 @@ void MainWindow::registerCommands() {
         v->clearCache([this](bool ok) { toast(ok ? tr("Cache cleared for this profile") : tr("Couldn't clear the cache")); });
     });
     addCommand("clear-history", tr("Clear History"), {"clear history"}, {}, [this](const QString&) {
-        if (QMessageBox::question(this, tr("Clear History"), tr("Delete all browsing history? This can't be undone.")) ==
-            QMessageBox::Yes) {
+        if (CustomModalDialog::question(this, tr("Clear History"), tr("Delete all browsing history? This can't be undone."),
+                                        tr("Clear History"), true)) {
             Database::exec("DELETE FROM history");
             toast(tr("History cleared"));
         }
@@ -525,7 +579,7 @@ void MainWindow::registerCommands() {
                [this](const QString&) { if (m_active) pinTab(m_active, {}, true); });
     addCommand("new-folder", tr("New Pin Folder"), {"new folder", "folder"}, {}, [this](const QString& name) {
         QString n = name;
-        if (n.isEmpty()) n = QInputDialog::getText(this, tr("New Folder"), tr("Name"));
+        if (n.isEmpty()) n = CustomModalDialog::getText(this, tr("New Folder"), tr("Name"));
         if (!n.isEmpty()) Workspace::instance()->addFolder(Workspace::instance()->currentSpaceId(), n);
     });
     addCommand("new-live-folder", tr("New Live Folder (RSS)"), {"new live folder", "live folder", "rss", "feed"}, {},
@@ -533,14 +587,14 @@ void MainWindow::registerCommands() {
                    QString u = arg;
                    if (u.isEmpty() && m_active) u = m_active->url().toString();
                    bool ok = false;
-                   u = QInputDialog::getText(this, tr("New Live Folder"), tr("Feed or site URL"), QLineEdit::Normal, u, &ok);
+                   u = CustomModalDialog::getText(this, tr("New Live Folder"), tr("Feed or site URL"), u, &ok);
                    if (!ok || u.trimmed().isEmpty()) return;
                    const QUrl url = QUrl::fromUserInput(u.trimmed());
                    Workspace::instance()->addFolder(Workspace::instance()->currentSpaceId(), url.host(), {}, url.toString());
                });
     addCommand("new-group", tr("New Tab Group"), {"new group", "group"}, {}, [this](const QString& name) {
         QString n = name;
-        if (n.isEmpty()) n = QInputDialog::getText(this, tr("New Tab Group"), tr("Name"));
+        if (n.isEmpty()) n = CustomModalDialog::getText(this, tr("New Tab Group"), tr("Name"));
         if (n.isEmpty()) return;
         auto* ws = Workspace::instance();
         const auto pal = Workspace::palette();
@@ -561,7 +615,7 @@ void MainWindow::registerCommands() {
     });
     addCommand("new-profile", tr("New Profile"), {"new profile", "profile"}, {}, [this](const QString& name) {
         QString n = name;
-        if (n.isEmpty()) n = QInputDialog::getText(this, tr("New Profile"), tr("Name"));
+        if (n.isEmpty()) n = CustomModalDialog::getText(this, tr("New Profile"), tr("Name"));
         if (!n.isEmpty()) toast(tr("Profile \"%1\" created — link it to a Space to use it").arg(Workspace::instance()->addProfile(n).name));
     });
     addCommand("copy-url", tr("Copy URL"), {"copy url", "copy link"}, {}, [this](const QString&) {
@@ -622,6 +676,7 @@ void MainWindow::addTab(BrowserTab* t, bool activate) {
 }
 
 void MainWindow::wireTab(BrowserTab* t) {
+    connect(t, &BrowserTab::startAction, this, &MainWindow::runStartAction);
     connect(t, &BrowserTab::changed, this, [this, t] {
         if (t == m_active) {
             m_omnibox->setCurrentUrl(t->url());
@@ -671,11 +726,9 @@ void MainWindow::wireView(BrowserTab* t, WebView* v) {
         scheduleRebuild();
     });
     connect(v, &WebView::fullscreenChanged, this, [this](bool fs) {
-        // HTML5 fullscreen: hide chrome and go full-screen
-        m_sidebar->setVisible(!fs && !m_topTabsMode && m_sidebar->mode() != Sidebar::Mode::Hidden);
-        m_topBar->setVisible(!fs && m_topTabsMode);
-        m_hbox->setContentsMargins(0, 0, fs ? 0 : 6, fs ? 0 : 6);
-        m_titleBar->setVisible(!fs);
+        // HTML5 fullscreen: hide all chrome (sidebar, caption pill, margins) and go full-screen
+        m_pageFullscreen = fs;
+        applyShellLayout();
         if (fs) showFullScreen(); else showNormal();
     });
 }
@@ -815,7 +868,7 @@ void MainWindow::showTabMenu(BrowserTab* t, const QPoint& pos) {
         groups->addAction(Theme::letterIcon(" ", g.color, 12), g.name, [this, t, gid = g.id] { t->setGroupId(gid); scheduleRebuild(); });
     groups->addSeparator();
     groups->addAction(tr("New Group…"), [this, t] {
-        const QString n = QInputDialog::getText(this, tr("New Tab Group"), tr("Name"));
+        const QString n = CustomModalDialog::getText(this, tr("New Tab Group"), tr("Name"));
         if (n.isEmpty()) return;
         const auto pal = Workspace::palette();
         t->setGroupId(Workspace::instance()->addGroup(t->spaceId(), n, pal[Workspace::instance()->groups(t->spaceId()).size() % pal.size()]).id);
@@ -952,48 +1005,46 @@ void MainWindow::updateNavState() {
 }
 
 // Ctrl+S cycles Full (240) -> Icon strip (52) -> Hidden (0, hover the left edge to peek) -> Full.
+// Ctrl+S / the single sidebar button: show <-> hide. While hidden, one expand button floats in the top-left corner.
 void MainWindow::toggleSidebarFold() {
     if (m_topTabsMode) { setTopTabs(false); return; }
-    if (m_drawer) {
-        setSidebarDrawer(false);
-        m_sidebar->setMode(Sidebar::Mode::Expanded);
-    } else if (m_sidebar->mode() == Sidebar::Mode::Compact) {
-        setSidebarDrawer(true);
-    } else {
-        m_sidebar->setMode(Sidebar::Mode::Compact);
-    }
-    m_media->setCompact(m_sidebar->mode() == Sidebar::Mode::Compact);
-    m_grip->setVisible(!m_drawer && !m_topTabsMode && m_sidebar->mode() == Sidebar::Mode::Expanded);
-    Database::setSetting("ui.sidebarMode", m_drawer ? 2 : m_sidebar->mode() == Sidebar::Mode::Compact ? 1 : 0);
+    setSidebarDrawer(!m_drawer);
+}
+
+void MainWindow::setSidebarDrawer(bool hidden) {
+    m_drawer = hidden;
+    Database::setSetting("ui.sidebarMode", hidden ? 2 : 0);
+    applyShellLayout();
     scheduleRebuild();
 }
 
-// "Drawer" = sidebar fully hidden. The title-bar button (or Ctrl+S) brings it back.
-void MainWindow::setSidebarDrawer(bool drawer) {
-    m_drawer = drawer;
-    m_drawerTimer.stop();
-    if (drawer) {
-        m_sidebar->hide();
-        m_hbox->setContentsMargins(6, 0, 6, 6);
-    } else {
-        m_sidebar->show();
-        m_hbox->setContentsMargins(0, 0, 6, 6);
-    }
+// One place decides every margin and which chrome is visible, so no state combination can leave a dead strip.
+void MainWindow::applyShellLayout() {
+    const bool fs = m_pageFullscreen || isFullScreen();
+    const bool side = !m_topTabsMode && !m_drawer;
+    int l = 0, t = 8, r = 8, b = 8;                      // 8px outer padding; the sidebar supplies the left side
+    if (fs) l = t = r = b = 0;
+    else if (m_topTabsMode) { l = 8; t = 4; }
+    else if (m_drawer) l = 8;
+    m_hbox->setContentsMargins(l, t, r, b);
+    m_sidebar->setVisible(!fs && side);
+    m_topBar->setVisible(!fs && m_topTabsMode);
+    m_grip->setVisible(!fs && side);
+    m_media->setCompact(m_topTabsMode);
+    m_capPill->setWanted(!fs);
+    m_expandPill->setWanted(!fs && m_drawer && !m_topTabsMode);
+    applySidebarWidth();
 }
 
-void MainWindow::pollDrawer() {
-    if (!m_drawer || !isActiveWindow()) return;
-    const QPoint p = m_central->mapFromGlobal(QCursor::pos());
-    const bool inside = m_central->rect().contains(p);
-    if (!m_sidebar->isVisible()) {
-        if (inside && p.x() <= 8) {
-            m_sidebar->setGeometry(0, 0, 240, m_central->height());
-            m_sidebar->show();
-            m_sidebar->raise();
-        }
-    } else if ((p.x() > m_sidebar->width() + 24 || !inside) && !m_omnibox->hasFocus() && !QApplication::activePopupWidget()) {
-        m_sidebar->hide();
-    }
+void MainWindow::applySidebarWidth() {
+    if (m_sidebar) m_sidebar->setExpandedWidth(sidebarWidthFor(width(), m_customSidebar));
+}
+
+void MainWindow::syncOverlays() {
+    if (!m_capPill) return;
+    m_capPill->setWanted(m_capPill->wanted());
+    m_expandPill->setWanted(m_expandPill->wanted());
+    m_winControls->sync();
 }
 
 void MainWindow::setTopTabs(bool on) {
@@ -1001,21 +1052,16 @@ void MainWindow::setTopTabs(bool on) {
     Database::setSetting("ui.topTabs", on);
     m_topBar->setVisible(on);
     if (on) {
-        if (m_drawer) setSidebarDrawer(false);
-        m_sidebar->hide();
+        if (m_drawer) { m_drawer = false; Database::setSetting("ui.sidebarMode", 0); }
         m_topOmniSlot->addWidget(m_omnibox);
         m_topMediaSlot->addWidget(m_media);
-        m_media->setCompact(true);
-        m_hbox->setContentsMargins(6, 0, 6, 6);
     } else {
         m_sidebar->omniboxSlot()->addWidget(m_omnibox);
         m_sidebar->mediaSlot()->addWidget(m_media);
-        m_media->setCompact(m_sidebar->mode() == Sidebar::Mode::Compact);
-        m_sidebar->show();
-        m_hbox->setContentsMargins(0, 0, 6, 6);
     }
     m_sidebar->setTopTabsMode(on);
-    m_grip->setVisible(!on && !m_drawer && m_sidebar->mode() == Sidebar::Mode::Expanded);
+    applyShellLayout();
+    m_capPill->setWanted(m_capPill->wanted());
     m_media->setVisible(m_media->tab() != nullptr);
     scheduleRebuild();
 }
@@ -1026,7 +1072,7 @@ QRect MainWindow::contentGlobalRect() const {
 
 void MainWindow::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
-    if (e->type() == QEvent::ActivationChange && m_drawer && !isActiveWindow()) m_sidebar->hide();
+    if (e->type() == QEvent::WindowStateChange) { applyShellLayout(); syncOverlays(); }
 }
 
 // ============================================================ split view
@@ -1046,6 +1092,7 @@ void MainWindow::splitAdd(BrowserTab* other) {
             updateNavState();
             scheduleRebuild();
         });
+        connect(sv, &SplitView::closePaneRequested, this, [this, spaceId](BrowserTab* t) { closeSplitPane(spaceId, t); });
         m_stack->removeWidget(m_active);
         sv->addTab(m_active);
     }
@@ -1060,6 +1107,22 @@ void MainWindow::splitAdd(BrowserTab* other) {
     m_stack->setCurrentWidget(sv);
     activateTab(other);
     saveSplit(spaceId);
+}
+
+void MainWindow::closeSplitPane(const QString& spaceId, BrowserTab* t) {
+    SplitView* sv = splitFor(spaceId);
+    if (!sv || !t || !sv->contains(t)) return;
+    if (sv->tabs().size() <= 2) {            // fewer than two panes would remain: leave split mode, keep the other page
+        BrowserTab* keep = nullptr;
+        for (auto* x : sv->tabs()) if (x != t) keep = x;
+        if (keep) { m_active = keep; m_activeBySpace[spaceId] = keep->id(); }
+        unsplit();
+        return;
+    }
+    sv->removeTab(t);
+    t->setParent(m_stack); m_stack->addWidget(t); t->deactivate();
+    saveSplit(spaceId);
+    scheduleRebuild();
 }
 
 void MainWindow::unsplit() {
@@ -1102,6 +1165,7 @@ void MainWindow::restoreSplit(const QString& spaceId) {
         updateNavState();
         scheduleRebuild();
     });
+    connect(sv, &SplitView::closePaneRequested, this, [this, spaceId](BrowserTab* t) { closeSplitPane(spaceId, t); });
     for (auto* t : list) { m_stack->removeWidget(t); sv->addTab(t); }
     for (auto* t : list) t->deactivate();
 }
@@ -1300,15 +1364,14 @@ void MainWindow::runImport(const QString& what) {
         if (!BrowserImporter::available(b)) { toast(tr("%1 data wasn't found on this PC").arg(BrowserImporter::name(b))); return; }
         rep = BrowserImporter::import(b, Workspace::instance()->currentSpaceId());
     }
-    QMessageBox::information(this, tr("Import"), rep.summary());
+    CustomModalDialog::info(this, tr("Import"), rep.summary());
     scheduleRebuild();
 }
 
 void MainWindow::openFirefoxOnboarding() {
     const auto det = FirefoxImporter::detect();
     if (!det.found) {
-        QMessageBox::information(this, tr("Import from Firefox"),
-                                tr("No Firefox profile was found on this PC."));
+        CustomModalDialog::info(this, tr("Import from Firefox"), tr("No Firefox profile was found on this PC."));
         return;
     }
     auto* dlg = new OnboardingDialog(det, this);
@@ -1319,12 +1382,15 @@ void MainWindow::openFirefoxOnboarding() {
 }
 
 // Shared by the first-run dialog and Settings > Import Data.
-void MainWindow::runFirefoxImport(const FirefoxImporter::Detection& det, const FirefoxImporter::Options& opts,
+void MainWindow::runFirefoxImport(const FirefoxImporter::Detection& detIn, const FirefoxImporter::Options& opts,
                                   FirefoxImportCard* dlgRaw) {
+    // The card may point at a different Firefox profile than the one detected at start-up.
+    const FirefoxImporter::Detection det = (!opts.profilePath.isEmpty() && opts.profilePath != detIn.profilePath)
+                                               ? FirefoxImporter::detect(opts.profilePath) : detIn;
     QPointer<FirefoxImportCard> dlg(dlgRaw);   // the dialog may be closed while we work
     {
         // A dedicated Space for the imported session, on the current profile.
-        const QString profileId = Workspace::instance()->currentSpace().profileId;
+        const QString profileId = !opts.targetProfileId.isEmpty() ? opts.targetProfileId : Workspace::instance()->currentSpace().profileId;
         const Space space = Workspace::instance()->addSpace(tr("Firefox"), FirefoxImporter::firefoxColor(), profileId);
 
         QList<FirefoxImporter::Cookie> cookies;
@@ -1504,15 +1570,30 @@ void MainWindow::toast(const QString& text) {
 // ---- frameless chrome: resize borders + draggable title strip + rounded corners
 #ifdef _WIN32
 // Fallback edge-resize for when WM_NCHITTEST isn't honoured: a press within 6px of the border starts a system resize.
+void MainWindow::resizeEvent(QResizeEvent* e) {
+    QWidget::resizeEvent(e);
+    applySidebarWidth();
+    if (m_capPill) { m_capPill->reposition(); m_expandPill->reposition(); }
+}
+
 bool MainWindow::eventFilter(QObject* o, QEvent* e) {
+    if (o == this) {
+        switch (e->type()) {
+        case QEvent::Move: if (m_capPill) { m_capPill->reposition(); m_expandPill->reposition(); } break;
+        case QEvent::Show: case QEvent::Hide: syncOverlays(); break;
+        default: break;
+        }
+    }
     if (o == m_grip) {
         if (e->type() == QEvent::MouseMove && (static_cast<QMouseEvent*>(e)->buttons() & Qt::LeftButton)) {
             const int x = m_central->mapFromGlobal(static_cast<QMouseEvent*>(e)->globalPosition().toPoint()).x();
-            m_sidebar->setExpandedWidth(x);
+            m_customSidebar = std::clamp(x, 200, 380);
+            applySidebarWidth();
             return true;
         }
         if (e->type() == QEvent::MouseButtonRelease) {
-            Database::setSetting("ui.sidebarWidth", m_sidebar->expandedWidth());
+            m_customSidebar = m_sidebar->expandedWidth();
+            Database::setSetting("ui.sidebarWidth", m_customSidebar);
             return true;
         }
         if (e->type() == QEvent::MouseButtonPress) return true;
@@ -1566,9 +1647,9 @@ bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* res
                 if (t) { *result = HTTOP; return true; }
                 if (bo) { *result = HTBOTTOM; return true; }
             }
-            if (m_titleBar && m_titleBar->isVisible() && m_titleBar->geometry().contains(p)) {
+            if (p.y() < 44) {          // top row: blank parts of the sidebar header / window frame drag the window
                 QWidget* w = childAt(p);
-                if (!w || w == m_titleBar || qobject_cast<QLabel*>(w)) { *result = HTCAPTION; return true; }
+                if (!w || w->property("dragRegion").toBool()) { *result = HTCAPTION; return true; }
             }
         }
     }
@@ -1576,6 +1657,8 @@ bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* res
 }
 void MainWindow::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
+    applyShellLayout();
+    syncOverlays();
     // A frameless Qt window is a bare WS_POPUP; give it the sizing/min/max styles so edge-resize and Aero Snap work.
     static bool styled = false;
     if (!styled) {

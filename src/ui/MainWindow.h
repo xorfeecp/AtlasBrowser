@@ -31,6 +31,7 @@ class FirefoxImportCard;
 class BoostsPopover;
 class DownloadsPill;
 class WindowControls;
+class CornerOverlay;
 struct QuickEntry;
 
 class MainWindow : public QWidget {
@@ -48,6 +49,7 @@ protected:
     bool eventFilter(QObject*, QEvent*) override;
     bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
     void showEvent(QShowEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
 
 private:
     // setup
@@ -82,8 +84,13 @@ private:
     void rebuildChrome();
     void toggleSidebarFold();
     void setTopTabs(bool on);
-    void setSidebarDrawer(bool drawer);
-    void pollDrawer();
+    void setSidebarDrawer(bool hidden);
+    void applyShellLayout();
+    void applySidebarWidth();
+    void syncOverlays();
+    bool closeTransient();
+    void gotoSlot(int n);
+    void runStartAction(const QString& id);
     QRect contentGlobalRect() const;
     void updateNavState();
 
@@ -91,6 +98,7 @@ private:
     SplitView* splitFor(const QString& spaceId) const { return m_splits.value(spaceId); }
     void splitAdd(BrowserTab* other = nullptr);
     void unsplit();
+    void closeSplitPane(const QString& spaceId, BrowserTab* t);
     void saveSplit(const QString& spaceId);
     void restoreSplit(const QString& spaceId);
     void showSplitDropZone(const QString& tabId);
@@ -151,8 +159,11 @@ private:
     QPointer<PipWindow> m_pip;
     QPointer<QWidget> m_dropZone;
 
-    QWidget* m_titleBar = nullptr;
     QWidget* m_grip = nullptr;
+    CornerOverlay* m_capPill = nullptr;
+    CornerOverlay* m_expandPill = nullptr;
+    int m_customSidebar = 0;
+    bool m_pageFullscreen = false;
     WindowControls* m_winControls = nullptr;
     FindPill* m_find = nullptr;
     BoostsPopover* m_boosts = nullptr;

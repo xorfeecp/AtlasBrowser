@@ -34,16 +34,20 @@ public:
         int logins = 0;          // -1 => locked by a Primary Password
         bool primaryPassword = false;
     };
+    struct ProfileInfo { QString name, path; bool isDefault = false; };
 
     struct Options {
         bool sessions = true;
         bool bookmarks = true;   // bookmarks + toolbar pins + history
         bool cookies = true;
         bool logins = true;
+        QString profilePath;       // Firefox profile to read (empty = the detected default)
+        QString targetProfileId;   // SearchBrowser profile that receives the data (empty = the active one)
     };
 
     // Fast pre-scan for the dialog: locates the profile and counts each category.
-    static Detection detect();
+    static Detection detect(const QString& profilePath = {});
+    static QList<ProfileInfo> listProfiles();      // parsed from profiles.ini
 
     // Decrypted credential (held only transiently, then handed to Credential Manager).
     struct Login { QString origin, username, password; };

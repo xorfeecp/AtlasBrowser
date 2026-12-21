@@ -8,7 +8,7 @@
 #include "ui/Theme.h"
 
 #include <QApplication>
-#include <QMessageBox>
+#include "ui/Modal.h"
 #include <QUrl>
 #include <objbase.h>
 
@@ -27,11 +27,11 @@ int main(int argc, char* argv[]) {
 
     QString error;
     if (!Engine::instance()->initialize(&error)) {
-        QMessageBox::critical(nullptr, "Search", error);
+        sb::CustomModalDialog::info(nullptr, "Search", error);
         return 1;
     }
     if (!Database::open(&error)) {
-        QMessageBox::critical(nullptr, "Search", QObject::tr("Can't open the browser database:\n%1").arg(error));
+        sb::CustomModalDialog::info(nullptr, "Search", QObject::tr("Can't open the browser database:\n%1").arg(error));
         return 1;
     }
 
