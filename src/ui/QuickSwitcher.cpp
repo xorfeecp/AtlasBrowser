@@ -7,6 +7,7 @@
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
@@ -85,6 +86,13 @@ QuickList::QuickList(QWidget* parent) : QListWidget(parent) {
     setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     setUniformItemSizes(false);
     setMouseTracking(true);
+    setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+}
+
+int QuickList::contentHeight() const {
+    int h = 0;
+    for (int r = 0; r < count(); ++r) h += item(r)->data(RoleHeader).toBool() ? 30 : 38;
+    return h;
 }
 
 static QString sectionName(QuickEntry::Kind k) {
@@ -211,6 +219,17 @@ void Omnibox::setCurrentUrl(const QUrl& url) {
     }
 }
 
+void Omnibox::mousePressEvent(QMouseEvent* e) {
+    // Idle, the pill only shows the domain: clicking it opens the command palette with the full address selected.
+    // (Ctrl+L still edits the address in place.)
+    if (!hasFocus() && e->button() == Qt::LeftButton && receivers(SIGNAL(paletteRequested())) > 0) {
+        e->accept();
+        emit paletteRequested();
+        return;
+    }
+    QLineEdit::mousePressEvent(e);
+}
+
 void Omnibox::focusAndSelect() {
     setFocus(Qt::ShortcutFocusReason);
     selectAll();
@@ -335,12 +354,10 @@ void CommandPalette::hideEvent(QHideEvent* e) {
 
 void CommandPalette::open(const QString& initial) {
     const QRect g = m_owner->window()->frameGeometry();
-    const int w = std::min(560, g.width() - 80);
-    resize(w + 48, std::max(240, std::min(500, g.height() - 60)));
-    move(g.center().x() - width() / 2, g.top() + g.height() / 6);
     m_edit->setText(initial);
     m_suggestions.clear();
-    refresh();
+    refresh();                                     // sizes the card to its rows
+    move(g.center().x() - width() / 2, g.top() + std::max(40, g.height() / 7));
     show();
     raise();
     activateWindow();
@@ -350,6 +367,22 @@ void CommandPalette::open(const QString& initial) {
 
 void CommandPalette::refresh() {
     m_list->setEntries(buildQuickEntries(m_edit->text(), m_suggestions, m_tabs, true));
+    fitToContent();
+}
+
+// The list is exactly as tall as its rows (+14px bottom padding), capped at 420px with per-pixel scrolling, so the
+// last row (e.g. "Zap Element") is never cut off by the card.
+void CommandPalette::fitToContent() {
+    const int rows = m_list->contentHeight();
+    m_list->setVisible(rows > 0);
+    m_list->setFixedHeight(std::min(420, rows + 14));
+    if (auto* lay = layout()) lay->activate();
+    const QRect g = m_owner->window()->frameGeometry();
+    const int w = std::min(560, g.width() - 80) + 48;
+    // outer shadow margins 24+24, card padding 10+10, field 40, spacing 8
+    int h = 48 + 20 + 40 + (rows > 0 ? 8 + m_list->height() : 0);
+    if (auto* lay = layout()) h = std::max(h, lay->sizeHint().height());   // never smaller than what the layout needs
+    setFixedSize(w, h);
 }
 
 void CommandPalette::paintEvent(QPaintEvent*) {}

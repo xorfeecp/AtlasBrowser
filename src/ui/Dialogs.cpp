@@ -1,4 +1,5 @@
 #include "ui/Dialogs.h"
+#include "features/DefaultBrowser.h"
 #include "ui/Theme.h"
 #include "ui/Controls.h"
 #include "ui/FirefoxImportCard.h"
@@ -366,7 +367,7 @@ QWidget* SettingsDialog::generalPage() {
 
         auto* tabs = new CardBox;
         m_suspend = new SegmentedControl({tr("15 min"), tr("30 min"), tr("1 hr"), tr("Never")});
-        const int sm = Database::setting("tabs.suspendMinutes", 15).toInt();
+        const int sm = Database::setting("tabs.suspendMinutes", 30).toInt();
         m_suspend->setCurrentIndex(sm == 0 ? 3 : sm <= 15 ? 0 : sm <= 30 ? 1 : 2);
         connect(m_suspend, &SegmentedControl::currentIndexChanged, this, [this] { changed(); });
         tabs->row(tr("Suspend background tabs"), tr("Frees memory from tabs you haven't looked at."), m_suspend);
@@ -389,6 +390,17 @@ QWidget* SettingsDialog::generalPage() {
         connect(m_feed, &SegmentedControl::currentIndexChanged, this, [this] { changed(); });
         tabs->row(tr("Refresh Live Folders"), tr("How often RSS and Atom folders check for news."), m_feed);
         v->addWidget(tabs);
+
+        auto* sys = new CardBox;
+        auto* def = new QPushButton(DefaultBrowser::isRegistered() ? tr("Open Default Apps") : tr("Make Default"));
+        def->setCursor(Qt::PointingHandCursor);
+        connect(def, &QPushButton::clicked, this, [def] {
+            DefaultBrowser::registerForCurrentUser();
+            DefaultBrowser::openDefaultAppsSettings();
+            def->setText(tr("Open Default Apps"));
+        });
+        sys->row(tr("Default browser"), tr("Registers Search for links and .html files, then opens Windows Settings."), def);
+        v->addWidget(sys);
 
         auto* tr_ = new CardBox;
         m_translateLang = new QLineEdit(Database::setting("translate.target", QLocale().name().left(2)).toString());

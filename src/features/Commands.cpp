@@ -72,7 +72,7 @@ QList<QuickEntry> buildQuickEntries(const QString& raw, const QStringList& sugge
     if (text.startsWith('>') || text.isEmpty()) {
         for (const auto& c : Commands::instance()->match(text.mid(text.startsWith('>') ? 1 : 0), text.isEmpty() ? 6 : 10))
             out.push_back({QuickEntry::Cmd, c.title, c.shortcut.toString(QKeySequence::NativeText), c.id,
-                           th->glyph(Theme::Menu, 16, th->muted())});
+                           th->glyph(Theme::Zap, 16, th->muted())});
         if (text.startsWith('>')) return out;
     }
     if (text.isEmpty() && !includeTabs) return out;
@@ -118,10 +118,16 @@ QList<QuickEntry> buildQuickEntries(const QString& raw, const QStringList& sugge
         for (const auto& b : search->bookmarkMatches(text, 3))
             out.push_back({QuickEntry::Bookmark, b.title.isEmpty() ? b.url : b.title, b.url, b.url,
                            th->glyph(Theme::Star, 16, th->muted())});
-        for (const auto& c : Commands::instance()->match(text, 3))
-            if (score(c, lower) >= 70)
-                out.push_back({QuickEntry::Cmd, c.title, c.shortcut.toString(QKeySequence::NativeText), c.id,
-                               th->glyph(Theme::Menu, 16, th->muted())});
+        // Actions: an exact name ("split view", "bookmarks", "reader mode") goes to the very top so Enter runs it instead
+        // of a web search; partial matches are listed at the bottom.
+        int front = 0;
+        for (const auto& c : Commands::instance()->match(text, 4)) {
+            const int sc = score(c, lower);
+            if (sc < 70) continue;
+            QuickEntry e{QuickEntry::Cmd, c.title, c.shortcut.toString(QKeySequence::NativeText), c.id,
+                         th->glyph(Theme::Zap, 16, th->muted())};
+            if (sc >= 100) out.insert(front++, e); else out.push_back(e);
+        }
     }
     return out;
 }

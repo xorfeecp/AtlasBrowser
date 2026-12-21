@@ -70,7 +70,7 @@ void Theme::setAccent(const QColor& c) {
     recompute();
 }
 
-QColor Theme::canvas() const { return m_dark ? QColor("#1b1b1e") : (m_tint.isValid() ? m_tint : QColor("#F6F6F8")); }
+QColor Theme::canvas() const { return m_dark ? QColor("#1b1b1e") : (m_tint.isValid() ? m_tint : QColor("#F9FAFB")); }
 
 QList<Theme::Tint> Theme::spaceTints() {
     return {{"Crisp White", "#F9FAFB"}, {"Warm Sand", "#F7F4F0"}, {"Mist Blue", "#EEF3F9"}, {"Sage", "#EFF5F1"}, {"Soft Lavender", "#F3F0F8"}};
@@ -206,6 +206,13 @@ void Theme::drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color
     case ExternalLink: poly({{9, 2.5}, {13.5, 2.5}, {13.5, 7}}); line(13.5, 2.5, 7.5, 8.5);
         poly({{11.5, 9.5}, {11.5, 13}, {3, 13}, {3, 4.5}, {6.5, 4.5}}); break;
     case Check: poly({{3.2, 8.4}, {6.4, 11.5}, {12.8, 4.6}}); break;
+    case Bookmark: poly({{4, 2.5}, {12, 2.5}, {12, 13.5}, {8, 10.6}, {4, 13.5}, {4, 2.5}}); break;
+    case History: p.drawArc(QRectF(2.5, 2.5, 11, 11), 200 * 16, -320 * 16); poly({{8, 5}, {8, 8.2}, {10.2, 9.6}});
+        poly({{2.2, 4.4}, {2.8, 7}, {5.2, 6.2}}); break;
+    case Swap: line(3, 5.5, 13, 5.5); poly({{10.5, 3}, {13, 5.5}, {10.5, 8}}); line(13, 10.5, 3, 10.5); poly({{5.5, 8}, {3, 10.5}, {5.5, 13}}); break;
+    case Fullscreen: poly({{2.5, 6}, {2.5, 2.5}, {6, 2.5}}); poly({{10, 2.5}, {13.5, 2.5}, {13.5, 6}});
+        poly({{13.5, 10}, {13.5, 13.5}, {10, 13.5}}); poly({{6, 13.5}, {2.5, 13.5}, {2.5, 10}}); break;
+    case Link: p.drawRoundedRect(QRectF(1.8, 5.6, 7.2, 4.8), 2.4, 2.4); p.drawRoundedRect(QRectF(7, 5.6, 7.2, 4.8), 2.4, 2.4); break;
     case Text: poly({{3, 12.5}, {6.6, 3.5}, {10.2, 12.5}}); line(4.4, 9.5, 8.8, 9.5); line(11, 7, 13.5, 7); line(12.2, 7, 12.2, 12.5); break;
     }
     p.restore();
@@ -325,6 +332,10 @@ QFrame#MediaPill { background: %SURFACE%; border: 1px solid %HAIR%; border-radiu
 QListWidget#Popup { background: %SURFACE%; color: %TEXT%; border: 1px solid %HAIR%; border-radius: 12px; padding: 6px; }
 QListWidget#Popup::item { border-radius: 8px; }
 QSplitter::handle { background: transparent; }
+QSplitter, QStackedWidget { outline: none; border: none; }
+QToolButton#PinnedTab { border: 1px solid transparent; border-radius: 8px; background: transparent; padding: 0; }
+QToolButton#PinnedTab:hover { background: %FILL%; }
+QToolButton#PinnedTab:checked { background: %SELECTED%; border: 1px solid %HAIR%; }
 QTabBar#TopTabs::tab { background: transparent; color: %TEXT2%; padding: 6px 14px; margin: 4px 2px;
   border-radius: 9px; max-width: 220px; }
 QTabBar#TopTabs::tab:selected { background: %SELECTED%; color: %TEXT%; font-weight: 600; }

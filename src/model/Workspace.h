@@ -48,6 +48,14 @@ public:
     void removeFolder(const QString& id);       // also removes its pins + subfolders
     QList<PinFolder> liveFolders() const;
 
+    // Imported browser bookmarks live in ordinary pin folders, but their top-level roots ("Firefox Bookmarks",
+    // "Bookmarks Menu", "Other Bookmarks", "Chrome Bookmarks", ...) are shown in the collapsible Bookmarks drawer
+    // instead of the Pinned section.
+    void markBookmarkRoot(const QString& folderId);
+    bool isBookmarkRoot(const PinFolder& f) const;
+    bool isInBookmarks(const QString& folderId) const;   // the folder is a bookmark root or inside one
+    QList<PinFolder> bookmarkRoots(const QString& spaceId) const;
+
     // Feed items (Live Folders)
     QList<FeedItem> feedItems(const QString& folderId, int limit = 25) const;
     int unreadCount(const QString& folderId) const;

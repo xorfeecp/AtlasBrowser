@@ -2,6 +2,7 @@
 #include <QWidget>
 #include <QTreeWidget>
 #include <QPointer>
+#include <QTimer>
 
 class QGridLayout;
 class QPoint;
@@ -48,9 +49,15 @@ protected:
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void leaveEvent(QEvent*) override;
+    void wheelEvent(QWheelEvent*) override;
 
 private:
+    void showPreview();
+    void hidePreview();
     bool m_compact = false;
+    QTimer* m_previewTimer = nullptr;      // 350ms hover -> tab preview card
+    QWidget* m_preview = nullptr;
+    QPersistentModelIndex m_previewIdx;
 };
 
 class Sidebar : public QWidget {
@@ -71,6 +78,9 @@ public:
     QPoint boostsAnchorGlobal() const;
     void setHeaderMode(bool on);
     void setTopTabsMode(bool on);  // hides the tab list, keeps pins + spaces
+    // Collapsible Bookmarks drawer under the favourites (Ctrl+Shift+B / header bookmark button).
+    void setBookmarksOpen(bool open);
+    bool bookmarksOpen() const { return m_bookmarksOpen; }
 
     // Rebuild from Workspace + the current Space's open tabs.
     void rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active);
@@ -100,13 +110,15 @@ signals:
     void openPinInSplit(const QString& pinId);
     void favoriteToTab(const QString& pinId);
     void tabToFavorite(const QString& tabId);
+    void bookmarksToggled(bool open);
 
 private:
     void buildFavorites(const QString& spaceId, const QList<BrowserTab*>& tabs);
     void buildSpaces();
     void favoriteMenu(const QString& id, const QPoint& global);
+    // topFilter (top level only): 0 = everything, 1 = Pinned (no bookmark roots), 2 = bookmark roots only
     void addFolderChildren(QTreeWidgetItem* parent, const QString& spaceId, const QString& folderId,
-                           const QList<BrowserTab*>& tabs);
+                           const QList<BrowserTab*>& tabs, int topFilter = 0);
     void onItemClicked(QTreeWidgetItem* item, int column);
     void onContextMenu(const QPoint& pos);
     BrowserTab* tabForPin(const QString& pinId, const QList<BrowserTab*>& tabs) const;
@@ -135,6 +147,8 @@ private:
     QLabel* m_spaceLabel = nullptr;
     QHBoxLayout* m_dots = nullptr;
     QStringList m_expandedState;
+    bool m_bookmarksOpen = true;
+
 };
 
 } // namespace sb

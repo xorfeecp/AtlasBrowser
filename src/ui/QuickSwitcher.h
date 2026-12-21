@@ -17,6 +17,7 @@ public:
     QuickEntry entry(int row) const;
     void setSections(bool on) { m_sections = on; }   // group rows under small uppercase headers
     void step(int delta);
+    int contentHeight() const;     // sum of the row heights (headers 30px, rows 38px)
 private:
     QList<QuickEntry> m_entries;
     QList<int> m_rows;             // list row -> entry index (-1 = section header)
@@ -36,9 +37,11 @@ signals:
     void entryActivated(const sb::QuickEntry& entry, bool newTab);
     void boostClicked();
     void readerClicked();
+    void paletteRequested();     // a click on the idle domain pill opens the Ctrl+K palette
 
 protected:
     void keyPressEvent(QKeyEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
     void focusInEvent(QFocusEvent*) override;
     void focusOutEvent(QFocusEvent*) override;
 
@@ -77,6 +80,7 @@ protected:
 
 private:
     void refresh();
+    void fitToContent();
     QWidget* m_owner;
     QLineEdit* m_edit;
     QuickList* m_list;

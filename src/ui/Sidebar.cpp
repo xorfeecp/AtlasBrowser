@@ -8,6 +8,7 @@
 #include "ui/AccountBar.h"
 #include "ui/FavoritesGrid.h"
 #include "ui/Modal.h"
+#include "storage/Database.h"
 #include <algorithm>
 #include <QApplication>
 #include <QDrag>
@@ -57,11 +58,18 @@ public:
 
         if (kind == KindSection) {
             if (!compact) {
+                int tx = 10;
+                if (idx.data(RoleId).toString() == "bookmarks") {   // collapsible: chevron before the label
+                    const bool open = idx.data(RoleActive).toBool();
+                    th->glyph(open ? Theme::ChevronDown : Theme::ChevronRight, 10, th->muted())
+                        .paint(p, QRect(r.left() + 8, r.center().y() + 4 - 5, 10, 10));
+                    tx = 24;
+                }
                 p->setPen(th->muted());
                 QFont sf = th->headerFont(10, QFont::DemiBold);
                 sf.setLetterSpacing(QFont::AbsoluteSpacing, 0.6);
                 p->setFont(sf);
-                p->drawText(r.adjusted(10, 8, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, idx.data().toString().toUpper());
+                p->drawText(r.adjusted(tx, 8, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, idx.data().toString().toUpper());
             } else {
                 p->setPen(th->hairline());
                 p->drawLine(r.left() + 10, r.center().y(), r.right() - 10, r.center().y());
@@ -154,6 +162,61 @@ private:
     SidebarTree* m_tree;
 };
 
+// ------------------------------------------------------------- preview card
+static constexpr int RoleUrl = Qt::UserRole + 51;
+
+// Floating card shown after hovering a tab for 350ms: favicon, title, address and state. A top-level window, so it can
+// overlap the native WebView2 page next to the sidebar.
+class TabPreviewCard : public QWidget {
+public:
+    TabPreviewCard() : QWidget(nullptr, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint) {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_ShowWithoutActivating);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+    void set(const QIcon& icon, const QString& title, const QString& url, const QString& state) {
+        m_icon = icon; m_title = title; m_url = url; m_state = state;
+        resize(300, state.isEmpty() ? 74 : 92);
+        update();
+    }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        auto* th = Theme::instance();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF card = QRectF(rect()).adjusted(6, 4, -6, -8);
+        for (int i = 4; i > 0; --i) {
+            QPainterPath sh;
+            sh.addRoundedRect(card.adjusted(-i * 0.5, -i * 0.5 + 2, i * 0.5, i * 0.5 + 2), 12, 12);
+            p.fillPath(sh, QColor(15, 23, 42, 7));
+        }
+        QPainterPath path;
+        path.addRoundedRect(card, 12, 12);
+        p.fillPath(path, th->surface());
+        p.setPen(QPen(th->hairline(), 1));
+        p.drawPath(path);
+        const QRect in = card.toRect().adjusted(14, 12, -14, -10);
+        m_icon.paint(&p, QRect(in.left(), in.top() + 1, 16, 16));
+        QFont tf = th->headerFont(13, QFont::DemiBold);
+        p.setFont(tf);
+        p.setPen(th->text());
+        p.drawText(QRect(in.left() + 24, in.top(), in.width() - 24, 18), Qt::AlignLeft | Qt::AlignVCenter,
+                   QFontMetrics(tf).elidedText(m_title, Qt::ElideRight, in.width() - 24));
+        QFont uf = th->uiFont(12);
+        p.setFont(uf);
+        p.setPen(th->muted());
+        p.drawText(QRect(in.left(), in.top() + 26, in.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
+                   QFontMetrics(uf).elidedText(m_url, Qt::ElideMiddle, in.width()));
+        if (!m_state.isEmpty()) {
+            p.setPen(th->text2());
+            p.drawText(QRect(in.left(), in.top() + 46, in.width(), 16), Qt::AlignLeft | Qt::AlignVCenter, m_state);
+        }
+    }
+private:
+    QIcon m_icon;
+    QString m_title, m_url, m_state;
+};
+
 // --------------------------------------------------------------------- tree
 SidebarTree::SidebarTree(QWidget* parent) : QTreeWidget(parent) {
     setObjectName("Tree");
@@ -173,6 +236,36 @@ SidebarTree::SidebarTree(QWidget* parent) : QTreeWidget(parent) {
     setContextMenuPolicy(Qt::CustomContextMenu);
     setAnimated(true);
     viewport()->setAttribute(Qt::WA_Hover);
+    m_previewTimer = new QTimer(this);
+    m_previewTimer->setSingleShot(true);
+    m_previewTimer->setInterval(350);
+    connect(m_previewTimer, &QTimer::timeout, this, &SidebarTree::showPreview);
+}
+
+void SidebarTree::showPreview() {
+    if (!m_previewIdx.isValid() || !underMouse() || QApplication::activePopupWidget() || QApplication::mouseButtons()) return;
+    if (!m_preview) m_preview = new TabPreviewCard;
+    QStringList state;
+    if (m_previewIdx.data(RolePlaying).toBool()) state << (m_previewIdx.data(RoleMuted).toBool() ? tr("Muted") : tr("Playing audio"));
+    if (m_previewIdx.data(RoleSuspended).toBool()) state << tr("Asleep · click to wake");
+    QString url = m_previewIdx.data(RoleUrl).toString();
+    static_cast<TabPreviewCard*>(m_preview)->set(m_previewIdx.data(Qt::DecorationRole).value<QIcon>(),
+                                                 m_previewIdx.data().toString(), url, state.join("  ·  "));
+    const QRect r = visualRect(m_previewIdx);
+    QPoint at = viewport()->mapToGlobal(QPoint(viewport()->width() + 4, r.top() - 6));
+    m_preview->move(at);
+    m_preview->show();
+    m_preview->raise();
+}
+
+void SidebarTree::hidePreview() {
+    m_previewTimer->stop();
+    if (m_preview) m_preview->hide();
+}
+
+void SidebarTree::wheelEvent(QWheelEvent* e) {
+    hidePreview();
+    QTreeWidget::wheelEvent(e);
 }
 
 void SidebarTree::setCompact(bool c) {
@@ -182,6 +275,8 @@ void SidebarTree::setCompact(bool c) {
 }
 
 void SidebarTree::mousePressEvent(QMouseEvent* e) {
+    hidePreview();
+    m_previewIdx = QModelIndex();
     if (auto* item = itemAt(e->pos()); item && item->data(0, RoleKind).toInt() == KindTab && !m_compact) {
         if (SidebarDelegate::closeRect(visualItemRect(item)).contains(e->pos()) && e->button() == Qt::LeftButton) {
             emit closeClicked(item);
@@ -201,10 +296,19 @@ void SidebarTree::mouseMoveEvent(QMouseEvent* e) {
     auto* d = static_cast<SidebarDelegate*>(itemDelegate());
     const QModelIndex idx = indexAt(e->pos());
     if (d->hovered != idx) { d->hovered = idx; viewport()->update(); }
+    const bool tabRow = idx.isValid() && idx.data(RoleKind).toInt() == KindTab && e->buttons() == Qt::NoButton;
+    if (!tabRow) { hidePreview(); m_previewIdx = QModelIndex(); }
+    else if (QPersistentModelIndex(idx) != m_previewIdx) {
+        hidePreview();
+        m_previewIdx = idx;
+        m_previewTimer->start();
+    }
     QTreeWidget::mouseMoveEvent(e);
 }
 
 void SidebarTree::leaveEvent(QEvent* e) {
+    hidePreview();
+    m_previewIdx = QModelIndex();
     static_cast<SidebarDelegate*>(itemDelegate())->hovered = QModelIndex();
     viewport()->update();
     QTreeWidget::leaveEvent(e);
@@ -404,7 +508,8 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_root->addSpacing(2);
     m_root->addWidget(m_account);
 
-    setMinimumWidth(52);
+    setMinimumWidth(0);              // no lock: the shell animates the sidebar all the way to 0px when it folds away
+    m_bookmarksOpen = Database::setting("ui.bookmarksOpen", true).toBool();
     connect(Workspace::instance(), &Workspace::spacesChanged, this, &Sidebar::buildSpaces);
     connect(Workspace::instance(), &Workspace::currentSpaceChanged, this, &Sidebar::buildSpaces);
     connect(Theme::instance(), &Theme::changed, this, &Sidebar::buildSpaces);
@@ -421,6 +526,13 @@ void Sidebar::setNavState(bool canBack, bool canForward) {
 void Sidebar::setTopTabsMode(bool on) {
     m_topTabs = on;
     m_navRow->setVisible(!on && !m_headerMode);
+}
+
+void Sidebar::setBookmarksOpen(bool open) {
+    if (m_bookmarksOpen == open) return;
+    m_bookmarksOpen = open;
+    Database::setSetting("ui.bookmarksOpen", open);
+    emit bookmarksToggled(open);          // MainWindow rebuilds the tree with the live tab list
 }
 
 void Sidebar::setHeaderMode(bool on) {
@@ -548,10 +660,12 @@ void Sidebar::favoriteMenu(const QString& id, const QPoint& global) {
 }
 
 void Sidebar::addFolderChildren(QTreeWidgetItem* parent, const QString& spaceId, const QString& folderId,
-                                const QList<BrowserTab*>& tabs) {
+                                const QList<BrowserTab*>& tabs, int topFilter) {
     auto* ws = Workspace::instance();
     for (const auto& f : ws->folders(spaceId)) {
         if (f.parentId != folderId) continue;
+        if (folderId.isEmpty() && topFilter == 1 && ws->isBookmarkRoot(f)) continue;
+        if (folderId.isEmpty() && topFilter == 2 && !ws->isBookmarkRoot(f)) continue;
         auto* fi = new QTreeWidgetItem(parent, {f.name});
         fi->setData(0, RoleKind, KindFolder);
         fi->setData(0, RoleId, f.id);
@@ -574,8 +688,9 @@ void Sidebar::addFolderChildren(QTreeWidgetItem* parent, const QString& spaceId,
         }
         fi->setExpanded(!f.collapsed);
     }
+    if (folderId.isEmpty() && topFilter == 2) return;     // the drawer holds only the bookmark folders
     for (const auto& p : ws->pins(spaceId)) {
-        if (p.folderId != folderId) continue;
+        if (p.folderId != folderId || p.favorite) continue;   // favourites live in the grid only
         BrowserTab* open = tabForPin(p.id, tabs);
         auto* pi = new QTreeWidgetItem(parent, {p.title});
         pi->setData(0, RoleKind, KindPin);
@@ -600,14 +715,29 @@ void Sidebar::rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active) {
     m_tree->setUpdatesEnabled(false);
     m_tree->clear();
 
-    const bool anyPinned = !ws->pins(spaceId).isEmpty() || !ws->folders(spaceId).isEmpty();
+    // "Pinned": the user's own vertical pins and pin folders (imported bookmark folders are excluded).
+    bool anyPinned = false;
+    for (const auto& p : ws->pins(spaceId)) if (!p.favorite && !ws->isInBookmarks(p.folderId)) { anyPinned = true; break; }
+    if (!anyPinned)
+        for (const auto& f : ws->folders(spaceId)) if (!ws->isInBookmarks(f.id)) { anyPinned = true; break; }
     if (anyPinned) {      // hide the "PINNED" header when nothing is pinned vertically
         auto* pinsHeader = new QTreeWidgetItem(m_tree, {tr("Pinned")});
         pinsHeader->setData(0, RoleKind, KindSection);
         pinsHeader->setData(0, RoleId, "pins");
         pinsHeader->setFlags(Qt::ItemIsEnabled | Qt::ItemIsDropEnabled);
     }
-    addFolderChildren(m_tree->invisibleRootItem(), spaceId, QString(), tabs);
+    addFolderChildren(m_tree->invisibleRootItem(), spaceId, QString(), tabs, 1);
+
+    // "Bookmarks": collapsible drawer with the imported Firefox / Chrome bookmark folders.
+    if (!ws->bookmarkRoots(spaceId).isEmpty()) {
+        auto* bmHeader = new QTreeWidgetItem(m_tree, {tr("Bookmarks")});
+        bmHeader->setData(0, RoleKind, KindSection);
+        bmHeader->setData(0, RoleId, "bookmarks");
+        bmHeader->setData(0, RoleActive, m_bookmarksOpen);
+        bmHeader->setToolTip(0, tr("Show / hide bookmarks (Ctrl+Shift+B)"));
+        bmHeader->setFlags(Qt::ItemIsEnabled);
+        if (m_bookmarksOpen) addFolderChildren(m_tree->invisibleRootItem(), spaceId, QString(), tabs, 2);
+    }
 
     // Mark the pin whose tab is active
     if (active && !active->pinId().isEmpty()) {
@@ -647,7 +777,7 @@ void Sidebar::rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active) {
             ti->setData(0, RolePlaying, t->isPlayingAudio());
             ti->setData(0, RoleMuted, t->view() && t->view()->isMuted());
             ti->setData(0, RoleSuspended, t->isSuspended() || (!t->view() && !t->isBlank()));
-            ti->setToolTip(0, t->title() + "\n" + t->url().toString());
+            ti->setData(0, RoleUrl, t->url().toDisplayString());   // shown by the hover preview card (no plain tooltip)
             ti->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
         }
         for (const auto& g : ws->groups(spaceId)) groupItems.value(g.id)->setExpanded(!g.collapsed);
@@ -672,6 +802,9 @@ void Sidebar::onItemClicked(QTreeWidgetItem* item, int) {
         break;
     case KindFolder:
     case KindGroup: item->setExpanded(!item->isExpanded()); break;
+    case KindSection:
+        if (item->data(0, RoleId).toString() == "bookmarks") setBookmarksOpen(!m_bookmarksOpen);
+        break;
     default: break;
     }
 }

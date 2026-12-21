@@ -111,7 +111,7 @@ void PeekWindow::keyPressEvent(QKeyEvent* e) {
 
 void PeekWindow::open(const QUrl& url, const QRect& area) {
     m_backdrop->showOver(area);
-    const int w = int(area.width() * 0.78), h = int(area.height() * 0.82);
+    const int w = int(area.width() * 0.72), h = int(area.height() * 0.78);   // 72% x 78% centred card
     setGeometry(area.center().x() - w / 2, area.center().y() - h / 2 + 6, w, h);
     m_urlLabel->setText(url.toDisplayString());
     m_view->navigate(url);

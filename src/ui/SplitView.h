@@ -9,7 +9,8 @@ namespace sb {
 
 class BrowserTab;
 
-// 2–4 tabs side by side with 1px hairline splitters (2x2 grid for four).
+// 2–4 tabs side by side as 12px-radius cards with 6px draggable gutters (2x2 grid for four). Each pane has a 28px
+// mini-header: favicon, domain + path, Swap Panes and Close Pane; the focused pane gets an accent outline.
 class SplitView : public QWidget {
     Q_OBJECT
 public:
@@ -22,6 +23,7 @@ public:
     QList<BrowserTab*> releaseAll();
     BrowserTab* focusedTab() const { return m_focused; }
     void setFocusedTab(BrowserTab* t);
+    void swapPanes(BrowserTab* t);           // swaps t with its neighbour (two panes: left <-> right)
 
     QList<int> sizes() const;
     void setSizes(const QList<int>& s);

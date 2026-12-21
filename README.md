@@ -110,23 +110,33 @@ These shortcuts work even while a web page has focus. They are routed through We
 
 | Keys | Action |
 |---|---|
-| Ctrl+L | Address bar |
-| Ctrl+K | Quick switcher (tabs, pins, history, `>` commands) |
-| Ctrl+T / Ctrl+W / Ctrl+Shift+T | New / close / reopen tab |
-| Ctrl+S | Fold sidebar (icon strip or edge drawer, set in Settings) |
+| Ctrl+K (or click the domain pill) | Command palette: tabs, pins, history, bookmarks, actions, `@yt` / `@gh` / `@wiki` site shortcuts |
+| Ctrl+L | Edit the address in place |
+| Ctrl+T / Ctrl+N | New tab |
+| Ctrl+W / Ctrl+Q | Close tab |
+| Ctrl+Shift+T | Reopen closed tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Most-recently-used tab switcher (hold Ctrl, tap Tab, release) |
+| Ctrl+PgDn / Ctrl+PgUp | Next / previous tab in list order |
+| Ctrl+S | Hide / show the sidebar (160 ms slide; hover the left edge for the floating drawer) |
 | Ctrl+Shift+S | Tabs on the side ↔ tabs on top |
-| Ctrl+Alt+N | Split View (repeat to add up to 4 panes; or drag a tab onto the page) |
-| Ctrl+Shift+R | Reading mode |
-| Ctrl+Shift+H | Hide Anything (in picker: Ctrl+Z undo, Esc done) |
-| Ctrl+Shift+U | Restore hidden elements on this site |
-| Ctrl+Shift+C | Capture (visible / region / full page) |
+| Ctrl+Shift+B | Bookmarks drawer (imported Firefox / Chrome bookmarks) |
+| Ctrl+Shift+V | Split View (toggle; drag a tab onto the page to add panes) |
+| Ctrl+Shift+E | Extensions |
+| Ctrl+J | Downloads |
+| Ctrl+Shift+R | Reader Mode |
+| Ctrl+Shift+H | Zap Element (in picker: Ctrl+Z undo, Esc done) |
+| Ctrl+Shift+U | Restore zapped elements on this site |
+| Ctrl+Shift+Y | Capture (visible / region / full page) |
 | Ctrl+Shift+P | Picture-in-Picture |
-| Ctrl+Shift+N | Private tab |
-| Shift+Click a link | Peek (Esc closes, Ctrl+Enter opens as a tab) |
+| Ctrl+M | Mute / unmute tab |
+| Ctrl+F | Find in page (match counter) |
+| F11 / Esc | Enter / leave fullscreen (Esc closes any open popover first) |
+| Shift+Click a link | Peek (Esc closes, Ctrl+Enter or "Expand to Tab" opens it as a tab) |
+| Hold or right-click ← / → | Back / forward history list |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom (remembered per site) |
 | Ctrl+D | Pin tab |
-| Ctrl+1…9 | Switch Space |
-| Ctrl+Tab | Next tab |
+| Ctrl+1…9 | Go to favourite / tab 1…9 |
+| Ctrl+Alt+1…9 | Switch Space |
 | F12 | DevTools |
 | Ctrl+, | Settings |
 
@@ -161,13 +171,17 @@ These shortcuts work even while a web page has focus. They are routed through We
 | Custom CSS | One document-created script holding all site CSS; refreshed live when you save | |
 | Hide Anything | Injected picker builds a stable selector; saved as `display:none !important` | |
 | Peek | Shift+Click caught in the page; floating top-level panel with its own WebView; Ctrl+Enter moves that same WebView into a tab | |
-| Split View | `QSplitter` with 1 px handles; 2–3 side by side, 4 as a 2×2 grid; saved per Space | |
+| Split View | `QSplitter` with 6 px gutters between 12 px-radius cards; each pane has a 28 px mini-header (domain, Swap ⇄, Close ×); 2–3 side by side, 4 as a 2×2 grid; saved per Space | |
 | Reading mode | Site Markdown first (`rel=alternate`, `page.md`, `/llms.txt` on the root), then a Readability-style extractor; shown in an overlay WebView | |
 | Zoom memory | `ZoomFactorChanged` → SQLite per host, re-applied after each navigation | |
 | Translation | WebView2 has **no public translation API**, so pages open through a translator URL you can change (Settings → General) | Default is Google Translate, which sees the page URL. "Always translate this site / language" rules are stored in SQLite |
 | Capture | DevTools `Page.captureScreenshot` (viewport, region via `clip`, full page via `captureBeyondViewport`) → clipboard + Save PNG | Full page is capped at 16 000 CSS px tall |
 | Picture-in-Picture | The tab's WebView moves into an always-on-top borderless window and the largest `<video>` fills it; closing puts it back | Not Chromium's native PiP: script can't start that without a user click |
-| Extensions | Settings → Profiles → load an **unpacked** extension into the current profile | WebView2 can't install from the Chrome Web Store |
+| Extensions | `AreBrowserExtensionsEnabled` on the environment options; **Load Unpacked**, **Install from Chrome Web Store** (store link or id → CRX3 from Google's update service), and any downloaded `.crx` is installed automatically: the CRX header is stripped and the ZIP is extracted (Windows `tar.exe`) to `%LOCALAPPDATA%\SearchBrowser\Extensions\<id>` and loaded into the current profile | Chrome's `_metadata` folder is removed (WebView2 rejects `_` names). Extensions needing Chrome-only APIs may not work |
+| Bookmarks vs favourites | Pinned Favorites only hold sites you pin (Ctrl+D / Add to Favorites). Imported bookmark roots (Firefox Bookmarks, Bookmarks Menu, Other Bookmarks, Chrome Bookmarks…) live in the collapsible **Bookmarks** drawer | |
+| Fullscreen | F11 and Esc are handled both as Qt shortcuts and in WebView2's `AcceleratorKeyPressed` (`put_Handled`), so they work while the page has focus. Touch the top screen edge for an "Exit Fullscreen (Esc)" pill | |
+| Default browser | Per-user registration (`HKCU\Software\Classes\SearchBrowserHTML`, `StartMenuInternet`, `RegisteredApplications`), then Windows Settings › Default apps opens on Search | Windows doesn't allow setting the default silently |
+| Crash restore | Open tabs are snapshotted every 45 s and on close; they reopen lazily on the next start | |
 | Arc importer | Reads `StorableSidebar.json` (found automatically under `%LOCALAPPDATA%\Packages\TheBrowserCompany.Arc_*`). Imports spaces, colours, profiles, pinned tabs, folders and favourites; `StorableArchive.json` → bookmarks | Arc's format is undocumented, so unusual items are flattened into folders |
 | Other importers | Chrome / Edge / Brave bookmarks + history; Firefox `places.sqlite` (each read from a copy, so the other browser can stay open) | |
 | One-click Firefox import | See section 7 below | |

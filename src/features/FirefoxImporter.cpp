@@ -285,6 +285,7 @@ ImportReport FirefoxImporter::run(const Detection& det, const Options& opts, con
             { auto db = QSqlDatabase::addDatabase("QSQLITE", "fx_places"); db.setDatabaseName(places);
               if (db.open()) {
                   const QString root = ws->addFolder(spaceId, QObject::tr("Firefox Bookmarks")).id;
+                  ws->markBookmarkRoot(root);                 // shown in the Bookmarks drawer, never in Pinned
                   ++rep.folders;
                   struct Node { int id, parent, type; QString title, url, guid; };
                   QList<Node> nodes;
@@ -306,18 +307,17 @@ ImportReport FirefoxImporter::run(const Detection& det, const Options& opts, con
                               const bool special = n.guid.endsWith("_____");   // menu / toolbar / unfiled / mobile roots
                               QString sub = folderId;
                               if (!special) { sub = ws->addFolder(spaceId, title, folderId).id; ++rep.folders; }
-                              else if (n.guid == "menu________") sub = ws->addFolder(spaceId, QObject::tr("Bookmarks Menu"), folderId).id;
-                              else if (n.guid == "unfiled_____") sub = ws->addFolder(spaceId, QObject::tr("Other Bookmarks"), folderId).id;
+                              else if (n.guid == "menu________") { sub = ws->addFolder(spaceId, QObject::tr("Bookmarks Menu")).id; ws->markBookmarkRoot(sub); }
+                              else if (n.guid == "unfiled_____") { sub = ws->addFolder(spaceId, QObject::tr("Other Bookmarks")).id; ws->markBookmarkRoot(sub); }
                               walk(n.id, sub, toolbar || n.guid == "toolbar_____");
                           } else if (n.type == 1 && !n.url.isEmpty() && !n.url.startsWith("place:") && !n.url.startsWith("javascript:")) {
                               Database::exec("INSERT INTO bookmarks(title,url,folder,source,created) VALUES(?,?,?,?,?)",
                                              {n.title, n.url, "Firefox", "Firefox", QDateTime::currentSecsSinceEpoch()});
                               ++rep.bookmarks;
-                              if (toolbar && folderId == root) {      // bookmarks directly on the toolbar -> favorites row
-                                  ws->addPin(spaceId, n.title.isEmpty() ? n.url : n.title, n.url, QString(), true);
-                              } else {
-                                  ws->addPin(spaceId, n.title.isEmpty() ? n.url : n.title, n.url, folderId, false);
-                              }
+                              // Pinned Favorites only ever hold sites the user pins; imported bookmarks (toolbar included)
+                              // stay in their folders inside the Bookmarks drawer.
+                              Q_UNUSED(toolbar);
+                              ws->addPin(spaceId, n.title.isEmpty() ? n.url : n.title, n.url, folderId, false);
                               ++rep.pins;
                           }
                       }

@@ -28,6 +28,12 @@
 #include "ui/Overlays.h"
 #include "features/FirefoxImporter.h"
 #include "ui/QuickSwitcher.h"
+#include "ui/TabSwitcher.h"
+#include "features/CrxInstaller.h"
+#include "features/DefaultBrowser.h"
+#include "core/Engine.h"
+#include <QVariantAnimation>
+#include <QPushButton>
 #include "ui/SplitView.h"
 #include "ui/Theme.h"
 
@@ -65,6 +71,8 @@
 #include <QScreen>
 #include <QGuiApplication>
 #include <QMouseEvent>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QWindow>
 #include <QVBoxLayout>
 
@@ -134,6 +142,11 @@ MainWindow::MainWindow() {
 
     m_suspendTimer.start(60 * 1000);
     connect(&m_suspendTimer, &QTimer::timeout, this, &MainWindow::suspendTick);
+    // Crash restore: snapshot the open tabs every 45s (and on close), so a crash or power loss loses little.
+    m_sessionTimer.start(45 * 1000);
+    connect(&m_sessionTimer, &QTimer::timeout, this, [this] { if (!m_restoring) saveSession(); });
+    m_fsTimer.setInterval(80);
+    connect(&m_fsTimer, &QTimer::timeout, this, &MainWindow::pollFullscreenPill);
 
     auto* ws = Workspace::instance();
     connect(ws, &Workspace::pinsChanged, this, &MainWindow::scheduleRebuild);
@@ -174,12 +187,10 @@ MainWindow::MainWindow() {
     Theme::instance()->applyWindowEffects(this);
     showCurrent();
 
-    // First run: offer a one-click Firefox import (detection runs off the hot path).
+    // First run: welcome card with one-click Firefox / Chrome import.
     if (!Database::setting("onboard.done", false).toBool()) {
         Database::setSetting("onboard.done", true);
-        QTimer::singleShot(500, this, [this] {
-            if (FirefoxImporter::detect().found) openFirefoxOnboarding();
-        });
+        QTimer::singleShot(500, this, [this] { openWelcome(); });
     }
 }
 
@@ -216,9 +227,14 @@ void MainWindow::buildUi() {
     auto* hToggle = hbtn(Theme::Sidebar, tr("Toggle sidebar (Ctrl+S)"));
     m_hBack = hbtn(Theme::Back, tr("Back (Alt+Left)"));
     m_hForward = hbtn(Theme::Forward, tr("Forward (Alt+Right)"));
-    auto* hReload = hbtn(Theme::Refresh, tr("Reload (F5)"));
+    m_hReload = hbtn(Theme::Refresh, tr("Reload (F5)"));
     m_hBoosts = hbtn(Theme::Boost, tr("Site Boosts"));
-    for (auto* b : {hToggle, m_hBack, m_hForward, hReload, m_hBoosts}) hl->addWidget(b);
+    m_hBookmarks = hbtn(Theme::Bookmark, tr("Bookmarks (Ctrl+Shift+B)"));
+    m_hBack->setToolTip(tr("Back (Alt+Left) · hold for history"));
+    m_hForward->setToolTip(tr("Forward (Alt+Right) · hold for history"));
+    for (auto* b : {hToggle, m_hBack, m_hForward, m_hReload, m_hBoosts, m_hBookmarks}) hl->addWidget(b);
+    armHistoryHold(m_hBack, true);
+    armHistoryHold(m_hForward, false);
     hl->addSpacing(6);
     m_omniSlotHeader = new QHBoxLayout;
     m_omniSlotHeader->setContentsMargins(0, 0, 0, 0);
@@ -228,8 +244,10 @@ void MainWindow::buildUi() {
     m_headerMediaSlot->setContentsMargins(0, 0, 0, 0);
     hl->addLayout(m_headerMediaSlot);
     m_hExt = hbtn(Theme::Puzzle, tr("Extensions (Ctrl+Shift+E)"));
+    m_hDownloads = hbtn(Theme::Download, tr("Downloads"));
     m_hSplit = hbtn(Theme::Split, tr("Split View (Ctrl+Shift+V)"));
     hl->addWidget(m_hExt);
+    hl->addWidget(m_hDownloads);
     hl->addWidget(m_hSplit);
     hl->addSpacing(6);
     auto* div = new QFrame(m_header);
@@ -242,9 +260,11 @@ void MainWindow::buildUi() {
     connect(hToggle, &QToolButton::clicked, this, [this] { toggleSidebarFold(); });
     connect(m_hBack, &QToolButton::clicked, this, [this] { if (auto* v = activeView()) v->goBack(); });
     connect(m_hForward, &QToolButton::clicked, this, [this] { if (auto* v = activeView()) v->goForward(); });
-    connect(hReload, &QToolButton::clicked, this, [this] { if (auto* v = activeView()) v->reload(); });
+    connect(m_hReload, &QToolButton::clicked, this, [this] { if (auto* v = activeView()) v->reload(); });
     connect(m_hBoosts, &QToolButton::clicked, this, &MainWindow::openBoosts);
+    connect(m_hBookmarks, &QToolButton::clicked, this, &MainWindow::toggleBookmarks);
     connect(m_hExt, &QToolButton::clicked, this, &MainWindow::toggleExtensions);
+    connect(m_hDownloads, &QToolButton::clicked, this, &MainWindow::toggleDownloads);
     connect(m_hSplit, &QToolButton::clicked, this, [this] {
         auto* sv = m_active ? splitFor(m_active->spaceId()) : nullptr;
         if (sv && sv->contains(m_active)) unsplit(); else splitAdd();
@@ -379,6 +399,9 @@ void MainWindow::buildUi() {
     connect(m_omnibox, &Omnibox::entryActivated, this, &MainWindow::onQuickEntry);
     connect(m_omnibox, &Omnibox::boostClicked, this, &MainWindow::openBoosts);
     connect(m_omnibox, &Omnibox::readerClicked, this, &MainWindow::toggleReader);
+    connect(m_omnibox, &Omnibox::paletteRequested, this, [this] {
+        m_palette->open(m_active && !m_active->url().isEmpty() ? m_active->url().toString() : QString());
+    });
     m_palette = new CommandPalette(this);
     m_palette->setTabsProvider(tabsProvider);
     connect(m_palette, &CommandPalette::entryActivated, this, &MainWindow::onQuickEntry);
@@ -448,6 +471,7 @@ void MainWindow::buildUi() {
     connect(s, &Sidebar::tabToFavorite, this, [this](const QString& id) { if (auto* t = tabById(id)) pinTab(t, QString(), true); });
     connect(s, &Sidebar::tabDragStarted, this, &MainWindow::showSplitDropZone);
     connect(s, &Sidebar::tabDragFinished, this, [this] { if (m_dropZone) m_dropZone->hide(); });
+    connect(s, &Sidebar::bookmarksToggled, this, [this] { scheduleRebuild(); });
 }
 
 // ============================================================== commands
@@ -473,6 +497,8 @@ bool MainWindow::closeTransient() {
     if (m_find && m_find->isVisible()) { m_find->hide(); closed = true; }
     if (m_boosts && m_boosts->isVisible()) { m_boosts->hide(); closed = true; }
     if (m_extPop && m_extPop->isVisible()) { m_extPop->hide(); closed = true; }
+    if (m_downloads && m_downloads->isVisible()) { m_downloads->hide(); closed = true; }
+    if (m_switcher && m_switcher->isVisible()) { m_switcher->cancel(); closed = true; }
     if (m_peek) { m_peek->close(); closed = true; }
     if (!closed && m_active && m_active->readerShown()) { m_active->hideReader(); closed = true; }
     return closed;
@@ -500,7 +526,8 @@ void MainWindow::runStartAction(const QString& id) {
 
 bool MainWindow::routeShortcut(const QKeySequence& k) {
     if (!isActiveWindow() && !(m_pip && m_pip->isActiveWindow())) return false;
-    if (k == QKeySequence(Qt::Key_Escape)) return closeTransient();
+    // Esc: close the open popover / palette first; with nothing open it leaves fullscreen (F11 or page fullscreen).
+    if (k == QKeySequence(Qt::Key_Escape)) return closeTransient() || exitFullscreenIfAny();
     for (QAction* a : actions())
         if (a->isEnabled() && a->shortcuts().contains(k)) { a->trigger(); return true; }
     return false;
@@ -512,6 +539,34 @@ void MainWindow::registerCommands() {
                [this](const QString&) { newTab(); m_omnibox->focusAndSelect(); }, {K(Qt::CTRL | Qt::Key_T)});
     addCommand("close-tab", tr("Close Tab"), {"close", "close tab"}, K(Qt::CTRL | Qt::Key_Q),
                [this](const QString&) { if (m_active) closeTab(m_active); }, {K(Qt::CTRL | Qt::Key_W)});
+    addCommand("bookmarks", tr("Bookmarks"), {"bookmarks", "bookmark", "show bookmarks", "toggle bookmarks"},
+               K(Qt::CTRL | Qt::SHIFT | Qt::Key_B), [this](const QString&) { toggleBookmarks(); });
+    addCommand("fullscreen", tr("Toggle Fullscreen"), {"fullscreen", "full screen", "exit fullscreen"}, K(Qt::Key_F11),
+               [this](const QString&) {
+                   if (m_userFullscreen || m_pageFullscreen || isFullScreen()) exitFullscreenIfAny();
+                   else setWindowFullscreen(true);
+               });
+    addCommand("downloads", tr("Downloads"), {"downloads", "download"}, K(Qt::CTRL | Qt::Key_J),
+               [this](const QString&) { toggleDownloads(); });
+    addCommand("swap-panes", tr("Swap Split Panes"), {"swap", "swap panes"}, {}, [this](const QString&) {
+        if (auto* sv = m_active ? splitFor(m_active->spaceId()) : nullptr) sv->swapPanes(sv->focusedTab());
+    });
+    addCommand("default-browser", tr("Set as Default Browser"), {"default browser", "make default"}, {},
+               [this](const QString&) { registerDefaultBrowser(); });
+    addCommand("install-extension", tr("Install Extension from Chrome Web Store…"),
+               {"install extension", "chrome web store", "web store", "crx"}, {}, [this](const QString& arg) {
+                   if (!arg.isEmpty()) { installFromWebStore(arg); return; }
+                   if (m_active && CrxInstaller::isStoreDetailUrl(m_active->url())) { installFromWebStore(m_active->url().toString()); return; }
+                   bool ok = false;
+                   const QString t = CustomModalDialog::getText(this, tr("Install from Chrome Web Store"),
+                                                                tr("Store link or extension id"), {}, &ok, tr("Install"));
+                   if (ok && !t.trimmed().isEmpty()) installFromWebStore(t.trimmed());
+               });
+    addCommand("load-unpacked", tr("Load Unpacked Extension…"), {"load unpacked", "unpacked extension"}, {}, [this](const QString&) {
+        const QString dir = QFileDialog::getExistingDirectory(this, tr("Load unpacked extension (folder with manifest.json)"));
+        if (!dir.isEmpty()) loadExtensionDir(dir);
+    });
+    addCommand("welcome", tr("Welcome & Import"), {"welcome", "import", "onboarding"}, {}, [this](const QString&) { openWelcome(); });
     addCommand("reopen-tab", tr("Reopen Closed Tab"), {"reopen", "undo close"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_T),
                [this](const QString&) { if (!m_closedUrls.isEmpty()) newTab(m_closedUrls.takeLast()); });
     addCommand("focus-address", tr("Focus Address Bar"), {"address"}, K(Qt::CTRL | Qt::Key_L),
@@ -521,7 +576,7 @@ void MainWindow::registerCommands() {
                });
     addCommand("command-bar", tr("Quick Switcher"), {"switcher", "commands"}, K(Qt::CTRL | Qt::Key_K),
                [this](const QString&) { m_palette->open(); });
-    addCommand("toggle-sidebar", tr("Fold Sidebar"), {"sidebar", "fold", "toggle sidebar"}, K(Qt::CTRL | Qt::Key_S),
+    addCommand("toggle-sidebar", tr("Hide Sidebar"), {"sidebar", "fold", "toggle sidebar", "hide sidebar", "show sidebar"}, K(Qt::CTRL | Qt::Key_S),
                [this](const QString&) { toggleSidebarFold(); });
     addCommand("find", tr("Find in Page"), {"find", "search page"}, K(Qt::CTRL | Qt::Key_F),
                [this](const QString&) { openFind(); });
@@ -537,7 +592,7 @@ void MainWindow::registerCommands() {
     addCommand("rail", tr("Icons-Only Sidebar"), {"rail", "icons only", "narrow sidebar", "compact sidebar"}, {},
                [this](const QString&) { setRail(!m_rail); });
     addCommand("unsplit", tr("Exit Split View"), {"unsplit", "close split"}, {}, [this](const QString&) { unsplit(); });
-    addCommand("reader", tr("Reading Mode"), {"reader", "read", "reading mode", "markdown"},
+    addCommand("reader", tr("Toggle Reader Mode"), {"reader", "read", "reading mode", "reader mode", "markdown"},
                K(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this](const QString&) { toggleReader(); });
     addCommand("hide", tr("Zap Element"), {"zap", "hide", "hide anything", "zap element"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_H),
                [this](const QString&) { startHidePicker(); });
@@ -574,9 +629,13 @@ void MainWindow::registerCommands() {
     addCommand("back", tr("Back"), {"back"}, K(Qt::ALT | Qt::Key_Left), [this](const QString&) { if (auto* v = activeView()) v->goBack(); });
     addCommand("forward", tr("Forward"), {"forward"}, K(Qt::ALT | Qt::Key_Right),
                [this](const QString&) { if (auto* v = activeView()) v->goForward(); });
-    addCommand("next-tab", tr("Next Tab"), {"next tab"}, K(Qt::CTRL | Qt::Key_Tab), [this](const QString&) { cycleTab(1); });
-    addCommand("prev-tab", tr("Previous Tab"), {"previous tab"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab),
-               [this](const QString&) { cycleTab(-1); }, {K(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab)});
+    // Ctrl+Tab: most-recently-used switcher (hold Ctrl, tap Tab, release); Ctrl+PgDn / PgUp step in sidebar order.
+    addCommand("next-tab", tr("Switch to Recent Tab"), {"next tab", "recent tab"}, K(Qt::CTRL | Qt::Key_Tab),
+               [this](const QString&) { mruStep(1); });
+    addCommand("prev-tab", tr("Switch to Recent Tab (Reverse)"), {"previous tab"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab),
+               [this](const QString&) { mruStep(-1); }, {K(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab)});
+    addCommand("tab-right", tr("Next Tab in List"), {"tab right"}, K(Qt::CTRL | Qt::Key_PageDown), [this](const QString&) { cycleTab(1); });
+    addCommand("tab-left", tr("Previous Tab in List"), {"tab left"}, K(Qt::CTRL | Qt::Key_PageUp), [this](const QString&) { cycleTab(-1); });
     // Ctrl+1..8 jump to pinned favourite / tab 1..8 (favourites first, then the open tabs); Ctrl+9 = last tab.
     for (int i = 1; i <= 9; ++i)
         addCommand(QString("goto-%1").arg(i), tr("Go to Tab %1").arg(i), {QString("tab %1").arg(i)},
@@ -692,8 +751,12 @@ void MainWindow::registerCommands() {
     addCommand("copy-url", tr("Copy URL"), {"copy url", "copy link"}, {}, [this](const QString&) {
         if (m_active) { QApplication::clipboard()->setText(m_active->url().toString()); toast(tr("Link copied")); }
     });
-    addCommand("mute", tr("Mute / Unmute Tab"), {"mute", "unmute"}, {}, [this](const QString&) {
-        if (auto* v = activeView()) v->setMuted(!v->isMuted());
+    addCommand("mute", tr("Mute / Unmute Tab"), {"mute", "unmute"}, K(Qt::CTRL | Qt::Key_M), [this](const QString&) {
+        if (auto* v = activeView()) {
+            v->setMuted(!v->isMuted());
+            toast(v->isMuted() ? tr("Tab muted") : tr("Tab unmuted"));
+            scheduleRebuild();
+        }
     });
 }
 
@@ -774,7 +837,13 @@ void MainWindow::wireView(BrowserTab* t, WebView* v) {
         m_downloads->started(id, name, total, contentGlobalRect());
     });
     connect(v, &WebView::downloadProgress, this, [this](const QString& id, qint64 a, qint64 b) { if (m_downloads) m_downloads->progress(id, a, b); });
-    connect(v, &WebView::downloadFinished, this, [this](const QString& id, bool ok, const QString& path) { if (m_downloads) m_downloads->finished(id, ok, path); });
+    connect(v, &WebView::downloadFinished, this, [this](const QString& id, bool ok, const QString& path) {
+        if (m_downloads) m_downloads->finished(id, ok, path);
+        if (ok && path.endsWith(".crx", Qt::CaseInsensitive)) installCrxFile(path);   // Chrome extension: unpack + load
+    });
+    connect(v, &WebView::statusTextChanged, this, [this, v](const QString& text) {
+        if (v == activeView() || (m_active && v == m_active->view())) showLinkPill(text);
+    });
     connect(v, &WebView::iconChanged, this, [tp](const QIcon& ic) { if (tp) FaviconCache::instance()->store(tp->url(), ic); });
     connect(v, &WebView::navigationCompleted, this, [this, tp](bool ok) {
         if (!tp || !ok) return;
@@ -797,10 +866,12 @@ void MainWindow::wireView(BrowserTab* t, WebView* v) {
         scheduleRebuild();
     });
     connect(v, &WebView::fullscreenChanged, this, [this](bool fs) {
-        // HTML5 fullscreen: hide all chrome (sidebar, caption pill, margins) and go full-screen
+        // HTML5 fullscreen: hide all chrome (sidebar, header bar, margins) and go full-screen
+        if (fs && !isFullScreen()) m_wasMaximized = isMaximized();
         m_pageFullscreen = fs;
+        if (fs) showFullScreen();
+        else if (!m_userFullscreen) { if (m_wasMaximized) showMaximized(); else showNormal(); }   // F11 outlives a video
         applyShellLayout();
-        if (fs) showFullScreen(); else showNormal();
     });
 }
 
@@ -836,6 +907,8 @@ void MainWindow::activateTab(BrowserTab* t) {
     }
     if (m_pip && m_pip->tab() == t) m_pip->close();      // coming back: the floating video docks into its tab again
     BrowserTab* prev = m_active;
+    touchMru(t);
+    if (m_linkPill) m_linkPill->hide();
     m_active = t;
     m_activeBySpace[t->spaceId()] = t->id();
 
@@ -1055,7 +1128,11 @@ void MainWindow::rebuildChrome() {
     if (m_topTabsMode) {
         QSignalBlocker b(m_topTabs);
         while (m_topTabs->count()) m_topTabs->removeTab(0);
+        const auto favs = Workspace::instance()->favorites(Workspace::instance()->currentSpaceId());
+        QSet<QString> favIds;
+        for (const auto& p : favs) favIds.insert(p.id);
         for (auto* t : tabs) {
+            if (!t->pinId().isEmpty() && favIds.contains(t->pinId())) continue;   // already shown as a pinned favicon tab
             const int i = m_topTabs->addTab(t->icon().isNull() ? FaviconCache::instance()->icon(t->url()) : t->icon(),
                                             t->title());
             m_topTabs->setTabData(i, t->id());
@@ -1063,14 +1140,26 @@ void MainWindow::rebuildChrome() {
             if (t == m_active) m_topTabs->setCurrentIndex(i);
         }
         while (auto* item = m_topPins->takeAt(0)) { delete item->widget(); delete item; }
-        for (const auto& p : Workspace::instance()->favorites(Workspace::instance()->currentSpaceId())) {
+        for (const auto& p : favs) {
             auto* b = new QToolButton(m_topBar);
-            b->setObjectName("Chrome");
+            b->setObjectName("PinnedTab");
             b->setIcon(FaviconCache::instance()->icon(QUrl(p.url), 16));
+            b->setIconSize({16, 16});
             b->setToolTip(p.title);
-            b->setFixedSize(30, 30);
+            b->setFixedSize(34, 30);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setCheckable(true);
+            b->setChecked(m_active && m_active->pinId() == p.id);
             connect(b, &QToolButton::clicked, this, [this, id = p.id] { openPin(id, false); });
             m_topPins->addWidget(b);
+        }
+        if (!favs.isEmpty()) {          // hairline between the pinned favicon tabs and the regular tabs
+            auto* sep = new QFrame(m_topBar);
+            sep->setObjectName("HeaderDivider");
+            sep->setFixedSize(1, 18);
+            m_topPins->addSpacing(4);
+            m_topPins->addWidget(sep);
+            m_topPins->addSpacing(4);
         }
         auto* menu = new QMenu(m_topSpaceBtn);
         for (const auto& s : Workspace::instance()->spaces())
@@ -1098,16 +1187,47 @@ void MainWindow::toggleSidebarFold() {
 }
 
 void MainWindow::setSidebarDrawer(bool hidden) {
+    const bool changed = m_drawer != hidden;
     m_drawer = hidden;
     Database::setSetting("ui.sidebarMode", hidden ? 2 : 0);
+    if (changed && isVisible() && !m_topTabsMode && !isFullScreen()) { animateSidebar(!hidden); scheduleRebuild(); return; }
     applyShellLayout();
     scheduleRebuild();
+}
+
+// 160ms OutCubic slide between the expanded width (248px, or 54px for the icon rail) and 0px.
+void MainWindow::animateSidebar(bool show) {
+    if (!m_sidebarAnim) {
+        m_sidebarAnim = new QVariantAnimation(this);
+        m_sidebarAnim->setDuration(160);
+        m_sidebarAnim->setEasingCurve(QEasingCurve::OutCubic);
+        connect(m_sidebarAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
+            m_sidebar->setFixedWidth(v.toInt());
+        });
+    }
+    m_sidebarAnim->stop();
+    disconnect(m_sidebarAnim, &QVariantAnimation::finished, this, nullptr);
+    hideFloatDrawer();
+    const int full = m_rail ? 54 : sidebarWidthFor(width(), m_customSidebar);
+    if (show) {
+        applyShellLayout();                  // makes the sidebar visible at its full width...
+        m_sidebar->setFixedWidth(0);         // ...then grows it from 0
+        m_sidebarAnim->setStartValue(0);
+        m_sidebarAnim->setEndValue(full);
+        connect(m_sidebarAnim, &QVariantAnimation::finished, this, [this] { applySidebarWidth(); m_sidebar->setMode(m_sidebar->mode()); });
+    } else {
+        m_sidebarAnim->setStartValue(m_sidebar->isVisible() ? m_sidebar->width() : 0);
+        m_sidebarAnim->setEndValue(0);
+        m_grip->hide();
+        connect(m_sidebarAnim, &QVariantAnimation::finished, this, [this] { applyShellLayout(); });
+    }
+    m_sidebarAnim->start();
 }
 
 // One place decides every margin and which chrome is visible, so no state combination can leave a dead strip.
 void MainWindow::applyShellLayout() {
     hideFloatDrawer();
-    const bool fs = m_pageFullscreen || isFullScreen();
+    const bool fs = m_pageFullscreen || m_userFullscreen || isFullScreen();
     const bool side = !m_topTabsMode && !m_drawer;
     int l = 0, t = 8, r = 8, b = 8;                      // 8px outer padding; the sidebar supplies the left side
     if (fs) l = t = r = b = 0;
@@ -1122,6 +1242,7 @@ void MainWindow::applyShellLayout() {
     m_header->setVisible(!fs);
     if (!fs && m_drawer && !m_topTabsMode) m_drawerTimer.start(); else m_drawerTimer.stop();
     applySidebarWidth();
+    if (fs) m_fsTimer.start(); else { m_fsTimer.stop(); if (m_fsPill) m_fsPill->hide(); }
 }
 
 // ---- Auto-hide hover drawer: with the sidebar hidden (Ctrl+S) the cursor touching the left window edge slides the
@@ -1246,6 +1367,7 @@ QRect MainWindow::contentGlobalRect() const {
 
 void MainWindow::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
+    if (e->type() == QEvent::ActivationChange && !isActiveWindow() && m_linkPill) m_linkPill->hide();
     if (e->type() == QEvent::WindowStateChange) { applyShellLayout(); syncOverlays(); }
 }
 
@@ -1380,19 +1502,12 @@ void MainWindow::openFind() {
 
 void MainWindow::toggleExtensions() {
     if (m_extPop && m_extPop->isVisible()) { m_extPop->hide(); return; }
+    if (m_extPop && m_extPop->justClosed()) return;
     if (!m_extPop) {
         m_extPop = new ExtensionsPopover(this);
         connect(m_extPop, &ExtensionsPopover::openUrl, this, [this](const QUrl& u) { newTab(u, true); });
-        connect(m_extPop, &ExtensionsPopover::loadUnpacked, this, [this] {
-            const QString dir = QFileDialog::getExistingDirectory(this, tr("Load unpacked extension (folder with manifest.json)"));
-            if (dir.isEmpty()) return;
-            WebView* v = activeView();
-            if (!v) { toast(tr("Open a tab in the profile you want the extension in")); return; }
-            v->addExtension(dir, [this](bool ok, const QString& name) {
-                toast(ok ? tr("Extension \"%1\" added to this profile").arg(name) : tr("Couldn't load that extension: %1").arg(name));
-                if (ok && m_extPop && m_extPop->isVisible()) toggleExtensions(), toggleExtensions();
-            });
-        });
+        connect(m_extPop, &ExtensionsPopover::loadUnpacked, this, [this] { Commands::instance()->run("load unpacked"); });
+        connect(m_extPop, &ExtensionsPopover::installFromStore, this, [this] { Commands::instance()->run("install extension"); });
     }
     m_extPop->openFor(activeView(), m_hExt->mapToGlobal(QPoint(m_hExt->width(), m_hExt->height())));
 }
@@ -1407,10 +1522,19 @@ void MainWindow::openBoosts() {
         });
         connect(m_boosts, &BoostsPopover::zapRequested, this, [this] { startHidePicker(); });
         connect(m_boosts, &BoostsPopover::manageRequested, this, [this] { openSettings(); });
+        connect(m_boosts, &BoostsPopover::shieldToggled, this, [this](const QString&, bool on) {
+            if (!m_active) return;
+            const QString h = m_active->url().host().toLower();
+            AdBlocker::instance()->setSiteAllowed(h, !on);
+            toast(on ? tr("Ad & Tracker Shield on for %1").arg(h) : tr("Ad & Tracker Shield off for %1").arg(h));
+            if (auto* view = activeView()) view->reload();
+        });
     }
+    if (m_boosts->isVisible()) { m_boosts->hide(); return; }
+    if (m_boosts->justClosed()) return;      // the click that dismissed it was on the sliders button: stay closed
     const QString host = SiteStore::hostKey(m_active->url());
     const QPoint anchor = m_hBoosts->mapToGlobal(QPoint(0, m_hBoosts->height()));   // openFor() adds the 6px gap
-    m_boosts->openFor(host, m_active->readerShown(), anchor);
+    m_boosts->openFor(host, m_active->readerShown(), anchor, v->blockedCount());
 }
 
 void MainWindow::startHidePicker() {
@@ -1644,13 +1768,7 @@ void MainWindow::runFirefoxImport(const FirefoxImporter::Detection& detIn, const
 
 void MainWindow::openSettings() {
     SettingsDialog d(this);
-    connect(&d, &SettingsDialog::loadExtensionRequested, this, [this](const QString& dir) {
-        WebView* v = activeView();
-        if (!v) { toast(tr("Open a tab in the profile you want the extension in")); return; }
-        v->addExtension(dir, [this](bool ok, const QString& name) {
-            toast(ok ? tr("Extension \"%1\" added to this profile").arg(name) : tr("Couldn't load that extension: %1").arg(name));
-        });
-    });
+    connect(&d, &SettingsDialog::loadExtensionRequested, this, [this](const QString& dir) { loadExtensionDir(dir); });
     connect(&d, &SettingsDialog::firefoxImportRequested, this,
             [this](const FirefoxImporter::Options& o, FirefoxImportCard* card) {
                 runFirefoxImport(FirefoxImporter::detect(), o, card);
@@ -1672,7 +1790,7 @@ void MainWindow::suspendTick() {
                 && !(m_pip && m_pip->tab() == t) && t->lastActive() < old) stale << t;
         for (auto* t : stale) closeTab(t);
     }
-    const int minutes = Database::setting("tabs.suspendMinutes", 15).toInt();
+    const int minutes = Database::setting("tabs.suspendMinutes", 30).toInt();   // Sleeping Tabs: TrySuspend after 30 min
     if (minutes <= 0) return;
     const QDateTime cutoff = QDateTime::currentDateTime().addSecs(-60 * minutes);
     for (auto* t : m_tabs) {
@@ -1741,6 +1859,9 @@ void MainWindow::onQuickEntry(const QuickEntry& e, bool inNewTab) {
         break;
     }
     case QuickEntry::Cmd: {
+        // An action row runs its own C++ slot by id; only typed "> command args" text goes through the fuzzy matcher.
+        for (const auto& c : Commands::instance()->all())
+            if (!e.payload.isEmpty() && c.id == e.payload && c.title == e.title) { c.run(QString()); return; }
         if (Commands::instance()->run(e.title)) break;
         for (const auto& c : Commands::instance()->all())
             if (c.id == e.payload) { c.run(QString()); break; }
@@ -1777,6 +1898,270 @@ void MainWindow::toast(const QString& text) {
 }
 
 
+// ============================================================ fullscreen (F11 / Esc)
+void MainWindow::setWindowFullscreen(bool on) {
+    if (on == m_userFullscreen) return;
+    m_userFullscreen = on;
+    if (on) {
+        if (!isFullScreen()) m_wasMaximized = isMaximized();
+        FloatCard::closeAllPopovers();
+        showFullScreen();
+    } else if (!m_pageFullscreen) {
+        if (m_wasMaximized) showMaximized(); else showNormal();
+    }
+    applyShellLayout();
+    if (on) toast(tr("Fullscreen · press F11 or Esc to exit"));
+}
+
+// Leaves whichever fullscreen is active; the 36px header bar comes back via applyShellLayout().
+bool MainWindow::exitFullscreenIfAny() {
+    if (!m_pageFullscreen && !m_userFullscreen && !isFullScreen()) return false;
+    if (m_pageFullscreen)
+        if (auto* v = activeView()) v->executeScript("document.fullscreenElement&&document.exitFullscreen&&document.exitFullscreen()");
+    m_pageFullscreen = false;
+    m_userFullscreen = false;
+    if (m_wasMaximized) showMaximized(); else showNormal();
+    applyShellLayout();
+    if (m_fsPill) m_fsPill->hide();
+    return true;
+}
+
+// While fullscreen, touching the top 4px of the screen shows a top-centre "Exit Fullscreen (Esc)" pill.
+void MainWindow::pollFullscreenPill() {
+    if (!isFullScreen()) { if (m_fsPill) m_fsPill->hide(); m_fsTimer.stop(); return; }
+    if (!m_fsPill) {
+        auto* w = new QWidget(this, Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+        w->setAttribute(Qt::WA_TranslucentBackground);
+        w->setAttribute(Qt::WA_ShowWithoutActivating);
+        auto* l = new QHBoxLayout(w);
+        l->setContentsMargins(6, 6, 6, 6);
+        auto* b = new QPushButton(Theme::instance()->glyph(Theme::Fullscreen, 14), tr("  Exit Fullscreen (Esc)"), w);
+        b->setObjectName("FsPill");
+        b->setCursor(Qt::PointingHandCursor);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setFont(Theme::instance()->uiFont(13, QFont::Medium));
+        b->setStyleSheet("QPushButton#FsPill{background:rgba(255,255,255,0.97);color:#111827;border:1px solid #E5E7EB;"
+                         "border-radius:16px;padding:7px 16px;}QPushButton#FsPill:hover{background:#F3F4F6;}");
+        connect(b, &QPushButton::clicked, this, [this] { exitFullscreenIfAny(); });
+        l->addWidget(b);
+        m_fsPill = w;
+    }
+    const QRect scr = screen() ? screen()->geometry() : frameGeometry();
+    const QPoint c = QCursor::pos();
+    if (!m_fsPill->isVisible()) {
+        if (isActiveWindow() && scr.contains(c) && c.y() <= scr.top() + 4) {
+            m_fsPill->adjustSize();
+            m_fsPill->move(scr.center().x() - m_fsPill->width() / 2, scr.top() + 6);
+            m_fsPill->show();
+            m_fsPill->raise();
+        }
+    } else if (!m_fsPill->frameGeometry().adjusted(-48, -12, 48, 48).contains(c)) {
+        m_fsPill->hide();
+    }
+}
+
+// ============================================================ bookmarks drawer
+void MainWindow::toggleBookmarks() {
+    auto* ws = Workspace::instance();
+    const QString sp = ws->currentSpaceId();
+    const auto roots = ws->bookmarkRoots(sp);
+    if (roots.isEmpty()) { toast(tr("No bookmarks yet · import them from Firefox or Chrome (Ctrl+K › Welcome & Import)")); return; }
+    const bool sidebarShown = !m_topTabsMode && !m_drawer && !m_pageFullscreen && !m_userFullscreen && !m_rail;
+    if (sidebarShown) { m_sidebar->setBookmarksOpen(!m_sidebar->bookmarksOpen()); return; }
+    // Sidebar hidden, icon rail or tabs on top: the bookmarks open as a menu under the header bookmark button.
+    QMenu m;
+    auto* th = Theme::instance();
+    std::function<void(QMenu*, const QString&)> fill = [&](QMenu* menu, const QString& folderId) {
+        for (const auto& f : ws->folders(sp))
+            if (f.parentId == folderId && !f.isLive()) fill(menu->addMenu(th->glyph(Theme::Folder, 16), f.name), f.id);
+        for (const auto& p : ws->pins(sp))
+            if (p.folderId == folderId)
+                menu->addAction(FaviconCache::instance()->icon(QUrl(p.url)), p.title.isEmpty() ? p.url : p.title,
+                                [this, url = p.url] { openUrl(QUrl(url), true); });
+    };
+    for (const auto& r : roots) fill(m.addMenu(th->glyph(Theme::Folder, 16), r.name), r.id);
+    m.exec(m_hBookmarks->mapToGlobal(QPoint(0, m_hBookmarks->height() + 4)));
+}
+
+// ============================================================ Ctrl+Tab MRU switcher
+void MainWindow::touchMru(BrowserTab* t) {
+    for (int i = int(m_mru.size()) - 1; i >= 0; --i)
+        if (!m_mru[i] || m_mru[i] == t) m_mru.removeAt(i);
+    m_mru.prepend(t);
+    while (m_mru.size() > 64) m_mru.removeLast();
+}
+
+void MainWindow::mruStep(int dir) {
+    if (!m_switcher) {
+        m_switcher = new TabSwitcher(this);
+        connect(m_switcher, &TabSwitcher::chosen, this, [this](BrowserTab* t) { if (m_tabs.contains(t)) activateTab(t); });
+    }
+    if (m_switcher->isVisible()) { m_switcher->step(dir); return; }
+    const QString sp = Workspace::instance()->currentSpaceId();
+    QList<BrowserTab*> list;
+    for (const auto& p : m_mru) if (p && p->spaceId() == sp && m_tabs.contains(p.data())) list << p.data();
+    for (auto* t : currentTabs()) if (!list.contains(t)) list << t;
+    if (list.size() < 2) return;
+    const int start = dir > 0 ? 1 : int(list.size()) - 1;
+    if (!(QGuiApplication::queryKeyboardModifiers() & Qt::ControlModifier)) { activateTab(list[start]); return; }   // from the palette
+    m_switcher->open(list, start, frameGeometry());
+}
+
+// ============================================================ hold / right-click history on Back & Forward
+void MainWindow::armHistoryHold(QToolButton* b, bool back) {
+    auto* hold = new QTimer(b);
+    hold->setSingleShot(true);
+    hold->setInterval(450);
+    connect(b, &QToolButton::pressed, hold, qOverload<>(&QTimer::start));
+    connect(b, &QToolButton::released, hold, &QTimer::stop);
+    connect(hold, &QTimer::timeout, this, [this, b, back] {
+        b->setDown(false);                    // the release must not also navigate
+        showHistoryMenu(b, back);
+    });
+    b->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(b, &QToolButton::customContextMenuRequested, this, [this, b, back] { showHistoryMenu(b, back); });
+}
+
+void MainWindow::showHistoryMenu(QToolButton* b, bool back) {
+    WebView* v = activeView();
+    if (!v || !v->isReady()) return;
+    QPointer<WebView> vp(v);
+    QPointer<QToolButton> bp(b);
+    v->callDevTools("Page.getNavigationHistory", {}, [this, vp, bp, back](const QString& json) {
+        // Leave the WebView2 completion handler before running the menu's nested event loop.
+        QTimer::singleShot(0, this, [this, vp, bp, back, json] {
+            if (!vp || !bp) return;
+            const auto o = QJsonDocument::fromJson(json.toUtf8()).object();
+            const int cur = o.value("currentIndex").toInt();
+            const QJsonArray entries = o.value("entries").toArray();
+            QMenu m;
+            int n = 0;
+            for (int i = back ? cur - 1 : cur + 1; (back ? i >= 0 : i < entries.size()) && n < 15; i += back ? -1 : 1, ++n) {
+                const auto e = entries[i].toObject();
+                const QString url = e.value("url").toString();
+                const QString title = e.value("title").toString().isEmpty() ? url : e.value("title").toString();
+                const int id = e.value("id").toInt();
+                m.addAction(FaviconCache::instance()->icon(QUrl(url)), QFontMetrics(m.font()).elidedText(title, Qt::ElideRight, 320),
+                            [vp, id] { if (vp) vp->callDevTools("Page.navigateToHistoryEntry", {{"entryId", id}}, [](const QString&) {}); });
+            }
+            if (!m.isEmpty()) m.exec(bp->mapToGlobal(QPoint(0, bp->height() + 4)));
+        });
+    });
+}
+
+// ============================================================ hovered link URL pill
+void MainWindow::showLinkPill(const QString& text) {
+    if (!m_linkPill) {
+        m_linkPill = new QLabel(nullptr, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+        m_linkPill->setAttribute(Qt::WA_ShowWithoutActivating);
+        m_linkPill->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_linkPill->setObjectName("LinkPill");
+    }
+    if (text.isEmpty() || !isActiveWindow() || isMinimized()) { m_linkPill->hide(); return; }
+    auto* th = Theme::instance();
+    m_linkPill->setStyleSheet(QString("QLabel#LinkPill{background:%1;color:%2;border:1px solid %3;border-radius:8px;padding:4px 10px;}")
+                                  .arg(th->surface().name(), th->text2().name(), th->hairline().name(QColor::HexArgb)));
+    m_linkPill->setFont(th->uiFont(12));
+    WebView* v = activeView();
+    const QRect r = v ? QRect(v->mapToGlobal(QPoint(0, 0)), v->size()) : contentGlobalRect();
+    m_linkPill->setText(QFontMetrics(m_linkPill->font()).elidedText(text, Qt::ElideMiddle, std::max(200, r.width() / 2)));
+    m_linkPill->adjustSize();
+    m_linkPill->move(r.left() + 10, r.bottom() - m_linkPill->height() - 10);
+    m_linkPill->show();
+    m_linkPill->raise();
+}
+
+// ============================================================ extensions (.crx / Chrome Web Store / unpacked)
+void MainWindow::loadExtensionDir(const QString& dir) {
+    WebView* v = activeView();
+    if (!v) for (auto* t : currentTabs()) if (t->view()) { v = t->view(); break; }
+    if (!v) { toast(tr("Open a tab in the profile you want the extension in")); return; }
+    v->addExtension(dir, [this](bool ok, const QString& name) {
+        toast(ok ? tr("Extension \"%1\" added to this profile").arg(name) : tr("Couldn't load that extension: %1").arg(name));
+    });
+}
+
+void MainWindow::installCrxFile(const QString& path) {
+    toast(tr("Installing extension…"));
+    CrxInstaller::instance()->unpackFile(path, {}, [this](bool ok, const QString& r) {
+        if (ok) loadExtensionDir(r); else toast(tr("Couldn't install the extension: %1").arg(r));
+    });
+}
+
+void MainWindow::installFromWebStore(const QString& idOrUrl) {
+    toast(tr("Downloading extension from the Chrome Web Store…"));
+    CrxInstaller::instance()->installFromStore(idOrUrl, Engine::instance()->runtimeVersion(), [this](bool ok, const QString& r) {
+        if (ok) loadExtensionDir(r); else toast(tr("Couldn't install the extension: %1").arg(r));
+    });
+}
+
+// ============================================================ default browser, welcome, downloads
+void MainWindow::registerDefaultBrowser() {
+    QString err;
+    if (!DefaultBrowser::registerForCurrentUser(&err)) { CustomModalDialog::info(this, tr("Default Browser"), err); return; }
+    toast(tr("Search is registered · choose it as your web browser in Windows Settings"));
+    DefaultBrowser::openDefaultAppsSettings();
+}
+
+void MainWindow::openWelcome() {
+    CustomModalDialog d(this, tr("Welcome to Search"), tr("A calm, minimal browser. Bring your bookmarks, tabs and sign-ins over in one click."));
+    d.setCardWidth(440);
+    QString choice;
+    auto* th = Theme::instance();
+    auto row = [&](Theme::Glyph g, const QString& title, const QString& sub, const QString& id, bool enabled) {
+        auto* b = new QPushButton(&d);
+        b->setObjectName("WelcomeRow");
+        b->setEnabled(enabled);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setMinimumHeight(56);
+        auto* l = new QHBoxLayout(b);
+        l->setContentsMargins(14, 8, 14, 8);
+        l->setSpacing(12);
+        auto* ic = new QLabel(b);
+        ic->setPixmap(th->glyph(g, 18, enabled ? th->text() : th->muted()).pixmap(18, 18));
+        ic->setAttribute(Qt::WA_TransparentForMouseEvents);
+        l->addWidget(ic);
+        auto* col = new QVBoxLayout;
+        col->setSpacing(1);
+        auto* t = new QLabel(title, b);
+        t->setFont(th->headerFont(13, QFont::DemiBold));
+        t->setAttribute(Qt::WA_TransparentForMouseEvents);
+        auto* s2 = new QLabel(sub, b);
+        s2->setFont(th->uiFont(12));
+        s2->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
+        s2->setAttribute(Qt::WA_TransparentForMouseEvents);
+        col->addWidget(t);
+        col->addWidget(s2);
+        l->addLayout(col, 1);
+        b->setStyleSheet(QString("QPushButton#WelcomeRow{background:%1;border:1px solid %2;border-radius:12px;text-align:left;}"
+                                 "QPushButton#WelcomeRow:hover{background:%3;}")
+                             .arg(th->surface().name(), th->hairline().name(QColor::HexArgb), th->hover().name(QColor::HexArgb)));
+        connect(b, &QPushButton::clicked, &d, [&d, &choice, id] { choice = id; d.accept(); });
+        d.body()->addWidget(b);
+    };
+    const auto ff = FirefoxImporter::detect();
+    row(Theme::Download, tr("Import from Firefox"),
+        ff.found ? tr("Bookmarks, open tabs, history and sign-ins") : tr("Firefox wasn't found on this PC"), "firefox", ff.found);
+    const bool chrome = BrowserImporter::available(BrowserImporter::Chrome);
+    row(Theme::Download, tr("Import from Chrome"),
+        chrome ? tr("Bookmarks and history") : tr("Chrome wasn't found on this PC"), "chrome", chrome);
+    row(Theme::Globe, tr("Make Search your default browser"), tr("Opens Windows Settings › Default apps"), "default", true);
+    d.setButtons(tr("Start Browsing"), false, false);
+    d.exec();
+    if (choice == "firefox") openFirefoxOnboarding();
+    else if (choice == "chrome") runImport("chrome");
+    else if (choice == "default") registerDefaultBrowser();
+}
+
+void MainWindow::toggleDownloads() {
+    if (!m_downloads) m_downloads = new DownloadsPill(this);
+    if (m_downloads->isVisible()) { m_downloads->hide(); return; }
+    if (m_downloads->justClosed()) return;
+    m_downloads->openList(m_hDownloads->mapToGlobal(QPoint(m_hDownloads->width(), m_hDownloads->height())));
+}
+
+
 // ---- frameless chrome: resize borders + draggable title strip + rounded corners
 #ifdef _WIN32
 // Fallback edge-resize for when WM_NCHITTEST isn't honoured: a press within 6px of the border starts a system resize.
@@ -1787,6 +2172,14 @@ void MainWindow::resizeEvent(QResizeEvent* e) {
 }
 
 bool MainWindow::eventFilter(QObject* o, QEvent* e) {
+    // Esc with Qt focus (not inside a text field) leaves fullscreen when nothing else is open.
+    if (e->type() == QEvent::KeyPress && (m_userFullscreen || m_pageFullscreen)
+        && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape && !qobject_cast<QLineEdit*>(o)
+        && !QApplication::activePopupWidget() && !QApplication::activeModalWidget()) {
+        if (auto* w = qobject_cast<QWidget*>(o); w && w->window() == this) {
+            if (closeTransient() || exitFullscreenIfAny()) return true;
+        }
+    }
     if (o == this) {
         switch (e->type()) {
         case QEvent::Move: break;

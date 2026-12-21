@@ -4,7 +4,10 @@
 #include "core/WebView.h"
 #include "features/SiteStore.h"
 #include "storage/Database.h"
+#include "core/AdBlocker.h"
 #include <QApplication>
+#include <QDateTime>
+#include <QPointer>
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QFrame>
@@ -28,10 +31,17 @@ namespace sb {
 static constexpr int kShadowPad = 18;
 
 // ---------------------------------------------------------------- FloatCard
-FloatCard::FloatCard(QWidget* owner, int cardWidth)
-    : QWidget(owner ? owner->window() : nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint),
-      m_cardWidth(cardWidth) {
+static QList<QPointer<FloatCard>>& popovers() {
+    static QList<QPointer<FloatCard>> list;
+    return list;
+}
+
+FloatCard::FloatCard(QWidget* owner, int cardWidth, bool popover)
+    : QWidget(owner ? owner->window() : nullptr,
+              (popover ? Qt::Popup : Qt::Tool) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint),
+      m_cardWidth(cardWidth), m_popover(popover) {
     setAttribute(Qt::WA_TranslucentBackground);
+    popovers() << this;
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(kShadowPad, kShadowPad, kShadowPad, kShadowPad);
     auto* card = new QFrame(this);
@@ -51,13 +61,39 @@ FloatCard::FloatCard(QWidget* owner, int cardWidth)
 
 void FloatCard::paintEvent(QPaintEvent*) {}
 
+void FloatCard::setPopover(bool on) {
+    if (on == m_popover || isVisible()) return;
+    m_popover = on;
+    setWindowFlags((on ? Qt::Popup : Qt::Tool) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    setAttribute(Qt::WA_TranslucentBackground);
+}
+
+bool FloatCard::justClosed() const { return m_hiddenAt && QDateTime::currentMSecsSinceEpoch() - m_hiddenAt < 250; }
+
+void FloatCard::closeAllPopovers() {
+    for (const auto& c : popovers()) if (c && c->isPopover() && c->isVisible()) c->hide();
+}
+
+void FloatCard::hideEvent(QHideEvent* e) {
+    m_hiddenAt = QDateTime::currentMSecsSinceEpoch();
+    QWidget::hideEvent(e);
+}
+
+void FloatCard::keyPressEvent(QKeyEvent* e) {
+    if (e->key() == Qt::Key_Escape) { hide(); return; }
+    QWidget::keyPressEvent(e);
+}
+
 void FloatCard::showAt(const QPoint& p) {
+    if (m_popover)      // single instance: opening one popover closes every other one
+        for (const auto& c : popovers()) if (c && c != this && c->isPopover() && c->isVisible()) c->hide();
     adjustSize();
+    // The card sits kShadowPad inside the window; keep the *card* 8px away from the screen edges.
     QPoint pos(p.x() - kShadowPad, p.y() - kShadowPad);
     if (QScreen* s = QGuiApplication::screenAt(p)) {
-        const QRect a = s->availableGeometry();
-        pos.setX(std::clamp(pos.x(), a.left(), a.right() - width()));
-        pos.setY(std::clamp(pos.y(), a.top(), a.bottom() - height()));
+        const QRect a = s->availableGeometry().adjusted(8 - kShadowPad, 8 - kShadowPad, kShadowPad - 8, kShadowPad - 8);
+        pos.setX(std::clamp(pos.x(), a.left(), std::max(a.left(), a.right() - width())));
+        pos.setY(std::clamp(pos.y(), a.top(), std::max(a.top(), a.bottom() - height())));
     }
     move(pos);
     show();
@@ -184,7 +220,7 @@ static QWidget* toggleRow(const QString& text, ToggleSwitch* sw, QWidget* parent
     return w;
 }
 
-BoostsPopover::BoostsPopover(QWidget* owner) : FloatCard(owner, 280) {
+BoostsPopover::BoostsPopover(QWidget* owner) : FloatCard(owner, 280, true) {
     m_title = new QLabel(this);
     m_title->setFont(Theme::instance()->headerFont(13, QFont::DemiBold));
     body()->addWidget(m_title);
@@ -201,6 +237,15 @@ BoostsPopover::BoostsPopover(QWidget* owner) : FloatCard(owner, 280) {
     body()->addWidget(toggleRow(tr("Custom Clean Font"), m_font, this));
     body()->addWidget(toggleRow(tr("Darken pages that stay light"), m_theme, this));
     body()->addWidget(toggleRow(tr("Custom CSS"), m_css, this));
+    m_shield = new ToggleSwitch(this);
+    body()->addWidget(toggleRow(tr("Ad & Tracker Shield"), m_shield, this));
+    m_blocked = new QLabel(this);
+    m_blocked->setFont(Theme::instance()->uiFont(11));
+    m_blocked->setStyleSheet("color:#6B7280");
+    body()->addWidget(m_blocked);
+    connect(m_shield, &QAbstractButton::toggled, this, [this](bool on) {
+        if (!m_loading && !m_host.isEmpty()) emit shieldToggled(m_host, on);
+    });
 
     m_cssEdit = new QPlainTextEdit(this);
     m_cssEdit->setPlaceholderText(tr("/* CSS for this site, applied live */\nbody { font-size: 17px; }"));
@@ -267,7 +312,7 @@ void BoostsPopover::applyFlags() {
     SiteStore::instance()->setBoosts(m_host, f);
 }
 
-void BoostsPopover::openFor(const QString& host, bool readerOn, const QPoint& anchor) {
+void BoostsPopover::openFor(const QString& host, bool readerOn, const QPoint& anchor, int blockedCount) {
     m_host = host;
     m_loading = true;
     Q_UNUSED(readerOn);
@@ -281,6 +326,10 @@ void BoostsPopover::openFor(const QString& host, bool readerOn, const QPoint& an
     m_css->setChecked(!css.isEmpty());
     m_cssEdit->setPlainText(css);
     m_cssEdit->setVisible(!css.isEmpty());
+    const bool shieldOn = !AdBlocker::instance()->isSiteAllowed(host.toLower());
+    m_shield->setChecked(shieldOn);
+    m_blocked->setText(shieldOn ? tr("%n ad(s) & tracker(s) blocked on this page", nullptr, blockedCount)
+                                : tr("Shield is off for this site"));
     m_loading = false;
     showAt(anchor + QPoint(0, 6));
     activateWindow();
@@ -299,12 +348,29 @@ DownloadsPill::DownloadsPill(QWidget* owner) : FloatCard(owner, 320) {
     m_title = new QLabel(tr("Downloads"), this);
     m_title->setFont(Theme::instance()->headerFont(13, QFont::DemiBold));
     body()->addWidget(m_title);
+    m_none = new QLabel(tr("Nothing downloaded in this session yet."), this);
+    m_none->setObjectName("Muted");
+    m_none->setFont(Theme::instance()->uiFont(12));
+    body()->addWidget(m_none);
     m_hideTimer.setSingleShot(true);
     m_hideTimer.setInterval(6000);
     connect(&m_hideTimer, &QTimer::timeout, this, [this] { hide(); });
 }
 
+void DownloadsPill::openList(const QPoint& anchor) {
+    m_hideTimer.stop();
+    if (isVisible()) hide();
+    setPopover(true);                    // from the header button it behaves like every other popover
+    m_none->setVisible(m_rows.isEmpty());
+    adjustSize();
+    showAt(QPoint(anchor.x() - (width() - 2 * kShadowPad) + 12, anchor.y() + 6));
+    activateWindow();
+}
+
 void DownloadsPill::started(const QString& id, const QString& name, qint64 total, const QRect& r) {
+    if (isVisible() && isPopover()) hide();
+    setPopover(false);                   // auto-shown while downloading: never grabs the mouse
+    m_none->hide();
     auto* box = new QWidget(this);
     auto* l = new QVBoxLayout(box);
     l->setContentsMargins(0, 2, 0, 2);
@@ -352,20 +418,24 @@ void DownloadsPill::finished(const QString& id, bool ok, const QString& path) {
 bool DownloadsPill::eventFilter(QObject* o, QEvent* e) {
     if (e->type() == QEvent::MouseButtonRelease) {
         const QString path = o->property("dlPath").toString();
-        if (!path.isEmpty()) { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); return true; }
+        if (!path.isEmpty()) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+            if (isPopover()) hide();
+            return true;
+        }
     }
     return FloatCard::eventFilter(o, e);
 }
 
 void DownloadsPill::enterEvent(QEnterEvent*) { m_hideTimer.stop(); }
-void DownloadsPill::leaveEvent(QEvent*) { m_hideTimer.start(); }
+void DownloadsPill::leaveEvent(QEvent*) { if (!isPopover()) m_hideTimer.start(); }
 
 } // namespace sb
 
 
 namespace sb {
 
-ExtensionsPopover::ExtensionsPopover(QWidget* owner) : FloatCard(owner, 320) {
+ExtensionsPopover::ExtensionsPopover(QWidget* owner) : FloatCard(owner, 320, true) {
     auto* th = Theme::instance();
     auto* head = new QHBoxLayout;
     auto* title = new QLabel(tr("Extensions"), this);
@@ -400,10 +470,15 @@ ExtensionsPopover::ExtensionsPopover(QWidget* owner) : FloatCard(owner, 320) {
     load->setStyleSheet(QString("color:%1;").arg(th->accent().name()));
     connect(load, &QPushButton::clicked, this, [this] { hide(); emit loadUnpacked(); });
     body()->addWidget(load);
-    auto* store = new QPushButton(tr("Chrome Web Store / Manage Extensions"), this);
+    auto* install = new QPushButton(th->glyph(Theme::Download, 14, th->accent()), tr("  Install from Chrome Web Store…"), this);
+    install->setObjectName("Flat");
+    install->setStyleSheet(QString("color:%1;").arg(th->accent().name()));
+    install->setToolTip(tr("Paste a Chrome Web Store link (or open the extension's store page first). "
+                           "Downloaded .crx files are installed automatically too."));
+    connect(install, &QPushButton::clicked, this, [this] { hide(); emit installFromStore(); });
+    body()->addWidget(install);
+    auto* store = new QPushButton(tr("Browse the Chrome Web Store"), this);
     store->setObjectName("Flat");
-    store->setToolTip(tr("WebView2 can't install straight from the store: get the extension's unpacked folder, "
-                         "then use Load Unpacked."));
     connect(store, &QPushButton::clicked, this, [this] { hide(); emit openUrl(QUrl("https://chromewebstore.google.com/category/extensions")); });
     body()->addWidget(store);
 }

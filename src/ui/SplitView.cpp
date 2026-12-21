@@ -12,25 +12,34 @@
 
 namespace sb {
 
-// One split pane: a 30px header (favicon, host, ×) above the page. Clicking the header focuses the pane.
+// One split pane: a 28px mini-header (favicon, domain/path, swap, ×) above the page. Clicking the header focuses the pane.
 class PaneFrame : public QWidget {
 public:
-    PaneFrame(BrowserTab* tab, SplitView* sv, std::function<void()> onClose) : QWidget(sv), m_tab(tab), m_close(std::move(onClose)) {
+    PaneFrame(BrowserTab* tab, SplitView* sv, std::function<void()> onClose, std::function<void()> onSwap)
+        : QWidget(sv), m_tab(tab), m_close(std::move(onClose)), m_swap(std::move(onSwap)) {
         auto* v = new QVBoxLayout(this);
         v->setContentsMargins(0, 0, 0, 0);
         v->setSpacing(0);
         m_header = new QWidget(this);
-        m_header->setFixedHeight(30);
+        m_header->setFixedHeight(28);
         m_header->setAttribute(Qt::WA_StyledBackground);
         m_header->setObjectName("PaneHeader");
         auto* h = new QHBoxLayout(m_header);
-        h->setContentsMargins(12, 0, 6, 0);
+        h->setContentsMargins(12, 0, 4, 0);
         h->setSpacing(8);
         m_icon = new QLabel(m_header);
         m_icon->setFixedSize(14, 14);
         m_text = new QLabel(m_header);
         m_text->setFont(Theme::instance()->uiFont(12));
         m_text->setStyleSheet(QString("color:%1;").arg(Theme::instance()->text2().name()));
+        auto* sw = new QToolButton(m_header);
+        sw->setObjectName("Chrome");
+        sw->setIcon(Theme::instance()->glyph(Theme::Swap, 12, Theme::instance()->muted()));
+        sw->setIconSize({12, 12});
+        sw->setFixedSize(22, 22);
+        sw->setToolTip(QObject::tr("Swap panes"));
+        sw->setFocusPolicy(Qt::NoFocus);
+        QObject::connect(sw, &QToolButton::clicked, this, [this] { if (m_swap) m_swap(); });
         auto* x = new QToolButton(m_header);
         x->setObjectName("Chrome");
         x->setIcon(Theme::instance()->glyph(Theme::Close, 12, Theme::instance()->muted()));
@@ -41,6 +50,7 @@ public:
         QObject::connect(x, &QToolButton::clicked, this, [this] { if (m_close) m_close(); });
         h->addWidget(m_icon);
         h->addWidget(m_text, 1);
+        h->addWidget(sw);
         h->addWidget(x);
         v->addWidget(m_header);
         v->addWidget(tab, 1);
@@ -52,17 +62,23 @@ public:
         m_icon->setPixmap(ic.isNull() ? Theme::instance()->glyph(Theme::Globe, 14, Theme::instance()->muted()).pixmap(14, 14)
                                       : ic.pixmap(14, 14));
         const QUrl u = m_tab->url();
-        const QString t = u.isEmpty() ? m_tab->title() : (u.host().isEmpty() ? u.toString() : u.scheme() + "://" + u.host());
-        m_text->setText(m_text->fontMetrics().elidedText(t, Qt::ElideRight, std::max(40, width() - 90)));
+        QString host = u.host();
+        if (host.startsWith("www.")) host = host.mid(4);
+        const QString path = u.path() == "/" ? QString() : u.path();
+        const QString t = u.isEmpty() ? m_tab->title() : (host.isEmpty() ? u.toString() : host + path);
+        m_text->setText(m_text->fontMetrics().elidedText(t, Qt::ElideRight, std::max(40, width() - 110)));
+        m_text->setToolTip(u.toString());
     }
 protected:
     void resizeEvent(QResizeEvent* e) override { QWidget::resizeEvent(e); sync(); }
     void mousePressEvent(QMouseEvent* e) override {
-        if (auto* sv = qobject_cast<SplitView*>(parentWidget())) if (e->pos().y() < 30) sv->setFocusedTab(m_tab);
+        if (e->pos().y() < 28) for (QWidget* w = parentWidget(); w; w = w->parentWidget())
+            if (auto* sv = qobject_cast<SplitView*>(w)) { sv->setFocusedTab(m_tab); break; }
     }
 private:
     BrowserTab* m_tab;
     std::function<void()> m_close;
+    std::function<void()> m_swap;
     QWidget* m_header;
     QLabel* m_icon;
     QLabel* m_text;
@@ -107,6 +123,18 @@ QList<BrowserTab*> SplitView::releaseAll() {
     return all;
 }
 
+void SplitView::swapPanes(BrowserTab* t) {
+    m_tabs.removeAll(QPointer<BrowserTab>());   // indices below must match m_tabs
+    const auto list = tabs();
+    if (list.size() < 2) return;
+    int i = std::max(0, int(list.indexOf(t)));
+    const int j = list.size() == 2 ? 1 - i : (i % 2 == 0 ? i + 1 : i - 1);   // 2x2: swap within the row
+    if (j < 0 || j >= list.size()) return;
+    std::swap(m_tabs[i], m_tabs[j]);
+    relayout();
+    update();
+}
+
 void SplitView::setFocusedTab(BrowserTab* t) {
     if (m_focused == t) return;
     m_focused = t;
@@ -130,7 +158,8 @@ void SplitView::setSizes(const QList<int>& s) {
 
 QWidget* SplitView::pane(BrowserTab* t) {
     QPointer<BrowserTab> tab(t);
-    auto* f = new PaneFrame(t, this, [this, tab] { if (tab) emit closePaneRequested(tab); });
+    auto* f = new PaneFrame(t, this, [this, tab] { if (tab) emit closePaneRequested(tab); },
+                            [this, tab] { QMetaObject::invokeMethod(this, [this, tab] { if (tab) swapPanes(tab); }, Qt::QueuedConnection); });
     m_panes.insert(t, f);
     return f;
 }
@@ -146,7 +175,7 @@ void SplitView::relayout() {
 
     auto makeSplitter = [](Qt::Orientation o, QWidget* parent) {
         auto* s = new QSplitter(o, parent);
-        s->setHandleWidth(4);   // 4px draggable gutter between the two cards
+        s->setHandleWidth(6);   // 6px draggable gutter between the cards
         s->setStyleSheet("QSplitter::handle{background:transparent;}");
         s->setChildrenCollapsible(false);
         s->setOpaqueResize(true);
@@ -182,7 +211,7 @@ void SplitView::paintEvent(QPaintEvent*) {
         p.setPen(QPen(focused ? th->accent() : th->hairline(), focused ? 2.0 : 1.0));
         p.setBrush(Qt::NoBrush);
         const qreal grow = focused ? 1.0 : 0.5;
-        p.drawRoundedRect(r.adjusted(-grow, -grow, grow, grow), 10 + grow, 10 + grow);
+        p.drawRoundedRect(r.adjusted(-grow, -grow, grow, grow), 12 + grow, 12 + grow);
     }
 }
 

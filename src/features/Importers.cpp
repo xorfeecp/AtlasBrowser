@@ -275,10 +275,17 @@ ImportReport BrowserImporter::importChromium(const QString& dir, const QString& 
         const auto bar = roots.value("bookmark_bar").toObject();
         if (!bar.value("children").toArray().isEmpty()) {
             const QString folder = ws->addFolder(spaceId, label + " " + QObject::tr("Bookmarks")).id;
+            ws->markBookmarkRoot(folder);
             ++rep.folders;
             walk(bar, "Bookmarks bar", folder);
         }
-        walk(roots.value("other").toObject(), "Other", {});
+        const auto other = roots.value("other").toObject();
+        if (!other.value("children").toArray().isEmpty()) {
+            const QString folder = ws->addFolder(spaceId, QObject::tr("Other Bookmarks")).id;
+            ws->markBookmarkRoot(folder);
+            ++rep.folders;
+            walk(other, "Other", folder);
+        }
         walk(roots.value("synced").toObject(), "Mobile", {});
         Database::commit();
     }
@@ -333,6 +340,7 @@ ImportReport BrowserImporter::importFirefox(const QString& spaceId) {
         if (db.open()) {
             auto* ws = Workspace::instance();
             const QString toolbar = ws->addFolder(spaceId, QObject::tr("Firefox Bookmarks")).id;
+            ws->markBookmarkRoot(toolbar);
             ++rep.folders;
             QSqlQuery q(db);
             q.exec("SELECT b.title, p.url, parent.title, parent.guid FROM moz_bookmarks b"

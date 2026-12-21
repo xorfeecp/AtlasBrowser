@@ -108,6 +108,7 @@ signals:
     void blockedCountChanged(int count);
     void suspendedChanged(bool suspended);
     void pageFocused();
+    void statusTextChanged(const QString& text);   // hovered link URL (empty = hide)
     // Downloads (shown in the floating Downloads pill instead of Edge's default bubble)
     void downloadStarted(const QString& id, const QString& fileName, qint64 totalBytes);
     void downloadProgress(const QString& id, qint64 received, qint64 total);

@@ -14,6 +14,7 @@ class QTabBar;
 class QHBoxLayout;
 class QLabel;
 class QToolButton;
+class QVariantAnimation;
 
 namespace sb {
 
@@ -164,7 +165,7 @@ private:
     QPointer<QWidget> m_dropZone;
 
     QWidget* m_grip = nullptr;
-    static constexpr int kHeaderH = 34;
+    static constexpr int kHeaderH = 36;
     QWidget* m_header = nullptr;
     QHBoxLayout* m_omniSlotHeader = nullptr;
     QHBoxLayout* m_headerMediaSlot = nullptr;
@@ -173,6 +174,49 @@ private:
     QToolButton* m_hBoosts = nullptr;
     QToolButton* m_hExt = nullptr;
     QToolButton* m_hSplit = nullptr;
+    QToolButton* m_hBookmarks = nullptr;
+    QToolButton* m_hDownloads = nullptr;
+    QToolButton* m_hReload = nullptr;
+
+    // F11 / Esc fullscreen (window fullscreen chosen by the user, independent of HTML5 page fullscreen)
+    bool m_userFullscreen = false;
+    bool m_wasMaximized = false;
+    QWidget* m_fsPill = nullptr;        // "Exit Fullscreen (Esc)" pill near the top edge
+    QTimer m_fsTimer;
+    void setWindowFullscreen(bool on);
+    void pollFullscreenPill();
+    bool exitFullscreenIfAny();
+
+    // Bookmarks drawer (Ctrl+Shift+B)
+    void toggleBookmarks();
+
+    // Ctrl+Tab MRU switcher
+    QList<QPointer<BrowserTab>> m_mru;
+    class TabSwitcher* m_switcher = nullptr;
+    void mruStep(int dir);
+    void touchMru(BrowserTab* t);
+
+    // press-and-hold / right-click history on Back / Forward
+    void showHistoryMenu(QToolButton* anchor, bool back);
+    void armHistoryHold(QToolButton* b, bool back);
+
+    // link hover URL pill (bottom-left of the page)
+    QLabel* m_linkPill = nullptr;
+    void showLinkPill(const QString& text);
+
+    // sidebar collapse animation (160ms OutCubic)
+    QVariantAnimation* m_sidebarAnim = nullptr;
+    void animateSidebar(bool show);
+
+    // extensions from .crx files / the Chrome Web Store
+    void installCrxFile(const QString& path);
+    void installFromWebStore(const QString& idOrUrl);
+    void loadExtensionDir(const QString& dir);
+
+    void registerDefaultBrowser();
+    void openWelcome();
+    void toggleDownloads();
+    QTimer m_sessionTimer;              // periodic session snapshot for crash restore
     class ExtensionsPopover* m_extPop = nullptr;
     void toggleExtensions();
     int m_customSidebar = 0;

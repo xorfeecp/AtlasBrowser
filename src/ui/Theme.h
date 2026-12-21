@@ -64,7 +64,8 @@ public:
         Split = 0xE8A9, Private = 0xE727, Star = 0xE734,
         Minimize = 0xE921, Maximize = 0xE922, Restore = 0xE923, Download = 0xE896, Boost = 0xE945,
         Zap = 0xE7C1, Home = 0xE80F, Copy = 0xE8C8, ExternalLink = 0xE8A7, Text = 0xE8D2, Check = 0xE73E,
-        Puzzle = 0xEA86, Moon = 0xE708, Capture = 0xE7C5
+        Puzzle = 0xEA86, Moon = 0xE708, Capture = 0xE7C5,
+        Bookmark = 0xE8A4, History = 0xE81C, Swap = 0xE8AB, Fullscreen = 0xE740, Link = 0xE71B
     };
     // Thin (1.5px) monochrome vector icons, drawn with QPainter.
     QIcon glyph(Glyph g, int px = 16, QColor color = {}) const;

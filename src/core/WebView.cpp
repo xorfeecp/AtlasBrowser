@@ -87,7 +87,9 @@ void WebView::onControllerCreated(ICoreWebView2Controller* ctl) {
     ComPtr<ICoreWebView2Settings> settings;
     m_core->get_Settings(settings.put());
     if (settings) {
-        settings->put_IsStatusBarEnabled(TRUE);
+        // With ICoreWebView2_12 the hovered-link URL is drawn by the browser's own bottom-left pill (statusTextChanged);
+        // older runtimes keep Edge's built-in status bubble.
+        settings->put_IsStatusBarEnabled(m_core.as<ICoreWebView2_12>() ? FALSE : TRUE);
         settings->put_AreDevToolsEnabled(TRUE);
         settings->put_IsZoomControlEnabled(TRUE);
         settings->put_AreDefaultContextMenusEnabled(TRUE);
@@ -219,6 +221,18 @@ void WebView::wireEvents() {
             emit self->fullscreenChanged(fs);
             return S_OK;
         }).get(), &tok);
+
+    if (auto w12 = m_core.as<ICoreWebView2_12>()) {
+        w12->add_StatusBarTextChanged(cb<ICoreWebView2StatusBarTextChangedEventHandler>(
+            [self](ICoreWebView2* wv, IUnknown*) -> HRESULT {
+                if (!self) return S_OK;
+                auto w = ComPtr<ICoreWebView2>(wv).as<ICoreWebView2_12>();
+                LPWSTR text = nullptr;
+                if (w) w->get_StatusBarText(&text);
+                emit self->statusTextChanged(text ? take(text) : QString());
+                return S_OK;
+            }).get(), &tok);
+    }
 
     m_core->add_WindowCloseRequested(cb<ICoreWebView2WindowCloseRequestedEventHandler>(
         [self](ICoreWebView2*, IUnknown*) -> HRESULT {
@@ -670,6 +684,8 @@ QKeySequence WebView::keyFromVirtualKey(UINT vk) {
         case VK_LEFT: key = Qt::Key_Left; break;
         case VK_RIGHT: key = Qt::Key_Right; break;
         case VK_NUMPAD0: key = Qt::Key_0; break;
+        case VK_PRIOR: key = Qt::Key_PageUp; break;
+        case VK_NEXT: key = Qt::Key_PageDown; break;
         default: return {};
     }
     Qt::KeyboardModifiers mods;

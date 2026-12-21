@@ -157,6 +157,41 @@ QList<PinFolder> Workspace::folders(const QString& spaceId) const {
     return r;
 }
 
+void Workspace::markBookmarkRoot(const QString& folderId) {
+    if (folderId.isEmpty()) return;
+    QStringList roots = Database::setting("bookmarks.roots").toString().split(',', Qt::SkipEmptyParts);
+    if (roots.contains(folderId)) return;
+    roots << folderId;
+    Database::setSetting("bookmarks.roots", roots.join(','));
+    for (const auto& f : m_folders) if (f.id == folderId) { emit pinsChanged(f.spaceId); break; }
+}
+
+bool Workspace::isBookmarkRoot(const PinFolder& f) const {
+    if (f.id.isEmpty() || !f.parentId.isEmpty() || f.isLive()) return false;
+    if (Database::setting("bookmarks.roots").toString().split(',', Qt::SkipEmptyParts).contains(f.id)) return true;
+    // Folders created by older importers, before roots were recorded.
+    static const QStringList names = {"Firefox Bookmarks", "Bookmarks Menu", "Other Bookmarks", "Bookmarks Toolbar",
+                                      "Chrome Bookmarks", "Edge Bookmarks", "Brave Bookmarks", "Arc Bookmarks"};
+    return names.contains(f.name, Qt::CaseInsensitive);
+}
+
+bool Workspace::isInBookmarks(const QString& folderId) const {
+    QString id = folderId;
+    for (int guard = 0; !id.isEmpty() && guard < 64; ++guard) {
+        const PinFolder f = folder(id);
+        if (f.id.isEmpty()) return false;
+        if (isBookmarkRoot(f)) return true;
+        id = f.parentId;
+    }
+    return false;
+}
+
+QList<PinFolder> Workspace::bookmarkRoots(const QString& spaceId) const {
+    QList<PinFolder> r;
+    for (const auto& f : m_folders) if (f.spaceId == spaceId && isBookmarkRoot(f)) r.push_back(f);
+    return r;
+}
+
 PinFolder Workspace::folder(const QString& id) const {
     for (const auto& f : m_folders) if (f.id == id) return f;
     return {};
