@@ -36,3 +36,39 @@ from the generated map. Change timing in the script, run it again, and picture a
 | 21.5–26.0 s | Impact, wide F major add9 lift, shimmer tail | Compass draws, wordmark, subtitle, download pill |
 
 All on-screen words live in `src/copy.ts`.
+
+---
+
+# Atlas flagship film (50 s, 4K)
+
+A second composition, `AtlasFlagshipFilm`: 50 seconds, 3840×2160, 60 fps, cut to a 124 BPM keynote cue that
+`scripts/flagship_music.py` synthesizes from scratch (numpy + scipy, no samples). The 26-second film above is unchanged.
+
+```bash
+cd trailer
+npm install
+python3 -m pip install numpy scipy
+bash scripts/render_flagship.sh   # REMOTION_BROWSER=/path/to/chrome-headless-shell if Remotion can't download one
+```
+
+`render_flagship.sh` writes `dist/atlas_flagship_film_4k.mp4` (rendered with `--scale 2`, so every layer is rasterised
+natively at 4K) and a two-pass `dist/atlas_flagship_film_1080p.mp4` that stays under 30 MB.
+
+- **3D stage:** every scene sits in `perspective: 1400px` with `preserve-3d`, and a camera that dollies, tilts, pans and
+  rolls on springs plus a slow drift, so no frame is static. Browser layers float at 20 to 80 px on Z with ambient
+  occlusion shadows and 1 px specular hairlines (`src/flagship/kit.tsx`, `src/flagship/Browser.tsx`).
+- **Springs:** UI entrances, pops and the split snap use `mass 0.8, stiffness 380, damping 26` (`UI_SPRING`).
+- **Sync:** the music script writes `src/flagship/beats.ts` (kicks, snares, keystrokes, foley and every choreography
+  cue) and `src/flagship/audioBands.ts` (per-frame level and 16-band spectrum of the final mix) that drive the
+  waveforms and beat pulses. Beat k sits at 7.0 s + k × 0.4839 s; beat 0 is the drop.
+
+| Time | Music | Picture |
+|---|---|---|
+| 0:00–0:07 | Sub heartbeat, glass FM arpeggio, riser | Macro glide along a glowing hairline, "Not just a window. A workspace." |
+| 0:07–0:13 | Rimshot + sub drop into the groove | Atlas assembles with magnetic snaps, 3-Step Welcome Tour cards, import streak, Spaces prism |
+| 0:13–0:19 | Groove, Rhodes stabs | Ctrl+S collapses the sidebar 248 → 52 px, rack focus to the mini media player |
+| 0:19–0:26 | Modular plucks featured | Whip-pan on a snare, Ctrl+K palette, "split" and "boost" typed with fuzzy matches |
+| 0:26–0:33 | Groove | Isometric drag of a tab into a drop zone, Split View cleaves, splitter flexes |
+| 0:33–0:40 | Groove | Snap-zoom to the store, badge flies to the toolbar, popup unfolds, Element Zapper vaporizes a banner |
+| 0:40–0:45 | Riser and snare roll | 54 tab cards sleep, RAM counter 2.4 GB → 142 MB, tracker shield deflects particles |
+| 0:44–0:50 | Synth-orchestral swell, hard cut, glass chime | Hero shot "Atlas. Built for flow.", cut to the Atlas mark |
