@@ -1,4 +1,5 @@
 #include "ui/BrowserTab.h"
+#include <QJsonObject>
 #include "storage/Database.h"
 #include "ui/StartPage.h"
 #include <QStackedLayout>
@@ -124,6 +125,9 @@ void BrowserTab::showReader(const QString& html) {
         o.inPrivate = m_private;
         m_reader = new WebView(std::move(o), this);
         m_stack->addWidget(m_reader);
+        connect(m_reader, &WebView::webMessage, this, [this](const QJsonObject& m) {
+            if (m.value("type").toString() == "closeReader") hideReader();
+        });
         // Clicking a link inside the reader opens it in the real page.
         connect(m_reader, &WebView::newWindowRequested, this, [this](const QUrl& u, com::ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args) {
             args->put_Handled(TRUE);

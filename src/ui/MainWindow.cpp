@@ -3,6 +3,9 @@
 #include "ui/FirefoxImportCard.h"
 #include "ui/Popovers.h"
 #include <QStyle>
+#include <QFrame>
+#include <QGraphicsDropShadowEffect>
+#include <QPropertyAnimation>
 #ifdef _WIN32
 #include <windows.h>
 #include <windowsx.h>
@@ -271,6 +274,8 @@ void MainWindow::buildUi() {
 
     m_sidebar = new Sidebar(m_central);
     m_hbox->addWidget(m_sidebar);
+    m_drawerTimer.setInterval(70);
+    connect(&m_drawerTimer, &QTimer::timeout, this, &MainWindow::pollDrawer);
     m_customSidebar = Database::setting("ui.sidebarWidth", 0).toInt();   // 0 = automatic (22% of the window, 220-300px)
     applySidebarWidth();
     // Drag handle on the sidebar's right edge (200-380px).
@@ -343,6 +348,7 @@ void MainWindow::buildUi() {
     connect(s, &Sidebar::forward, this, [this] { if (auto* v = activeView()) v->goForward(); });
     connect(s, &Sidebar::reload, this, [this] { if (auto* v = activeView()) v->reload(); });
     connect(s, &Sidebar::settings, this, &MainWindow::openSettings);
+    connect(s, &Sidebar::boosts, this, &MainWindow::openBoosts);
     connect(s, &Sidebar::foldToggled, this, &MainWindow::toggleSidebarFold);
     connect(s, &Sidebar::newTab, this, [this] { newTab(); m_omnibox->focusAndSelect(); });
     connect(s, &Sidebar::commandBar, this, [this] { m_palette->open(); });
@@ -409,6 +415,7 @@ bool MainWindow::closeTransient() {
     if (m_find && m_find->isVisible()) { m_find->hide(); closed = true; }
     if (m_boosts && m_boosts->isVisible()) { m_boosts->hide(); closed = true; }
     if (m_peek) { m_peek->close(); closed = true; }
+    if (!closed && m_active && m_active->readerShown()) { m_active->hideReader(); closed = true; }
     return closed;
 }
 
@@ -469,8 +476,9 @@ void MainWindow::registerCommands() {
     addCommand("unsplit", tr("Exit Split View"), {"unsplit", "close split"}, {}, [this](const QString&) { unsplit(); });
     addCommand("reader", tr("Reading Mode"), {"reader", "read", "reading mode", "markdown"},
                K(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this](const QString&) { toggleReader(); });
-    addCommand("hide", tr("Hide Anything"), {"hide", "hide anything", "zap"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_H),
-               [this](const QString&) { openBoosts(); });
+    addCommand("hide", tr("Zap Element"), {"zap", "hide", "hide anything", "zap element"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_H),
+               [this](const QString&) { startHidePicker(); });
+    addCommand("boosts", tr("Site Boosts"), {"boosts", "site boosts", "site settings"}, {}, [this](const QString&) { openBoosts(); });
     addCommand("restore-hidden", tr("Restore Hidden Elements"), {"unhide", "restore hidden"},
                K(Qt::CTRL | Qt::SHIFT | Qt::Key_U), [this](const QString&) { restoreHidden(); });
     addCommand("site-css", tr("Edit Style for This Site"), {"css", "style", "custom css"}, {},
@@ -1020,6 +1028,7 @@ void MainWindow::setSidebarDrawer(bool hidden) {
 
 // One place decides every margin and which chrome is visible, so no state combination can leave a dead strip.
 void MainWindow::applyShellLayout() {
+    hideFloatDrawer();
     const bool fs = m_pageFullscreen || isFullScreen();
     const bool side = !m_topTabsMode && !m_drawer;
     int l = 0, t = 8, r = 8, b = 8;                      // 8px outer padding; the sidebar supplies the left side
@@ -1033,7 +1042,81 @@ void MainWindow::applyShellLayout() {
     m_media->setCompact(m_topTabsMode);
     m_capPill->setWanted(!fs);
     m_expandPill->setWanted(!fs && m_drawer && !m_topTabsMode);
+    if (!fs && m_drawer && !m_topTabsMode) m_drawerTimer.start(); else m_drawerTimer.stop();
     applySidebarWidth();
+}
+
+// ---- Auto-hide hover drawer: with the sidebar hidden (Ctrl+S) the cursor touching the left window edge slides the
+// sidebar out as a floating card; it folds away when the cursor leaves it.
+void MainWindow::pollDrawer() {
+    if (!m_drawer || m_topTabsMode || isMinimized() || !isVisible()) return;
+    const QPoint c = QCursor::pos();
+    const QRect win(mapToGlobal(QPoint(0, 0)), size());
+    if (!m_drawerHost || !m_drawerHost->isVisible()) {
+        if (!isActiveWindow() || QApplication::activePopupWidget() || QApplication::mouseButtons() != Qt::NoButton) return;
+        const QRect edge(win.left(), win.top() + 8, 8, win.height() - 16);
+        if (edge.contains(c)) showFloatDrawer();
+        return;
+    }
+    if (QApplication::activePopupWidget() || QApplication::activeModalWidget() || m_palette->isVisible()) return;   // keep open under menus/dialogs
+    if (QApplication::mouseButtons() != Qt::NoButton) return;                                                  // don't fold mid-drag
+    if (m_sidebar->focusWidget() && m_sidebar->focusWidget()->inherits("QLineEdit")) return;   // typing in the drawer
+    if (!m_drawerHost->frameGeometry().adjusted(-4, -4, 24, 4).contains(c)) hideFloatDrawer();
+}
+
+void MainWindow::showFloatDrawer() {
+    if (m_drawerHost && m_drawerHost->isVisible()) return;
+    if (!m_drawerHost) {
+        m_drawerHost = new QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+        m_drawerHost->setAttribute(Qt::WA_TranslucentBackground);
+        m_drawerHost->setObjectName("DrawerHost");
+        auto* l = new QVBoxLayout(m_drawerHost);
+        l->setContentsMargins(10, 10, 22, 14);            // room for the shadow
+        auto* card = new QFrame(m_drawerHost);
+        card->setObjectName("DrawerCard");
+        card->setStyleSheet(QString("#DrawerCard{background:%1;border:1px solid #E5E7EB;border-radius:14px}")
+                                .arg(Theme::instance()->dark() ? "#1B1D22" : "rgba(250,250,251,0.96)"));
+        auto* sh = new QGraphicsDropShadowEffect(card);
+        sh->setBlurRadius(28); sh->setOffset(0, 6); sh->setColor(QColor(15, 23, 42, 46));
+        card->setGraphicsEffect(sh);
+        auto* cl = new QVBoxLayout(card);
+        cl->setContentsMargins(0, 8, 0, 8);
+        cl->setObjectName("DrawerCardLayout");
+        l->addWidget(card);
+    }
+    auto* cl = m_drawerHost->findChild<QFrame*>("DrawerCard")->layout();
+    m_hbox->removeWidget(m_sidebar);
+    m_sidebar->setParent(m_drawerHost->findChild<QFrame*>("DrawerCard"));
+    cl->addWidget(m_sidebar);
+    m_sidebar->setAttribute(Qt::WA_StyledBackground, false);
+    m_sidebar->show();
+    const QPoint topLeft = mapToGlobal(QPoint(0, 0));
+    const int h = height() - 16;
+    m_drawerHost->setFixedHeight(h + 24);
+    m_drawerHost->adjustSize();
+    const int w = m_sidebar->width() + 32;
+    m_drawerHost->setGeometry(topLeft.x() - 2, topLeft.y() + 2, w, h + 24);
+    // slide in: animate the host's x from fully off-screen
+    m_drawerHost->show();
+    auto* an = new QPropertyAnimation(m_drawerHost, "pos", m_drawerHost);
+    an->setDuration(160);
+    an->setEasingCurve(QEasingCurve::OutCubic);
+    an->setStartValue(QPoint(topLeft.x() - w, topLeft.y() + 2));
+    an->setEndValue(QPoint(topLeft.x() - 2, topLeft.y() + 2));
+    an->start(QAbstractAnimation::DeleteWhenStopped);
+    scheduleRebuild();
+}
+
+void MainWindow::hideFloatDrawer() {
+    if (!m_drawerHost) return;
+    auto* card = m_drawerHost->findChild<QFrame*>("DrawerCard");
+    if (m_sidebar->parentWidget() != card) return;          // sidebar is already home
+    m_drawerHost->hide();
+    m_drawerHost->findChild<QFrame*>("DrawerCard")->layout()->removeWidget(m_sidebar);
+    m_sidebar->setParent(m_central);
+    m_sidebar->setAttribute(Qt::WA_StyledBackground, true);
+    m_hbox->insertWidget(0, m_sidebar);
+    m_sidebar->hide();
 }
 
 void MainWindow::applySidebarWidth() {
@@ -1213,9 +1296,12 @@ void MainWindow::openBoosts() {
             if (m_active && on != m_active->readerShown()) toggleReader();
         });
         connect(m_boosts, &BoostsPopover::zapRequested, this, [this] { startHidePicker(); });
+        connect(m_boosts, &BoostsPopover::manageRequested, this, [this] { openSettings(); });
     }
     const QString host = SiteStore::hostKey(m_active->url());
-    const QPoint anchor = m_omnibox->mapToGlobal(QPoint(0, m_omnibox->height()));
+    QPoint anchor = m_sidebar->isVisible() && !m_drawer && !m_topTabsMode ? m_sidebar->boostsAnchorGlobal() : QPoint();
+    if (anchor.isNull()) anchor = m_omnibox->isVisible() ? m_omnibox->mapToGlobal(QPoint(0, m_omnibox->height()))
+                                                         : mapToGlobal(QPoint(60, 44));
     m_boosts->openFor(host, m_active->readerShown(), anchor);
 }
 

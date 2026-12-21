@@ -19,14 +19,29 @@ QString SiteStore::hostKey(const QUrl& url) {
 }
 
 void SiteStore::load() {
-    m_css.clear(); m_hide.clear(); m_zoom.clear();
+    m_css.clear(); m_hide.clear(); m_zoom.clear(); m_boosts.clear();
     auto q = Database::exec("SELECT host, css FROM site_css");
     while (q.next()) m_css.insert(q.value(0).toString(), q.value(1).toString());
     q = Database::exec("SELECT host, selector FROM hide_rules ORDER BY id");
     while (q.next()) m_hide[q.value(0).toString()].push_back(q.value(1).toString());
+    q = Database::exec("SELECT key, value FROM settings WHERE key LIKE 'boost.flags.%'");
+    while (q.next()) m_boosts.insert(q.value(0).toString().mid(12), q.value(1).toInt());
     q = Database::exec("SELECT host, zoom FROM site_zoom");
     while (q.next()) m_zoom.insert(q.value(0).toString(), q.value(1).toDouble());
     bump();
+}
+
+void SiteStore::setBoosts(const QString& host, int flags) {
+    if (host.isEmpty() || m_boosts.value(host, 0) == flags) return;
+    if (flags == 0) { m_boosts.remove(host); Database::exec("DELETE FROM settings WHERE key=?", {"boost.flags." + host}); }
+    else { m_boosts.insert(host, flags); Database::setSetting("boost.flags." + host, flags); }
+    bump();
+}
+
+void SiteStore::resetSite(const QString& host) {
+    setCss(host, QString());
+    clearHideRules(host);
+    setBoosts(host, 0);
 }
 
 void SiteStore::bump() {
@@ -88,8 +103,22 @@ QString SiteStore::styleScript() const {
     QSet<QString> hosts;
     for (auto it = m_css.begin(); it != m_css.end(); ++it) hosts.insert(it.key());
     for (auto it = m_hide.begin(); it != m_hide.end(); ++it) hosts.insert(it.key());
+    for (auto it = m_boosts.begin(); it != m_boosts.end(); ++it) hosts.insert(it.key());
     for (const QString& h : hosts) {
         QString css = m_css.value(h);
+        const int bf = m_boosts.value(h, 0);
+        if (bf & HideDistractions)
+            css += "\n[is='ytd-shorts'],ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],a[title='Shorts'],"
+                   "ytd-guide-entry-renderer:has(a[title='Shorts']),ytd-mini-guide-entry-renderer[aria-label='Shorts'],"
+                   "ytd-merch-shelf-renderer,ytd-ad-slot-renderer,#related ytd-compact-promoted-video-renderer,"
+                   "[aria-label*='Sponsored' i],[id*='sponsor' i],aside[class*='promo' i],div[class*='newsletter' i],"
+                   "div[id*='cookie' i],div[class*='cookie-banner' i]{display:none!important}";
+        if (bf & CleanFont)
+            css += "\nbody,body *:not(code):not(pre):not(kbd):not(samp):not([class*='icon' i]):not(i){"
+                   "font-family:'Inter','Segoe UI',system-ui,sans-serif!important}";
+        if (bf & ForceLight) css += "\nhtml{filter:none!important;color-scheme:light!important}";
+        if (bf & ForceDark)  css += "\nhtml{filter:invert(1) hue-rotate(180deg)!important;background:#fff}"
+                                    "\nimg,video,picture,canvas,svg image,[style*='background-image']{filter:invert(1) hue-rotate(180deg)!important}";
         const QStringList sels = m_hide.value(h);
         if (!sels.isEmpty()) css += "\n" + sels.join(",\n") + "{display:none!important}";
         map.insert(h, css);

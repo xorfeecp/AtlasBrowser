@@ -188,13 +188,19 @@ BoostsPopover::BoostsPopover(QWidget* owner) : FloatCard(owner, 280) {
     m_title = new QLabel(this);
     m_title->setFont(Theme::instance()->headerFont(13, QFont::DemiBold));
     body()->addWidget(m_title);
+    m_host_label = new QLabel(this);
+    m_host_label->setFont(Theme::instance()->uiFont(11));
+    m_host_label->setStyleSheet("color:#6B7280");
+    body()->addWidget(m_host_label);
 
-    m_reader = new ToggleSwitch(this);
+    m_hide = new ToggleSwitch(this);
+    m_font = new ToggleSwitch(this);
+    m_theme = new ToggleSwitch(this);
     m_css = new ToggleSwitch(this);
-    m_zap = new ToggleSwitch(this);
-    body()->addWidget(toggleRow(tr("Reader Mode"), m_reader, this));
+    body()->addWidget(toggleRow(tr("Hide Shorts & Distractions"), m_hide, this));
+    body()->addWidget(toggleRow(tr("Custom Clean Font"), m_font, this));
+    body()->addWidget(toggleRow(tr("Force Clean Dark"), m_theme, this));
     body()->addWidget(toggleRow(tr("Custom CSS"), m_css, this));
-    body()->addWidget(toggleRow(tr("Element Zapper"), m_zap, this));
 
     m_cssEdit = new QPlainTextEdit(this);
     m_cssEdit->setPlaceholderText(tr("/* CSS for this site, applied live */\nbody { font-size: 17px; }"));
@@ -203,8 +209,17 @@ BoostsPopover::BoostsPopover(QWidget* owner) : FloatCard(owner, 280) {
     m_cssEdit->setVisible(false);
     body()->addWidget(m_cssEdit);
 
-    auto* reset = new QPushButton(tr("Reset Page"), this);
-    reset->setToolTip(tr("Remove this site's custom CSS and hidden elements"));
+    auto* zap = new QPushButton(tr("Zap Element    Ctrl+Shift+H"), this);
+    zap->setObjectName("BoostZap");
+    zap->setMinimumHeight(36);
+    zap->setToolTip(tr("Click any element on the page to hide it permanently on this site"));
+    body()->addWidget(zap);
+    auto* manage = new QPushButton(tr("Manage Boosts"), this);
+    manage->setFlat(true);
+    auto* reset = new QPushButton(tr("Reset Site to Default"), this);
+    reset->setFlat(true);
+    reset->setToolTip(tr("Remove this site's presets, custom CSS and hidden elements"));
+    body()->addWidget(manage);
     body()->addWidget(reset);
 
     m_save.setSingleShot(true);
@@ -228,35 +243,44 @@ BoostsPopover::BoostsPopover(QWidget* owner) : FloatCard(owner, 280) {
             SiteStore::instance()->setCss(m_host, QString());
         }
     });
-    connect(m_reader, &QAbstractButton::toggled, this, [this](bool on) { if (!m_loading) { emit readerToggled(on); } });
-    connect(m_zap, &QAbstractButton::toggled, this, [this](bool on) {
-        if (m_loading || !on) return;
-        hide();
-        m_zap->setChecked(false);
-        emit zapRequested();
-    });
+    for (auto* t : {m_hide, m_font, m_theme}) connect(t, &QAbstractButton::toggled, this, [this] { applyFlags(); });
+    connect(zap, &QPushButton::clicked, this, [this] { hide(); emit zapRequested(); });
+    connect(manage, &QPushButton::clicked, this, [this] { hide(); emit manageRequested(); });
     connect(reset, &QPushButton::clicked, this, [this] {
         if (m_host.isEmpty()) return;
-        SiteStore::instance()->clearHideRules(m_host);
-        SiteStore::instance()->setCss(m_host, QString());
+        SiteStore::instance()->resetSite(m_host);
         m_loading = true;
         m_cssEdit->clear();
         m_css->setChecked(false);
+        m_hide->setChecked(false); m_font->setChecked(false); m_theme->setChecked(false);
         m_loading = false;
         hide();
     });
 }
 
+void BoostsPopover::applyFlags() {
+    if (m_loading || m_host.isEmpty()) return;
+    int f = 0;
+    if (m_hide->isChecked()) f |= SiteStore::HideDistractions;
+    if (m_font->isChecked()) f |= SiteStore::CleanFont;
+    if (m_theme->isChecked()) f |= SiteStore::ForceDark;
+    SiteStore::instance()->setBoosts(m_host, f);
+}
+
 void BoostsPopover::openFor(const QString& host, bool readerOn, const QPoint& anchor) {
     m_host = host;
     m_loading = true;
-    m_title->setText(tr("Site Boosts · %1").arg(host.isEmpty() ? tr("this page") : host));
-    m_reader->setChecked(readerOn);
+    Q_UNUSED(readerOn);
+    m_title->setText(tr("Site Boosts"));
+    m_host_label->setText(host.isEmpty() ? tr("this page") : host);
+    const int bf = SiteStore::instance()->boosts(host);
+    m_hide->setChecked(bf & SiteStore::HideDistractions);
+    m_font->setChecked(bf & SiteStore::CleanFont);
+    m_theme->setChecked(bf & SiteStore::ForceDark);
     const QString css = SiteStore::instance()->css(host);
     m_css->setChecked(!css.isEmpty());
     m_cssEdit->setPlainText(css);
     m_cssEdit->setVisible(!css.isEmpty());
-    m_zap->setChecked(false);
     m_loading = false;
     showAt(anchor + QPoint(0, 6));
     activateWindow();

@@ -25,23 +25,30 @@ QString Reader::wrap(const QString& title, const QString& site, const QString& b
     static const QString css = res(":/js/reader.css");
     static const QString bar = R"HTML(
 <div id="bar">
+  <span class="chip">Reader Mode</span><span class="sep"></span>
   <button id="fm" title="Smaller text">A&#8722;</button><span class="lbl" id="fs">17</span><button id="fp" title="Larger text">A+</button>
   <span class="sep"></span>
-  <button id="tp" class="on">Paper</button><button id="tw">Pure White</button>
+  <button id="tw" class="tint" title="Light" style="background:#fff"></button><button id="tp" class="tint on" title="Sepia" style="background:#F1E6CF"></button><button id="tg" class="tint" title="Soft Gray" style="background:#D5D8DD"></button>
   <span class="sep"></span>
-  <button id="cp">Copy as Markdown</button>
+  <button id="cp">Copy Markdown</button>
+  <span class="sep"></span>
+  <button id="cl" title="Close Reader Mode">Close Reader Mode (Esc)</button>
 </div>
 <script>
 (function(){
   var root=document.documentElement, fs=17;
   try{ fs=parseInt(localStorage.getItem('sb.reader.fs')||'17',10)||17; }catch(e){}
   function setFs(n){ fs=Math.max(13,Math.min(26,n)); root.style.setProperty('--fs',fs+'px'); document.getElementById('fs').textContent=fs; try{localStorage.setItem('sb.reader.fs',fs);}catch(e){} }
-  function setTheme(t){ root.setAttribute('data-theme',t); document.getElementById('tp').classList.toggle('on',t==='paper'); document.getElementById('tw').classList.toggle('on',t==='white'); }
-  setFs(fs); setTheme('paper');
+  function setTheme(t){ root.setAttribute('data-theme',t); document.getElementById('tp').classList.toggle('on',t==='paper'); document.getElementById('tw').classList.toggle('on',t==='white'); document.getElementById('tg').classList.toggle('on',t==='gray'); try{localStorage.setItem('sb.reader.theme',t);}catch(e){} }
+  var th='paper'; try{ th=localStorage.getItem('sb.reader.theme')||'paper'; }catch(e){}
+  setFs(fs); setTheme(th);
   document.getElementById('fm').onclick=function(){setFs(fs-1)};
   document.getElementById('fp').onclick=function(){setFs(fs+1)};
   document.getElementById('tp').onclick=function(){setTheme('paper')};
   document.getElementById('tw').onclick=function(){setTheme('white')};
+  document.getElementById('tg').onclick=function(){setTheme('gray')};
+  document.getElementById('cl').onclick=function(){ try{ window.chrome.webview.postMessage({type:'closeReader'}); }catch(e){ history.back(); } };
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape'){ document.getElementById('cl').onclick(); } });
   function md(n){
     if(n.nodeType===3) return n.textContent.replace(/\s+/g,' ');
     if(n.nodeType!==1) return '';
@@ -66,7 +73,7 @@ QString Reader::wrap(const QString& title, const QString& site, const QString& b
     var text=('# '+(h?h.textContent:'')+'\n'+md(a)).replace(/\n{3,}/g,'\n\n').trim()+'\n';
     var ta=document.createElement('textarea'); ta.value=text; ta.style.cssText='position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
     try{document.execCommand('copy');}catch(e){} ta.remove();
-    var b=document.getElementById('cp'); b.textContent='Copied'; setTimeout(function(){b.textContent='Copy as Markdown';},1400);
+    var b=document.getElementById('cp'); b.textContent='Copied'; setTimeout(function(){b.textContent='Copy Markdown';},1400);
   };
 })();
 </script>)HTML";

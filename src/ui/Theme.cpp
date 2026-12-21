@@ -248,6 +248,8 @@ QScrollBar:horizontal { height: 0; }
 #SpaceBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
 #AccountBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
 QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 12px; border-top-right-radius: 12px; }
+QPushButton#BoostZap { border: 1px solid %HAIR%; border-radius: 8px; background: %FILL%; text-align: left; padding: 6px 12px; font-weight: 500; }
+QPushButton#BoostZap:hover { background: %FILLHOVER%; }
 QToolButton#Chrome { border: none; border-radius: 8px; padding: 4px; color: %TEXT%; background: transparent; }
 QToolButton#Chrome:hover { background: %FILL%; }
 QToolButton#Chrome:pressed { background: %FILLHOVER%; }
@@ -318,6 +320,8 @@ void Theme::applyWindowEffects(QWidget* w) const {
     DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof dark);
     // Rounded corners (Windows 11)
     const int round = 2; /*DWMWCP_ROUND*/
+    { const COLORREF border = dark ? RGB(0x2A, 0x2D, 0x34) : RGB(0xE5, 0xE7, 0xEB);   // no accent colour bleeds into the frame
+      DwmSetWindowAttribute(hwnd, 34 /*DWMWA_BORDER_COLOR*/, &border, sizeof border); }
     DwmSetWindowAttribute(hwnd, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE*/, &round, sizeof round);
     // Mica backdrop. DWMWA_SYSTEMBACKDROP_TYPE = 38; 2 = Mica, 1 = none.
     const int backdrop = m_mica ? 2 : 1;

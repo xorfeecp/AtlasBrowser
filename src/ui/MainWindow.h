@@ -173,7 +173,11 @@ private:
     bool m_restoring = false;
     QTimer m_rebuildTimer;
     QTimer m_suspendTimer;
-    QTimer m_drawerTimer;
+    QTimer m_drawerTimer;               // polls the cursor while the sidebar is hidden (8px left-edge hover drawer)
+    QWidget* m_drawerHost = nullptr;    // floating frosted card that temporarily carries the sidebar
+    void pollDrawer();
+    void showFloatDrawer();
+    void hideFloatDrawer();
     QTimer m_toastTimer;
 };
 

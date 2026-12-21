@@ -101,15 +101,15 @@ void SegmentedControl::paintEvent(QPaintEvent*) {
 // ----------------------------------------------------------- WindowControls
 WindowControls::WindowControls(QWidget* window, QWidget* parent) : QWidget(parent), m_window(window) {
     auto* lay = new QHBoxLayout(this);
-    lay->setContentsMargins(0, 0, 4, 0);
-    lay->setSpacing(2);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(4);
     auto mk = [this, lay](Theme::Glyph g, const char* name) {
         auto* b = new QToolButton(this);
         b->setObjectName("Chrome");
         b->setProperty("winBtn", name);
         b->setIcon(Theme::instance()->glyph(g, 14));
         b->setIconSize({14, 14});
-        b->setFixedSize(34, 26);
+        b->setFixedSize(28, 28);
         b->setFocusPolicy(Qt::NoFocus);
         lay->addWidget(b);
         return b;

@@ -137,7 +137,7 @@ private:
 AccountBar::AccountBar(QWidget* parent) : QWidget(parent) {
     setObjectName("AccountBar");
     setAttribute(Qt::WA_StyledBackground);
-    setFixedHeight(44);
+    setFixedHeight(48);
     setMouseTracking(true);
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::NoFocus);

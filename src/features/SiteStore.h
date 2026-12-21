@@ -25,6 +25,12 @@ public:
     bool undoLastHideRule(const QString& host);
     void clearHideRules(const QString& host);
 
+    // Site Boosts presets: bit0 hide Shorts & distractions, bit1 clean font, bit2 force light, bit3 force dark.
+    enum Boost { HideDistractions = 1, CleanFont = 2, ForceLight = 4, ForceDark = 8 };
+    int boosts(const QString& host) const { return m_boosts.value(host, 0); }
+    void setBoosts(const QString& host, int flags);
+    void resetSite(const QString& host);       // custom CSS + hidden elements + boost presets
+
     double zoom(const QString& host) const { return m_zoom.value(host, 1.0); }
     void setZoom(const QString& host, double z);
 
@@ -42,6 +48,7 @@ private:
     QHash<QString, QString> m_css;
     QHash<QString, QStringList> m_hide;
     QHash<QString, double> m_zoom;
+    QHash<QString, int> m_boosts;
     int m_revision = 0;
 };
 

@@ -68,6 +68,7 @@ public:
     QVBoxLayout* mediaSlot() const { return m_mediaSlot; }
     void setNavState(bool canBack, bool canForward);
     void openAccountSwitcher();
+    QPoint boostsAnchorGlobal() const;
     void setTopTabsMode(bool on);  // hides the tab list, keeps pins + spaces
 
     // Rebuild from Workspace + the current Space's open tabs.
@@ -93,6 +94,7 @@ signals:
     void tabDragStarted(const QString& tabId);
     void tabDragFinished();
     void settings();
+    void boosts();
     void foldToggled();
     void openPinInSplit(const QString& pinId);
     void favoriteToTab(const QString& pinId);
@@ -115,6 +117,7 @@ private:
     QWidget* m_navRow = nullptr;
     QToolButton* m_back = nullptr;
     QToolButton* m_forward = nullptr;
+    QToolButton* m_boostBtn = nullptr;
     QToolButton* m_foldBtn = nullptr;
     QLabel* m_spaceDot = nullptr;
     QHBoxLayout* m_spaceLay = nullptr;

@@ -58,16 +58,20 @@ public:
     void openFor(const QString& host, bool readerOn, const QPoint& anchorGlobalBottomLeft);
 signals:
     void readerToggled(bool on);
+    void manageRequested();
     void zapRequested();
 private:
     QString m_host;
     QLabel* m_title;
-    ToggleSwitch* m_reader;
+    QLabel* m_host_label;
+    ToggleSwitch* m_hide;
+    ToggleSwitch* m_font;
+    ToggleSwitch* m_theme;      // force clean light/dark: off / dark when on (light is the page default)
     ToggleSwitch* m_css;
-    ToggleSwitch* m_zap;
     QPlainTextEdit* m_cssEdit;
     QTimer m_save;
     bool m_loading = false;
+    void applyFlags();
 };
 
 // Download progress list, floating at the top-right of the page.

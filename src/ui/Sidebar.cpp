@@ -278,21 +278,20 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_navRow->setFixedHeight(28);
     auto* nav = new QHBoxLayout(m_navRow);
     nav->setContentsMargins(0, 0, 0, 0);
-    nav->setSpacing(2);
+    nav->setSpacing(6);
     m_back = chromeButton(Theme::Back, tr("Back (Alt+Left)"), m_navRow);
     m_forward = chromeButton(Theme::Forward, tr("Forward (Alt+Right)"), m_navRow);
     auto* reloadBtn = chromeButton(Theme::Refresh, tr("Reload (F5)"), m_navRow);
-    auto* settingsBtn = chromeButton(Theme::Settings, tr("Settings (Ctrl+,)"), m_navRow);
+    m_boostBtn = chromeButton(Theme::Boost, tr("Site Boosts"), m_navRow);
     m_foldBtn = chromeButton(Theme::Sidebar, tr("Fold sidebar (Ctrl+S)"), m_navRow);
     nav->addWidget(m_foldBtn);
-    nav->addSpacing(4);
     nav->addWidget(m_back); nav->addWidget(m_forward); nav->addWidget(reloadBtn);
     nav->addStretch();
-    nav->addWidget(settingsBtn);
+    nav->addWidget(m_boostBtn);
     connect(m_back, &QToolButton::clicked, this, &Sidebar::back);
     connect(m_forward, &QToolButton::clicked, this, &Sidebar::forward);
     connect(reloadBtn, &QToolButton::clicked, this, &Sidebar::reload);
-    connect(settingsBtn, &QToolButton::clicked, this, &Sidebar::settings);
+    connect(m_boostBtn, &QToolButton::clicked, this, &Sidebar::boosts);
     connect(m_foldBtn, &QToolButton::clicked, this, &Sidebar::foldToggled);
     m_root->addWidget(m_navRow);
 
@@ -400,6 +399,10 @@ void Sidebar::setTopTabsMode(bool on) {
     m_topTabs = on;
     m_navRow->setVisible(!on);
     m_newTabBtn->setVisible(!on);
+}
+
+QPoint Sidebar::boostsAnchorGlobal() const {
+    return m_boostBtn ? m_boostBtn->mapToGlobal(QPoint(0, m_boostBtn->height())) : QPoint();
 }
 
 void Sidebar::setExpandedWidth(int w) {
