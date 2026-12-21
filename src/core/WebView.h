@@ -1,6 +1,7 @@
 #pragma once
 #include "core/ComUtil.h"
 #include <QWidget>
+#include <QStringList>
 #include <QTimer>
 #include <QRect>
 #include <QUrl>
@@ -62,6 +63,9 @@ public:
 
     using JsonCallback = std::function<void(const QString& json)>;
     void executeScript(const QString& js, JsonCallback cb = {});
+    // Runs `js` at the start of every document this view loads (before the page's own scripts); may be called
+    // before the controller exists (it is registered as soon as it does).
+    void addDocumentScript(const QString& js);
     void callDevTools(const QString& method, const QJsonObject& params, JsonCallback cb);
     void openDevTools();
 
@@ -87,6 +91,8 @@ public:
     int activeDownloads() const { return m_activeDownloads; }
     // Cancel a download started by any view (id from downloadStarted). False when it is unknown or already done.
     static bool cancelDownload(const QString& id);
+    static bool pauseDownload(const QString& id);
+    static bool resumeDownload(const QString& id);
 
     // Chrome Web Store compatibility: on chromewebstore.google.com the view presents a plain desktop Chrome
     // User-Agent (no "Edg/") so the store enables "Add to Chrome"; everywhere else the runtime's own UA is used,
@@ -149,6 +155,7 @@ signals:
     void downloadStarted(const QString& id, const QString& fileName, qint64 totalBytes, const QString& sourceUrl);
     void downloadProgress(const QString& id, qint64 received, qint64 total);
     void downloadFinished(const QString& id, bool ok, const QString& path);
+    void downloadPaused(const QString& id, bool paused);
 
 protected:
     void resizeEvent(QResizeEvent*) override;
@@ -198,6 +205,7 @@ private:
     QUrl m_crashedUrl;               // set while the crash card is shown: the URL "Reload" brings back
     QString m_defaultUA;             // the runtime's own User-Agent, restored when leaving the Web Store
     bool m_storeUA = false;
+    QStringList m_extraScripts;
 };
 
 } // namespace sb

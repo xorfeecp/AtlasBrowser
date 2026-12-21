@@ -1,0 +1,44 @@
+:root { --bg:#F6F1E7; --page:#FBF7EE; --fg:#1d1d1f; --muted:#6e6e73; --rule:#e6e0d2; --link:#4F46E5; --fs:17px; }
+html[data-theme="white"] { --bg:#FFFFFF; --page:#FFFFFF; --rule:#ECECEF; }
+html[data-theme="paper"] { --bg:#F6EFE2; --rule:#e6e0d2; }
+html[data-theme="gray"] { --bg:#F3F4F6; --page:#F3F4F6; --rule:#DADCE0; }
+@media (prefers-color-scheme: dark) { html[data-theme="auto-dark"] { --bg:#16161a; --page:#1c1c21; --fg:#e9e9ec; --muted:#9a9aa2; --rule:#2a2a2f; --link:#9aa0ff; } }
+html { background: var(--bg); }
+body { margin: 0 auto; padding: 20px 28px 120px; max-width: 680px; box-sizing: content-box; color: var(--fg);
+       font: var(--fs)/1.65 "Inter", "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; letter-spacing: -0.01em; }
+header { margin-bottom: 36px; padding-bottom: 22px; border-bottom: 1px solid var(--rule); }
+.site { font: 600 12px/1 "Inter", "Segoe UI", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1.title { font: 700 38px/1.15 "Plus Jakarta Sans", "Segoe UI", sans-serif; letter-spacing: -0.03em; margin: 14px 0 10px; }
+.byline { font: 14px/1.4 "Inter", "Segoe UI", sans-serif; color: var(--muted); }
+.badge { display:inline-block; margin-left:8px; padding:2px 8px; border:1px solid var(--rule); border-radius:999px; font-size:11px; }
+h2, h3, h4 { font-family: "Plus Jakarta Sans", "Segoe UI", sans-serif; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 1.8em 0 .6em; }
+a { color: var(--link); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--link) 35%, transparent); }
+img, picture { max-width: 100%; height: auto; border-radius: 10px; display: block; margin: 1.6em auto; }
+figcaption { font: 13px/1.4 "Inter", "Segoe UI", sans-serif; color: var(--muted); text-align: center; }
+blockquote { margin: 1.4em 0; padding-left: 18px; border-left: 2px solid var(--rule); color: var(--muted); }
+pre, code { font: 14px/1.5 "Cascadia Code", Consolas, monospace; }
+pre { background: color-mix(in srgb, var(--fg) 6%, transparent); padding: 14px 16px; border-radius: 10px; overflow: auto; }
+:not(pre) > code { background: color-mix(in srgb, var(--fg) 7%, transparent); padding: 1px 5px; border-radius: 5px; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+td, th { border-bottom: 1px solid var(--rule); padding: 6px 8px; text-align: left; }
+hr { border: 0; border-top: 1px solid var(--rule); margin: 2.2em 0; }
+#bar { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 10;
+       display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; height: 40px; box-sizing: border-box;
+       padding: 4px 12px; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 999px;
+       box-shadow: 0 6px 24px rgba(15,23,42,.10), 0 1px 2px rgba(15,23,42,.06);
+       font: 500 13px "Inter", "Segoe UI", sans-serif; color: #111827; user-select: none; }
+#bar button { all: unset; cursor: pointer; height: 28px; padding: 0 10px; border-radius: 8px; display: inline-flex;
+              align-items: center; gap: 6px; color: #374151; white-space: nowrap; flex-shrink: 0; }
+#bar button:hover { background: #F3F4F6; }
+#bar .sq { border: 1px solid #E5E7EB; padding: 0 8px; height: 24px; font-size: 12px; }
+#bar .sep { width: 1px; height: 18px; background: #E5E7EB; flex-shrink: 0; }
+#bar .lbl { color: #6B7280; font-size: 12px; min-width: 18px; text-align: center; }
+#bar .chip { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #111827; padding: 0 4px; background: none; }
+#bar .chip svg, #bar button svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#bar button.tint { width: 20px; height: 20px; min-width: 20px; padding: 0; border-radius: 50%; flex-shrink: 0;
+                   box-sizing: border-box; border: 1px solid #D1D5DB; }
+#bar button.tint.on { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3.5px #111827; }
+#bar #cl { background: #F3F4F6; }
+#bar #cl:hover { background: #E5E7EB; }
+article { padding-top: 0; }
+header { padding-top: 76px; }

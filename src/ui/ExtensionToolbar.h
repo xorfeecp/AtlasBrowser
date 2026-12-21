@@ -2,6 +2,7 @@
 #include <QPointer>
 #include <QUrl>
 #include <QWidget>
+#include <QTimer>
 #include <functional>
 
 class QHBoxLayout;
@@ -16,6 +17,16 @@ class WebView;
 // ICoreWebView2Environment and user-data folder, and chrome.storage / runtime messaging reach the extension's
 // background worker. The frame sizes itself to the popup's content (25..800 x 25..600 px, like Chrome) and closes on
 // Esc, a click elsewhere or when Atlas loses focus.
+//
+// Lifecycle (redesign): the popup's own content runs in a WebView2 child window that belongs to another process, so
+// Qt's idea of focus and "application active" is unreliable for it (clicking inside the popup used to read as focus
+// leaving the app and closed it). The popup now closes only on Esc, window.close(), a click on another Atlas
+// surface, or when Windows' foreground window is neither the popup nor something it owns (a file picker, an alert).
+// That check runs on a 150 ms poll with a short grace period after opening.
+//
+// Active tab: in WebView2 every WebView counts as its own tab, so inside a popup chrome.tabs.query({active: true,
+// currentWindow: true}) used to return the popup itself and the extension acted on the wrong "page". A document
+// script in the popup answers that query with the tab showing the page the user was on.
 class ExtensionPopupHost : public QWidget {
     Q_OBJECT
 public:
@@ -23,6 +34,10 @@ public:
     static void closeAll();
     static bool isOpenFor(const QUrl& url);
     static inline std::function<void(const QUrl&)> openUrlHandler;   // links the popup opens become normal tabs
+    static inline std::function<QUrl()> activePageProvider;           // the page the popup acts on
+    static ExtensionPopupHost* current();                             // tests / diagnostics
+    WebView* view() const { return m_view; }
+    static QString activeTabShim(const QUrl& pageUrl);
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
@@ -34,6 +49,10 @@ private:
     ExtensionPopupHost(const QString& profileId, const QUrl& url, QWidget* owner);
     void fitToContent();
     void place();
+    void pollForeground();
+    QTimer* m_fgPoll = nullptr;
+    qint64 m_openedAt = 0;
+    int m_awayTicks = 0;
     WebView* m_view = nullptr;
     QUrl m_url;
     QRect m_anchor;

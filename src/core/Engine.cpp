@@ -1,4 +1,5 @@
 #include "core/Engine.h"
+#include "app/Paths.h"
 #include <QSet>
 #include <windows.h>
 #include <psapi.h>
@@ -69,11 +70,8 @@ Engine* Engine::instance() {
 }
 
 QString Engine::dataRoot() {
-    // %LOCALAPPDATA%\Atlas  (GenericDataLocation == %LOCALAPPDATA% on Windows)
-    const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    QDir d(base + "/Atlas");
-    d.mkpath(".");
-    return QDir::toNativeSeparators(d.absolutePath());
+    // %LOCALAPPDATA%\Atlas  (GenericDataLocation == %LOCALAPPDATA% on Windows), shared with the classic Atlas.exe.
+    return Paths::dataRoot();
 }
 
 // Recursive copy used when the old folder can't simply be renamed (a file is still open). Caches are skipped: they are
@@ -192,6 +190,27 @@ void Engine::withEnvironment(const QString& profileId, EnvCallback callback) {
         st.creating = false;
         st.waiting.clear();
     }
+}
+
+QList<unsigned long> Engine::processIds() const {
+    QSet<DWORD> pids{GetCurrentProcessId()};
+    for (auto it = m_envs.cbegin(); it != m_envs.cend(); ++it) {
+        auto env8 = it->env.as<ICoreWebView2Environment8>();
+        if (!env8) continue;
+        ComPtr<ICoreWebView2ProcessInfoCollection> list;
+        if (FAILED(env8->GetProcessInfos(list.put())) || !list) continue;
+        UINT32 n = 0;
+        list->get_Count(&n);
+        for (UINT32 i = 0; i < n; ++i) {
+            ComPtr<ICoreWebView2ProcessInfo> info;
+            INT32 pid = 0;
+            if (SUCCEEDED(list->GetValueAtIndex(i, info.put())) && info && SUCCEEDED(info->get_ProcessId(&pid)) && pid > 0)
+                pids.insert(DWORD(pid));
+        }
+    }
+    QList<unsigned long> out;
+    for (DWORD p : pids) out << p;
+    return out;
 }
 
 quint64 Engine::memoryUsageBytes() const {

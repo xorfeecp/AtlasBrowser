@@ -1,0 +1,186 @@
+#include "ui/design/Notifications.h"
+#include "ui/Theme.h"
+#include <QEvent>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPainter>
+#include <QPropertyAnimation>
+#include <QPushButton>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace sb {
+
+static Theme::Glyph glyphFor(Notice::Kind k) {
+    switch (k) {
+    case Notice::Performance: return Theme::Leaf;
+    case Notice::Update: return Theme::Download;
+    case Notice::Success: return Theme::Check;
+    case Notice::Warning: return Theme::Shield;
+    case Notice::Restart: return Theme::Refresh;
+    default: return Theme::Sparkle;
+    }
+}
+
+static QColor tintFor(Notice::Kind k) {
+    auto* th = Theme::instance();
+    switch (k) {
+    case Notice::Performance:
+    case Notice::Success: return th->palette().success;
+    case Notice::Warning: return th->palette().warning;
+    default: return th->accent();
+    }
+}
+
+NoticeCard::NoticeCard(QWidget* owner, const Notice& n) : FloatCard(owner, 340, false), m_id(n.id), m_kind(n.kind) {
+    setAttribute(Qt::WA_ShowWithoutActivating);
+    setCardMargins(16, 14, 12, 14);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(12);
+    auto* icon = new QLabel(this);
+    icon->setFixedSize(32, 32);
+    const QColor tint = tintFor(n.kind);
+    QPixmap pm(64, 64);
+    pm.setDevicePixelRatio(2);
+    pm.fill(Qt::transparent);
+    {
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        QColor bg = tint;
+        bg.setAlpha(Theme::instance()->dark() ? 60 : 34);
+        p.setPen(Qt::NoPen);
+        p.setBrush(bg);
+        p.drawEllipse(QRectF(0, 0, 32, 32));
+        Theme::drawGlyph(p, glyphFor(n.kind), QRectF(8, 8, 16, 16), tint);
+    }
+    icon->setPixmap(pm);
+    row->addWidget(icon, 0, Qt::AlignTop);
+    auto* col = new QVBoxLayout;
+    col->setSpacing(3);
+    auto* title = new QLabel(n.title, this);
+    title->setFont(Theme::instance()->uiFont(14, QFont::DemiBold));
+    title->setWordWrap(true);
+    col->addWidget(title);
+    if (!n.text.isEmpty()) {
+        auto* text = new QLabel(n.text, this);
+        text->setObjectName("Sub");
+        text->setWordWrap(true);
+        col->addWidget(text);
+    }
+    if (!n.actions.isEmpty()) {
+        auto* btns = new QHBoxLayout;
+        btns->setSpacing(8);
+        btns->setContentsMargins(0, 8, 0, 0);
+        for (const Notice::Action& a : n.actions) {
+            auto* b = new QPushButton(a.label, this);
+            b->setObjectName(a.primary ? "Primary" : "Secondary");
+            b->setCursor(Qt::PointingHandCursor);
+            auto run = a.run;
+            connect(b, &QPushButton::clicked, this, [this, run] {
+                closeAnimated();
+                if (run) run();
+            });
+            btns->addWidget(b);
+        }
+        btns->addStretch(1);
+        col->addLayout(btns);
+    }
+    row->addLayout(col, 1);
+    auto* x = new QToolButton(this);
+    x->setObjectName("Chrome");
+    x->setIcon(Theme::instance()->glyph(Theme::Close, 14));
+    x->setFixedSize(24, 24);
+    x->setToolTip(tr("Close"));
+    auto onClose = n.onClose;
+    connect(x, &QToolButton::clicked, this, [this, onClose] {
+        closeAnimated();
+        if (onClose) onClose();
+    });
+    row->addWidget(x, 0, Qt::AlignTop);
+    body()->addLayout(row);
+    if (n.timeoutMs > 0) {
+        m_timer.setSingleShot(true);
+        m_timer.setInterval(n.timeoutMs);
+        connect(&m_timer, &QTimer::timeout, this, &NoticeCard::closeAnimated);
+        m_timer.start();
+    }
+    adjustSize();
+}
+
+void NoticeCard::paintEvent(QPaintEvent* e) {
+    QPainter p(this);
+    paintCard(p, cardRect(), Theme::instance()->metrics().radiusLg);
+    Q_UNUSED(e);
+}
+
+void NoticeCard::closeAnimated() {
+    const int ms = Theme::instance()->motion(140);
+    if (ms <= 0) { hide(); emit closed(); deleteLater(); return; }
+    auto* a = new QPropertyAnimation(this, "windowOpacity", this);
+    a->setDuration(ms);
+    a->setStartValue(windowOpacity());
+    a->setEndValue(0.0);
+    connect(a, &QPropertyAnimation::finished, this, [this] { hide(); emit closed(); deleteLater(); });
+    a->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+// ----------------------------------------------------------------------------------- center
+NotificationCenter::NotificationCenter(QWidget* window) : QObject(window), m_window(window) {
+    window->installEventFilter(this);
+}
+
+bool NotificationCenter::eventFilter(QObject* o, QEvent* e) {
+    switch (e->type()) {
+    case QEvent::Move: case QEvent::Resize: case QEvent::WindowStateChange: case QEvent::Show: case QEvent::Hide:
+        QTimer::singleShot(0, this, &NotificationCenter::relayout);
+        break;
+    default: break;
+    }
+    return QObject::eventFilter(o, e);
+}
+
+void NotificationCenter::post(const Notice& n) {
+    if (!n.id.isEmpty()) dismiss(n.id);
+    auto* card = new NoticeCard(m_window, n);
+    m_cards.prepend(card);
+    connect(card, &NoticeCard::closed, this, [this] { QTimer::singleShot(0, this, &NotificationCenter::relayout); });
+    relayout();
+    const int ms = Theme::instance()->motion(180);
+    card->setWindowOpacity(ms > 0 ? 0.0 : 1.0);
+    card->show();
+    if (ms > 0) {
+        auto* a = new QPropertyAnimation(card, "windowOpacity", card);
+        a->setDuration(ms);
+        a->setStartValue(0.0);
+        a->setEndValue(1.0);
+        a->setEasingCurve(QEasingCurve::OutCubic);
+        a->start(QAbstractAnimation::DeleteWhenStopped);
+    }
+}
+
+void NotificationCenter::dismiss(const QString& id) {
+    for (auto& c : m_cards) if (c && c->id() == id) { c->hide(); c->deleteLater(); }
+    m_cards.removeIf([](const QPointer<NoticeCard>& c) { return !c || c->isHidden(); });
+    relayout();
+}
+
+bool NotificationCenter::isShowing(const QString& id) const {
+    for (const auto& c : m_cards) if (c && c->isVisible() && c->id() == id) return true;
+    return false;
+}
+
+void NotificationCenter::relayout() {
+    m_cards.removeIf([](const QPointer<NoticeCard>& c) { return !c; });
+    const QRect area = anchorRect ? anchorRect() : m_window->geometry();
+    int y = area.top() - 2;
+    for (const auto& c : m_cards) {
+        if (!c) continue;
+        c->adjustSize();
+        const QPoint tl(area.right() - c->width() + 2, y);
+        c->move(tl);
+        y += c->height() - 20;          // cards overlap their transparent shadow margins
+        if (m_window->isMinimized() || !m_window->isVisible()) c->hide(); else if (!c->isVisible()) c->show();
+    }
+}
+
+} // namespace sb

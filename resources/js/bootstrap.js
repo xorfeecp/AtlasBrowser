@@ -2,6 +2,9 @@
 // Talks to the host through chrome.webview.postMessage({type: ...}).
 (function () {
   if (window.__sbBoot || !window.chrome || !chrome.webview) return;
+  // Extension pages (popups, options, background pages) belong to the extension: no Peek, link, zoom, media or
+  // password hooks there. They changed how extension UIs behave (Shift/Ctrl+click, Enter in password fields).
+  if (location.protocol === 'chrome-extension:' || location.protocol === 'devtools:') return;
   window.__sbBoot = true;
   var post = function (m) { try { chrome.webview.postMessage(m); } catch (e) {} };
   var isTop = window.top === window;

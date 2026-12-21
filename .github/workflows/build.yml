@@ -17,46 +17,122 @@ jobs:
           arch: win64_msvc2022_64
           cache: true
       - uses: ilammy/msvc-dev-cmd@v1
-      - name: Configure and build
+      - name: Configure and build (Atlas.exe, AtlasBrowser-Redesign.exe, tests)
         shell: cmd
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSB_COMMIT=%GITHUB_SHA%
           cmake --build build
+
+      - name: Unit tests
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $env:PATH = "$(Split-Path (Get-Command windeployqt).Source);$env:PATH"
+          ctest --test-dir build -R "^tst_" --output-on-failure
+
       - name: Bundle Qt
         shell: pwsh
         run: |
-          New-Item -ItemType Directory dist | Out-Null
-          Copy-Item build\Atlas.exe dist\
-          Get-ChildItem build -Filter WebView2Loader.dll -Recurse | Select-Object -First 1 | Copy-Item -Destination dist\ -ErrorAction SilentlyContinue
-          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist\Atlas.exe
-          # Icons are Lucide SVGs: QtSvg + the SVG icon engine / image format plugins must ship with the exe.
           $qtBin = Split-Path (Get-Command windeployqt).Source
           $qtPlugins = Join-Path (Split-Path $qtBin) 'plugins'
-          if (-not (Test-Path dist\Qt6Svg.dll)) { Copy-Item (Join-Path $qtBin 'Qt6Svg.dll') dist\ }
-          foreach ($pair in @(@('iconengines','qsvgicon.dll'), @('imageformats','qsvg.dll'))) {
-            $dir = Join-Path dist $pair[0]
-            if (-not (Test-Path (Join-Path $dir $pair[1]))) {
-              New-Item -ItemType Directory -Force $dir | Out-Null
-              Copy-Item (Join-Path (Join-Path $qtPlugins $pair[0]) $pair[1]) $dir
+          foreach ($pair in @(@('dist-classic', 'Atlas.exe'), @('dist-redesign', 'AtlasBrowser-Redesign.exe'))) {
+            $dist = $pair[0]; $exe = $pair[1]
+            New-Item -ItemType Directory $dist | Out-Null
+            Copy-Item (Join-Path build $exe) $dist\
+            Get-ChildItem build -Filter WebView2Loader.dll | Select-Object -First 1 | Copy-Item -Destination $dist\
+            windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw (Join-Path $dist $exe)
+            # Icons are Lucide SVGs: QtSvg + the SVG icon engine / image format plugins must ship with the exe.
+            if (-not (Test-Path (Join-Path $dist 'Qt6Svg.dll'))) { Copy-Item (Join-Path $qtBin 'Qt6Svg.dll') $dist\ }
+            foreach ($p in @(@('iconengines','qsvgicon.dll'), @('imageformats','qsvg.dll'))) {
+              $dir = Join-Path $dist $p[0]
+              if (-not (Test-Path (Join-Path $dir $p[1]))) {
+                New-Item -ItemType Directory -Force $dir | Out-Null
+                Copy-Item (Join-Path (Join-Path $qtPlugins $p[0]) $p[1]) $dir
+              }
             }
+            foreach ($f in @($exe, 'Qt6Svg.dll', 'iconengines\qsvgicon.dll', 'imageformats\qsvg.dll', 'platforms\qwindows.dll', 'WebView2Loader.dll')) {
+              if (-not (Test-Path (Join-Path $dist $f))) { throw "Missing from $dist : $f" }
+            }
+            Write-Host "$dist bundled"
           }
-          foreach ($f in @('Qt6Svg.dll', 'iconengines\qsvgicon.dll', 'imageformats\qsvg.dll', 'platforms\qwindows.dll', 'WebView2Loader.dll')) {
-            if (-not (Test-Path (Join-Path dist $f))) { throw "Missing from the bundle: $f" }
-            Write-Host "bundled: $f"
+
+      - name: WebView2 runtime present?
+        id: wv2
+        shell: pwsh
+        run: |
+          $keys = @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+                    'HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}')
+          $v = $null
+          foreach ($k in $keys) { if (Test-Path $k) { $v = (Get-ItemProperty $k).pv } }
+          if (-not $v) {
+            Write-Host "Installing the Evergreen WebView2 runtime"
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile wv2setup.exe
+            Start-Process .\wv2setup.exe -ArgumentList '/silent','/install' -Wait
+            foreach ($k in $keys) { if (Test-Path $k) { $v = (Get-ItemProperty $k).pv } }
           }
-      - name: Build installer
+          Write-Host "WebView2 runtime: $v"
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Extension tests (real WebView2 engine)
+        continue-on-error: true
+        shell: pwsh
+        env:
+          WV2: ${{ steps.wv2.outputs.version }}
+        run: |
+          $harness = 'build\tests\extensions'
+          Copy-Item dist-redesign\*.dll $harness\ -ErrorAction SilentlyContinue
+          Copy-Item -Recurse -Force dist-redesign\platforms $harness\
+          $report = Join-Path $pwd 'extension-report.json'
+          $data = Join-Path $env:RUNNER_TEMP 'atlas-ext-data'
+          # Phase 1: install, run, popup, disable/enable, profiles, remove/reinstall. Phase 2: a fresh process (restart).
+          $p = Start-Process "$harness\atlas_extension_tests.exe" -ArgumentList "--phase=1","--report=$report","--data-dir=$data","--fixtures=$pwd\tests\extensions\fixtures" -PassThru -Wait
+          $p2 = Start-Process "$harness\atlas_extension_tests.exe" -ArgumentList "--phase=2","--report=$report","--data-dir=$data" -PassThru -Wait
+          "## Extension tests (WebView2 $env:WV2)" >> $env:GITHUB_STEP_SUMMARY
+          if (Test-Path $report) {
+            Get-Content $report | Write-Host
+            $r = Get-Content $report | ConvertFrom-Json
+            foreach ($c in $r.checks) { "- $(if ($c.ok) {'PASS'} else {'FAIL'}) **$($c.name)**: $($c.detail)" >> $env:GITHUB_STEP_SUMMARY }
+          } else { "- the harness produced no report (exit $($p.ExitCode))" >> $env:GITHUB_STEP_SUMMARY }
+          if ($p.ExitCode -ne 0 -or $p2.ExitCode -ne 0) { exit 1 }
+
+      - name: Smoke test, shared data and launch-order lock (both executables)
+        continue-on-error: true
+        shell: pwsh
+        run: ./tests/smoke/run-smoke.ps1 -Classic dist-classic\Atlas.exe -Redesign dist-redesign\AtlasBrowser-Redesign.exe -Out smoke-report.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: |
+            extension-report.json
+            smoke-*.json
+            smoke-*.png
+          if-no-files-found: ignore
+
+      - name: Build installers
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
-      - name: Keep the old download name working
-        shell: pwsh
-        run: Copy-Item out\Atlas-Setup.exe out\SearchBrowser-Setup.exe
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer_redesign.iss
+          Copy-Item out\Atlas-Setup.exe out\SearchBrowser-Setup.exe     # keep the old download name working
+          Compress-Archive -Path dist-redesign\* -DestinationPath out\AtlasBrowser-Redesign-portable.zip
+          Get-ChildItem out | Format-Table Name, Length
+
       - uses: actions/upload-artifact@v4
         with:
           name: Atlas-Setup
           path: out/Atlas-Setup.exe
-      - name: Publish release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atlas-Redesign-Setup
+          path: |
+            out/Atlas-Redesign-Setup.exe
+            out/AtlasBrowser-Redesign-portable.zip
+
+      - name: Publish classic release (unchanged asset names)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -65,3 +141,19 @@ jobs:
           files: |
             out/Atlas-Setup.exe
             out/SearchBrowser-Setup.exe
+
+      # The redesign has its own release, so the classic build's updater never offers it.
+      - name: Publish redesign release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: redesign-latest
+          name: Atlas Redesign (latest build)
+          prerelease: true
+          body: |
+            Built from commit ${{ github.sha }}
+
+            Atlas Redesign installs beside Atlas and shares its data (bookmarks, history, Spaces, Profiles, extensions).
+            Only one of the two can run at a time.
+          files: |
+            out/Atlas-Redesign-Setup.exe
+            out/AtlasBrowser-Redesign-portable.zip

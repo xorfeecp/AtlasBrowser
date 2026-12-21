@@ -4,6 +4,7 @@
 #include <QVariantList>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include "storage/Migrations.h"
 
 namespace sb {
 
@@ -28,8 +29,15 @@ public:
 
     static QString newId(); // short random id for rows
 
+    // Result of the schema migration run at open() (backup path, versions, error).
+    static const Migrations::Report& migrationReport() { return s_report; }
+    static Migrations::Report runMigrations();
+    static void close();
+
 private:
     static void migrate();
+    static void createBaseSchema();
+    static Migrations::Report s_report;
 };
 
 } // namespace sb

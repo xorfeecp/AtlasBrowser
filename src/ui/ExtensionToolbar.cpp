@@ -18,6 +18,8 @@
 #include <QVBoxLayout>
 #include <QWindow>
 #include <algorithm>
+#include <QJsonDocument>
+#include <windows.h>
 
 namespace sb {
 
@@ -41,6 +43,7 @@ ExtensionPopupHost::ExtensionPopupHost(const QString& profileId, const QUrl& url
     o.initialUrl = url;
     o.fixedZoom = true;
     m_view = new WebView(std::move(o), this);
+    if (activePageProvider) m_view->addDocumentScript(activeTabShim(activePageProvider()));
     m_view->setCornerRadius(10);
     lay->addWidget(m_view);
     m_view->setAcceleratorOverride([this](const QKeySequence& k) {
@@ -61,15 +64,11 @@ ExtensionPopupHost::ExtensionPopupHost(const QString& profileId, const QUrl& url
         QTimer::singleShot(0, this, &QWidget::close);
     });
     qApp->installEventFilter(this);
-    connect(qApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow* w) {
-        if (!isVisible() || !w) return;
-        QWindow* top = w;
-        while (top->parent()) top = top->parent();
-        if (top != windowHandle()) close();
-    });
-    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState s) {
-        if (s != Qt::ApplicationActive) close();
-    });
+    m_openedAt = QDateTime::currentMSecsSinceEpoch();
+    m_fgPoll = new QTimer(this);
+    m_fgPoll->setInterval(150);
+    connect(m_fgPoll, &QTimer::timeout, this, &ExtensionPopupHost::pollForeground);
+    m_fgPoll->start();
     resize(m_content + QSize(2 * (kShadow + 1), 2 * (kShadow + 1)));
 }
 
@@ -92,6 +91,71 @@ void ExtensionPopupHost::open(const QString& profileId, const QUrl& popupUrl, co
 }
 
 void ExtensionPopupHost::closeAll() { if (g_popup) g_popup->close(); }
+ExtensionPopupHost* ExtensionPopupHost::current() { return g_popup; }
+
+// Is `fg` the popup, or a window it owns (alert, file picker, permission prompt)?
+static bool belongsToPopup(HWND fg, HWND popup) {
+    for (HWND h = fg; h; h = GetWindow(h, GW_OWNER))
+        if (h == popup || GetAncestor(h, GA_ROOT) == popup) return true;
+    return false;
+}
+
+void ExtensionPopupHost::pollForeground() {
+    if (!isVisible()) return;
+    if (QDateTime::currentMSecsSinceEpoch() - m_openedAt < 450) return;      // activation is still settling
+    const HWND popup = reinterpret_cast<HWND>(winId());
+    const HWND fg = GetForegroundWindow();
+    bool away = fg && !belongsToPopup(fg, popup);
+    if (away) {
+        // A dialog the extension opened lives in the WebView2 browser process and may not be owned by us yet.
+        DWORD pid = 0;
+        GetWindowThreadProcessId(fg, &pid);
+        const HWND ownerTop = m_owner ? reinterpret_cast<HWND>(m_owner->window()->winId()) : nullptr;
+        if (fg != ownerTop && pid != GetCurrentProcessId()) {
+            wchar_t cls[64] = {};
+            GetClassNameW(fg, cls, 64);
+            if (QString::fromWCharArray(cls) == QLatin1String("#32770")) away = false;   // standard dialog box
+        }
+    }
+    m_awayTicks = away ? m_awayTicks + 1 : 0;
+    if (m_awayTicks >= 2) close();                                           // ~300 ms away: the user moved on
+}
+
+// chrome.tabs.query({active:true, currentWindow|lastFocusedWindow:true}) from the popup -> the page's tab.
+QString ExtensionPopupHost::activeTabShim(const QUrl& pageUrl) {
+    const QByteArray target = QJsonDocument(QJsonArray{pageUrl.toString(QUrl::FullyEncoded)}).toJson(QJsonDocument::Compact);
+    return QStringLiteral(R"JS((function(){
+  try {
+    if (location.protocol !== 'chrome-extension:' || !self.chrome || !chrome.tabs || !chrome.tabs.query) return;
+    var target = %1[0];
+    var origQuery = chrome.tabs.query.bind(chrome.tabs);
+    var asks = function (q) { return q && q.active === true && (q.currentWindow === true || q.lastFocusedWindow === true); };
+    var originOf = function (u) { try { return new URL(u).origin; } catch (e) { return ''; } };
+    var pick = function (all) {
+      var mine = location.href;
+      all = (all || []).filter(function (t) { return t && t.url !== mine && (t.url || '').indexOf(location.origin) !== 0; });
+      var exact = all.filter(function (t) { return t.url === target || t.pendingUrl === target; });
+      if (exact.length) return [exact[exact.length - 1]];
+      var o = originOf(target);
+      var same = all.filter(function (t) { return o && originOf(t.url) === o; });
+      return same.length ? [same[same.length - 1]] : [];
+    };
+    var query = function (q, cb) {
+      if (!asks(q)) return origQuery.apply(null, arguments);
+      var p = new Promise(function (resolve) {
+        origQuery({}, function (all) {
+          var hit = pick(all);
+          if (hit.length) resolve(hit); else origQuery(q, function (r) { resolve(r || []); });
+        });
+      });
+      if (typeof cb === 'function') { p.then(cb); return; }
+      return p;
+    };
+    chrome.tabs.query = query;
+    window.__atlasActiveTabShim = true;
+  } catch (e) {}
+})();)JS").arg(QString::fromUtf8(target));
+}
 bool ExtensionPopupHost::isOpenFor(const QUrl& url) { return g_popup && g_popup->m_url == url; }
 
 // Chrome sizes an action popup to its content: 25..800 px wide, 25..600 px tall.

@@ -64,6 +64,16 @@ public:
     BrowserTab* newTab(const QUrl& url = {}, bool activate = true, bool inPrivate = false);
     void openUrl(const QUrl& url, bool inNewTab);
 
+    // ---- redesign (MainWindowRedesign.cpp)
+    // CI / QA: start, load a local page, check the data folder, save screenshots, write a JSON report and quit.
+    void runSmokeTest(const QString& reportPath);
+    static inline QString s_smokeShotsDir;
+    static inline qint64 s_processStartMs = 0;
+    static inline int s_smokeHoldSeconds = 0;
+    // Saves the session and starts a new process that waits for this one, then quits (mode switch, updates).
+    void restartAtlas(const QStringList& extraArgs = {});
+    void requestEditionSwitch(int edition = -1);      // -1: open Settings > General
+
 protected:
     void closeEvent(QCloseEvent*) override;
     void changeEvent(QEvent*) override;
@@ -73,6 +83,26 @@ protected:
     void resizeEvent(QResizeEvent*) override;
 
 private:
+    // ---- redesign layer
+    void initRedesign();
+    void applyEditionPresentation();
+    void applyMinorPerf(const QList<int>& actions);
+    void offerOptimisation(const QString& reason, const QList<int>& recommendations);
+    void optimiseNow(const QList<int>& recommendations);
+    void showUpdateNotice();
+    void offerCrashReports();
+    void openLibrary(const QString& page);
+    void openDiagnostics();
+    void intelligenceAction(const QString& action);
+    void saveNamedSession(const QString& name);
+    void registerRedesignCommands();
+    class NotificationCenter* m_notices = nullptr;
+    class UpdateManager* m_updates = nullptr;
+    QPointer<QWidget> m_library;
+    QPointer<QWidget> m_settingsWin;
+    QPointer<QWidget> m_diag;
+    bool m_perfDeferred = false;
+
     // setup
     void buildUi();
     void registerCommands();

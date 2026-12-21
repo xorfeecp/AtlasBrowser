@@ -1,0 +1,63 @@
+#pragma once
+#include <QPixmap>
+#include <QUrl>
+#include <QWidget>
+
+class QFrame;
+class QGridLayout;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QVBoxLayout;
+class QWidget;
+
+namespace sb {
+
+// "Search the Web" start page shown for empty tabs and when the last tab is closed. Pure Qt (no WebView), so it
+// opens instantly and reflows with the window: the column is min(640, width - 48) wide and the quick links re-grid.
+class StartPage : public QWidget {
+    Q_OBJECT
+public:
+    explicit StartPage(QWidget* parent = nullptr);
+    void refresh();            // re-read favourites / theme
+    void focusSearch();
+
+signals:
+    void navigate(const QUrl& url);
+    void action(const QString& id);     // "switcher" | "settings" | "import" | "split"
+
+protected:
+    void resizeEvent(QResizeEvent*) override;
+    void paintEvent(QPaintEvent*) override;
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dropEvent(QDropEvent*) override;
+    void showEvent(QShowEvent*) override;
+
+private:
+    void submit();
+    void rebuildLinks();
+    void applyWidth();
+
+    QWidget* m_col = nullptr;
+    QLabel* m_title = nullptr;
+    QFrame* m_field = nullptr;
+    QLineEdit* m_edit = nullptr;
+    QPushButton* m_google = nullptr;
+    QPushButton* m_youtube = nullptr;
+    QWidget* m_chips = nullptr;
+    QWidget* m_links = nullptr;
+    QGridLayout* m_linkGrid = nullptr;
+    bool m_useYoutube = false;
+    int m_linkCols = 0;
+    QWidget* m_sites = nullptr;          // @yt @gh @wiki @g shortcut chips
+    QPushButton* m_wallBtn = nullptr;
+    QLabel* m_footer = nullptr;
+    QPixmap m_wallPix;                   // custom image wallpaper (cached)
+    QString m_wallKey;
+    void chooseWall();
+public:
+    static void setWallpaper(const QString& key);   // "" | dawn | mist | sand | sage | file:<path>
+    static QString wallpaper();
+};
+
+} // namespace sb

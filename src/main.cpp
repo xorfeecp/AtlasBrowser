@@ -1,47 +1,113 @@
+#include "app/Diagnostics.h"
+#include "app/Edition.h"
+#include "app/Localization.h"
+#include "app/Paths.h"
+#include "app/UpdateManager.h"
 #include "core/AdBlocker.h"
 #include "core/Engine.h"
 #include "features/Search.h"
 #include "features/SiteStore.h"
 #include "model/Workspace.h"
+#include "perf/AdaptivePerformance.h"
 #include "storage/Database.h"
-#include "ui/MainWindow.h"
-#include "ui/Theme.h"
 #include "ui/AtlasLogo.h"
+#include "ui/MainWindow.h"
+#include "ui/Modal.h"
+#include "ui/Theme.h"
+#include "InstanceLock.h"
 
 #include <QApplication>
+#include <QDateTime>
+#include <QTimer>
 #include <QIcon>
-#include "ui/Modal.h"
 #include <QUrl>
 #include <objbase.h>
+#include <shobjidl.h>
+#include <windows.h>
 
 using namespace sb;
 
+// Restart after a mode switch: the new process waits for the old one to finish writing the session first.
+static void waitForParent(const QStringList& args) {
+    for (const QString& a : args) {
+        if (!a.startsWith("--wait-pid=")) continue;
+        const DWORD pid = a.mid(11).toULong();
+        if (HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, pid)) {
+            WaitForSingleObject(h, 15000);
+            CloseHandle(h);
+        }
+    }
+}
+
 int main(int argc, char* argv[]) {
+    const qint64 processStart = QDateTime::currentMSecsSinceEpoch();
     // WebView2 requires a single-threaded apartment on the UI thread.
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    // Own taskbar identity, so Atlas Redesign isn't grouped with (or pinned as) the classic Atlas.
+    SetCurrentProcessExplicitAppUserModelID(L"Atlas.Redesign");
 
     QApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication app(argc, argv);
-    QApplication::setApplicationName("Atlas");
+    QApplication::setApplicationName("Atlas");               // shared data folder name (%LOCALAPPDATA%\Atlas)
+    QApplication::setApplicationDisplayName("Atlas");
     QApplication::setWindowIcon(AtlasLogo::appIcon());
     QApplication::setOrganizationName("Atlas");
     QApplication::setApplicationVersion(SB_VERSION);
     QApplication::setQuitOnLastWindowClosed(false);
 
+    const QStringList flags = app.arguments().mid(1);
+    QString smokeReport, smokeEdition;
+    int smokeHold = 0;
+    for (const QString& a : flags) {
+        if (a.startsWith("--data-dir=")) Paths::setDataRootOverride(a.mid(11));     // tests / portable use
+        if (a.startsWith("--smoke-test=")) smokeReport = a.mid(13);
+        if (a.startsWith("--smoke-edition=")) smokeEdition = a.mid(16);
+        if (a.startsWith("--smoke-shots=")) MainWindow::s_smokeShotsDir = a.mid(14);
+        if (a.startsWith("--smoke-hold=")) smokeHold = a.mid(13).toInt();
+    }
+    MainWindow::s_processStartMs = processStart;
+    waitForParent(flags);
+    Diagnostics::installCrashHandler(SB_VERSION, UpdateManager::buildCommit());
+
     // Coming from SearchBrowser: carry %LOCALAPPDATA%\SearchBrowser over to %LOCALAPPDATA%\Atlas before anything opens it.
     const bool migrated = Engine::migrateLegacyData();
 
+    // Shared data: the classic Atlas.exe and this build must never run at the same time.
+    static atlas::InstanceLock dataLock;
+    const auto lock = dataLock.acquire(Paths::dataRoot(), atlas::InstanceLock::Build::Redesign, true);
+    if (lock != atlas::InstanceLock::Result::Acquired) {
+        if (!smokeReport.isEmpty()) return 3;                          // smoke test: "refused" is the expected outcome
+        if (lock == atlas::InstanceLock::Result::Error) {
+            CustomModalDialog::info(nullptr, "Atlas", QObject::tr("Atlas couldn't lock its data folder:\n%1").arg(dataLock.errorString()));
+            return 1;
+        }
+        const QString what = lock == atlas::InstanceLock::Result::LegacyRunning
+            ? QObject::tr("An older Atlas window is open.") : QObject::tr("Atlas is open.");
+        if (CustomModalDialog::question(nullptr, QObject::tr("Close Atlas first"),
+                what + QObject::tr(" Atlas and Atlas Redesign share your bookmarks, history, Spaces and sign-ins, so only one can "
+                                   "run at a time. Close it, then open Atlas Redesign again."),
+                QObject::tr("Show Atlas")))
+            atlas::InstanceLock::activateOtherBuild(atlas::InstanceLock::Build::Classic);
+        return 0;
+    }
+
     QString error;
     if (!Engine::instance()->initialize(&error)) {
-        sb::CustomModalDialog::info(nullptr, "Atlas", error);
+        CustomModalDialog::info(nullptr, "Atlas", error);
         return 1;
     }
     if (!Database::open(&error)) {
-        sb::CustomModalDialog::info(nullptr, "Atlas", QObject::tr("Can't open the browser database:\n%1").arg(error));
+        CustomModalDialog::info(nullptr, "Atlas", QObject::tr("Can't open the browser database:\n%1").arg(error));
         return 1;
     }
+    // A staged update (downloaded after its deadline) installs now, before any window opens, then reopens Atlas.
+    if (smokeReport.isEmpty() && UpdateManager::applyStagedUpdate()) return 0;
 
+    Localization::install(&app, Database::setting("ui.language").toString());
     if (migrated) Database::setSetting("hasCompletedOnboarding", false);   // existing users see the new tour once
+    EditionManager::instance()->load();                                     // applies a pending mode switch
+    if (!smokeEdition.isEmpty()) EditionManager::instance()->forceForSession(EditionPolicy::fromId(smokeEdition));
+    Diagnostics::setContext("edition", EditionPolicy::id(EditionManager::instance()->edition()));
     Engine::instance()->setExtraBrowserArgs(Database::setting("engine.args").toString());
     Theme::instance()->init();
     Workspace::instance()->load();
@@ -49,14 +115,17 @@ int main(int argc, char* argv[]) {
     SiteStore::instance()->load();
     Search::instance()->load();
     AdBlocker::instance()->start();
+    AdaptivePerformance::instance()->start();
 
     // --private: Guest / InPrivate window (in-memory, nothing saved).  --window: an extra window (torn-off tab).
-    const QStringList flags = app.arguments().mid(1);
     MainWindow::s_privateWindow = flags.contains("--private");
-    MainWindow::s_ephemeral = MainWindow::s_privateWindow || flags.contains("--window");
+    MainWindow::s_ephemeral = MainWindow::s_privateWindow || flags.contains("--window") || !smokeReport.isEmpty() || smokeHold > 0;
+    if (!smokeReport.isEmpty() || smokeHold > 0) Database::setSetting("hasCompletedOnboarding", true);   // no tour in CI runs
 
     MainWindow w;
     w.show();
+    if (!smokeReport.isEmpty()) w.runSmokeTest(smokeReport);
+    if (smokeHold > 0) QTimer::singleShot(smokeHold * 1000, &app, [] { QApplication::exit(0); });
 
     // Opened as the default browser / with a URL argument
     for (const QString& a : flags) {

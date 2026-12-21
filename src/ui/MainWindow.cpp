@@ -45,6 +45,7 @@
 #include "features/CleanUrl.h"
 #include "features/Vault.h"
 #include "features/Updater.h"
+#include "app/Edition.h"
 #include <QPixmapCache>
 #include <QProcess>
 #include <QPlainTextEdit>
@@ -270,7 +271,7 @@ MainWindow::MainWindow() {
         m_sidebar->setUpdateAvailable(sha);
     });
     connect(m_sidebar, &Sidebar::updateClicked, this, [this] { if (m_updateUrl.isValid()) newTab(m_updateUrl, true); });
-    if (!s_ephemeral) m_updater->start();
+    // The redesign has its own update channel (UpdateManager, see initRedesign); the classic notifier stays idle.
     if (s_privateWindow) setWindowTitle(tr("Private — Atlas"));
 
     Theme::instance()->setAccent(ws->currentSpace().color);
@@ -296,7 +297,9 @@ MainWindow::MainWindow() {
     if (!s_privateWindow)
         QTimer::singleShot(1800, this, [this] { if (m_extBar) m_extBar->setProfile(Workspace::instance()->currentSpace().profileId); });
     // Keep one WebView2 controller warm so the next page opens without controller start-up.
-    if (!s_privateWindow) WebView::warmSoon(Workspace::instance()->currentSpace().profileId, 2500);
+    if (!s_privateWindow && !EditionManager::instance()->leanActive())
+        WebView::warmSoon(Workspace::instance()->currentSpace().profileId, 2500);
+    initRedesign();
 }
 
 MainWindow::~MainWindow() {
@@ -2403,7 +2406,10 @@ void MainWindow::saveSession() {
 }
 
 void MainWindow::restoreSession() {
-    if (!Database::setting("tabs.restore", true).toBool()) return;
+    // After a mode switch / update restart the session always comes back, whatever "restore tabs" says.
+    const bool forced = Database::setting("session.forceRestore", false).toBool();
+    if (forced) Database::exec("DELETE FROM settings WHERE key='session.forceRestore'");
+    if (!forced && !Database::setting("tabs.restore", true).toBool()) return;
     m_restoring = true;
     auto q = Database::exec("SELECT id,space_id,group_id,url,title,keep_awake,active,pin_id FROM open_tabs ORDER BY position");
     while (q.next()) {

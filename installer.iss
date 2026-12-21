@@ -16,7 +16,7 @@ SetupIconFile=resources\app.ico
 UninstallDisplayIcon={app}\Atlas.exe
 CloseApplications=yes
 [Files]
-Source: "dist\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "dist-classic\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
 Name: "{group}\Atlas"; Filename: "{app}\Atlas.exe"
 Name: "{autodesktop}\Atlas"; Filename: "{app}\Atlas.exe"

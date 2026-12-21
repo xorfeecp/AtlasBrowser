@@ -42,6 +42,20 @@ bool WebView::cancelDownload(const QString& id) {
     return SUCCEEDED(it.value()->Cancel());   // StateChanged (interrupted) follows and reports it as failed
 }
 
+// Pause keeps the operation alive (state INTERRUPTED with reason USER_PAUSED); Resume continues the same file.
+bool WebView::pauseDownload(const QString& id) {
+    auto it = liveDownloads().find(id);
+    return it != liveDownloads().end() && it.value() && SUCCEEDED(it.value()->Pause());
+}
+
+bool WebView::resumeDownload(const QString& id) {
+    auto it = liveDownloads().find(id);
+    if (it == liveDownloads().end() || !it.value()) return false;
+    BOOL can = FALSE;
+    it.value()->get_CanResume(&can);
+    return can && SUCCEEDED(it.value()->Resume());
+}
+
 QString WebView::chromeUserAgent() {
     QString major = Engine::instance()->runtimeVersion().section('.', 0, 0);
     if (major.isEmpty() || major.toInt() < 100) major = QStringLiteral("131");
@@ -443,7 +457,18 @@ void WebView::wireEvents() {
                         if (!self) return S_OK;
                         COREWEBVIEW2_DOWNLOAD_STATE st = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
                         o->get_State(&st);
-                        if (st == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS) return S_OK;
+                        if (st == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS) { emit self->downloadPaused(id, false); return S_OK; }
+                        if (st == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED) {
+                            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON why = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
+                            o->get_InterruptReason(&why);
+                            BOOL can = FALSE;
+                            o->get_CanResume(&can);
+                            // Paused by the user (or a resumable network drop): keep the operation for Resume.
+                            if (why == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED || (can && why != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED)) {
+                                emit self->downloadPaused(id, true);
+                                return S_OK;
+                            }
+                        }
                         if (liveDownloads().remove(id)) self->m_activeDownloads = std::max(0, self->m_activeDownloads - 1);
                         LPWSTR rp = nullptr;
                         o->get_ResultFilePath(&rp);
@@ -467,6 +492,10 @@ void WebView::wireEvents() {
             LPWSTR uri = nullptr;
             req->get_Uri(&uri);
             const QUrl u(take(uri));
+            // Extension pages and their own resources are never filtered: the ad blocker is for web pages, and blocking
+            // an extension's requests (its popup talking to its service) broke what the extension does.
+            if (u.scheme() == QLatin1String("chrome-extension") || self->m_url.scheme() == QLatin1String("chrome-extension"))
+                return S_OK;
             if (!AdBlocker::instance()->shouldBlock(u.host().toLower(), self->m_url.host().toLower())) return S_OK;
             ComPtr<ICoreWebView2WebResourceResponse> resp;
             self->m_env->CreateWebResourceResponse(nullptr, 403, L"Blocked", L"", resp.put());
@@ -581,7 +610,13 @@ void WebView::fetchFavicon() {
 void WebView::registerDocumentScripts() {
     static const QString boot = loadResource(":/js/bootstrap.js");
     m_core->AddScriptToExecuteOnDocumentCreated(w(boot).c_str(), nullptr);
+    for (const QString& js : m_extraScripts) m_core->AddScriptToExecuteOnDocumentCreated(w(js).c_str(), nullptr);
     refreshSiteStyles();
+}
+
+void WebView::addDocumentScript(const QString& js) {
+    m_extraScripts << js;
+    if (m_core) m_core->AddScriptToExecuteOnDocumentCreated(w(js).c_str(), nullptr);
 }
 
 void WebView::refreshSiteStyles() {

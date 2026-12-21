@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Atlas Test Extension",
+  "version": "1.0.0",
+  "description": "Fixture for Atlas's extension tests: content script, service worker, storage, messaging and a popup.",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "sw.js" },
+  "action": { "default_popup": "popup.html", "default_icon": { "32": "icon32.png" } },
+  "icons": { "32": "icon32.png" },
+  "content_scripts": [{ "matches": ["http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_idle" }],
+  "options_page": "options.html"
+}

@@ -1,5 +1,6 @@
 #include "storage/Database.h"
-#include "core/Engine.h"
+#include "app/Paths.h"
+#include "storage/Migrations.h"
 #include <QSqlError>
 #include <QUuid>
 #include <QDebug>
@@ -7,12 +8,13 @@
 namespace sb {
 
 static const char* kConn = "sb_main";
+Migrations::Report Database::s_report;
 
 QSqlDatabase Database::db() { return QSqlDatabase::database(kConn); }
 
 bool Database::open(QString* error) {
     auto d = QSqlDatabase::addDatabase("QSQLITE", kConn);
-    d.setDatabaseName(Engine::dataRoot() + "/browser.db");
+    d.setDatabaseName(Paths::dataRoot() + "/browser.db");
     if (!d.open()) {
         if (error) *error = d.lastError().text();
         return false;
@@ -37,6 +39,11 @@ QVariant Database::scalar(const QString& sql, const QVariantList& args, const QV
     return q.next() ? q.value(0) : fallback;
 }
 
+void Database::close() {
+    { auto d = db(); if (d.isOpen()) d.close(); }
+    QSqlDatabase::removeDatabase(kConn);
+}
+
 bool Database::transaction() { return db().transaction(); }
 bool Database::commit() { return db().commit(); }
 
@@ -55,7 +62,12 @@ QString Database::newId() {
 
 void Database::migrate() {
     const int version = scalar("PRAGMA user_version").toInt();
-    if (version >= 1) return;
+    if (version < 1) createBaseSchema();
+    s_report = runMigrations();
+}
+
+void Database::createBaseSchema() {
+    // Version 1: exactly the schema the classic Atlas.exe creates, so both builds can open the same file.
 
     const char* schema[] = {
         "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)",
@@ -88,6 +100,11 @@ void Database::migrate() {
     transaction();
     for (const char* s : schema) exec(QString::fromLatin1(s));
     commit();
+}
+
+Migrations::Report Database::runMigrations() {
+    // Additive redesign tables (v2+), with an automatic backup to <data>\backups first.
+    return Migrations::run(db(), Paths::dataRoot() + "/browser.db", Paths::backupsDir());
 }
 
 } // namespace sb

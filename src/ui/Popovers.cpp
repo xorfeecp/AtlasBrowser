@@ -93,14 +93,16 @@ void FloatCard::paintCard(QPainter& p, const QRectF& card, qreal radius, const Q
     p.setRenderHint(QPainter::Antialiasing);
     // Soft ambient shadow: a few widening, fading rounded rects (cheap, no offscreen blur pass).
     p.setPen(Qt::NoPen);
-    for (int i = 1; i <= 8; ++i) {
-        const qreal grow = i * 1.5;
-        p.setBrush(QColor(15, 23, 42, 10 - i));
-        p.drawRoundedRect(card.adjusted(-grow, -grow + 3, grow, grow + 3), radius + grow, radius + grow);
+    auto* th = Theme::instance();
+    if (th->metrics().shadows) {                     // Lean Mode: flat cards, no shadow passes
+        for (int i = 1; i <= 8; ++i) {
+            const qreal grow = i * 1.5;
+            p.setBrush(QColor(15, 23, 42, (th->dark() ? 22 : 10) - i));
+            p.drawRoundedRect(card.adjusted(-grow, -grow + 3, grow, grow + 3), radius + grow, radius + grow);
+        }
     }
-    const bool dark = Theme::instance()->dark();
-    p.setBrush(fill.isValid() ? fill : dark ? QColor("#1F2023") : QColor("#FFFFFF"));
-    p.setPen(QPen(dark ? QColor("#34363B") : QColor("#E5E7EB"), 1));
+    p.setBrush(fill.isValid() ? fill : th->surface());
+    p.setPen(QPen(th->dark() ? th->hairline().lighter(130) : th->hairline(), 1));
     p.drawRoundedRect(card.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
     p.restore();
 }

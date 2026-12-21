@@ -4,18 +4,44 @@
 #include <QIcon>
 #include <QRectF>
 #include <QObject>
+#include <QVariant>
 
 class QWidget;
 class QPainter;
 
 namespace sb {
 
-// Design tokens, fonts, Segoe Fluent glyph icons, QSS and Windows 11 effects
-// (Mica backdrop, dark title bar). Follows the Windows light/dark setting.
+// Design tokens, fonts, Lucide icons, QSS and Windows 11 effects (Mica backdrop, dark title bar).
+//
+// The redesign derives every colour, radius, density and motion value from one token set (Palette + Metrics), built
+// from: the edition (Minimal keeps the original Atlas look; Balanced and Premium use the new violet system), the
+// light/dark/system mode, a curated preset (Balanced, Premium), the accent choice (all editions) and Premium's custom
+// overrides. Protected tokens are recomputed after customisation: text always keeps >= 4.5:1 contrast on its surface,
+// controls keep their minimum size, and the window caption buttons keep their system meaning (red close).
 class Theme : public QObject {
     Q_OBJECT
 public:
     enum class Mode { System, Light, Dark };
+
+    struct Palette {
+        QColor canvas, surface, surface2, fill, fillHover, text, text2, muted, hairline, hover, selected;
+        QColor accent, accentHover, accentSoft, accentText, track, card, success, warning, danger;
+        QColor ntpTop, ntpBottom;           // New Tab backdrop gradient
+    };
+    struct Metrics {
+        int radiusSm = 6, radiusMd = 8, radiusLg = 12, radiusXl = 14;
+        int controlH = 28;                  // buttons / fields
+        int rowH = 30;                      // list rows (tabs, settings rows)
+        int space = 8;                      // base spacing unit
+        bool shadows = true;
+        bool gradients = false;
+    };
+    struct Preset {
+        QString id, name;
+        const char* light[6];               // canvas, surface, text, text2, hairline, accent
+        const char* dark[6];
+        const char* ntp[4];                 // light top, light bottom, dark top, dark bottom
+    };
 
     static Theme* instance();
     void init();
@@ -26,20 +52,23 @@ public:
     bool micaEnabled() const { return m_mica; }
     void setMicaEnabled(bool on);
 
-    // Tokens (White Mode: canvas #F6F6F8, surface #FFFFFF, fill #ECECEF, accent #4F46E5)
-    QColor canvas() const;      // window / sidebar / gutters
-    QColor surface() const;     // cards, popovers, active pill
-    QColor fill() const;        // idle secondary pill
-    QColor fillHover() const;
+    const Palette& palette() const { return m_pal; }
+    const Metrics& metrics() const { return m_met; }
+
+    QColor canvas() const { return m_pal.canvas; }       // window / sidebar / gutters
+    QColor surface() const { return m_pal.surface; }     // cards, popovers, active pill
+    QColor fill() const { return m_pal.fill; }           // idle secondary pill
+    QColor fillHover() const { return m_pal.fillHover; }
     QColor window() const { return surface(); }
     QColor sidebar() const { return canvas(); }
-    QColor text() const;        // primary
-    QColor text2() const;       // secondary
-    QColor muted() const;       // labels
-    QColor hairline() const;
-    QColor hover() const;
-    QColor selected() const;    // active-row fill
-    QColor accent() const { return QColor("#4F46E5"); }
+    QColor text() const { return m_pal.text; }
+    QColor text2() const { return m_pal.text2; }
+    QColor muted() const { return m_pal.muted; }
+    QColor hairline() const { return m_pal.hairline; }
+    QColor hover() const { return m_pal.hover; }
+    QColor selected() const { return m_pal.selected; }
+    QColor accent() const { return m_pal.accent; }
+    QColor accentSoft() const { return m_pal.accentSoft; }
     QColor spaceColor() const { return m_accent; }
     void setAccent(const QColor& c);  // current Space colour
     // Pastel chrome tint per Google account / profile (sidebar, top bar, gutters). Index into spaceTints(); -1 = default.
@@ -48,6 +77,22 @@ public:
     static int profileTintIndex(const QString& profileId);
     static void setProfileTintIndex(const QString& profileId, int index);
     void setTint(const QColor& c);    // invalid = default canvas
+
+    // ---- redesign customisation
+    static QList<Preset> presets();                 // curated (Balanced, Premium)
+    QString presetId() const { return m_preset; }
+    void setPreset(const QString& id);
+    static QList<QPair<QString, QString>> accentChoices();   // (name, hex) basic accents (every edition)
+    QString accentChoice() const;                   // "" = edition default
+    void setAccentChoice(const QString& hex);
+    // Premium: "accent", "canvas", "surface", "text", "font", "radius" (0..2), "density" (compact|regular|comfortable),
+    // "background" (image path), "gradients" (bool)
+    QVariant custom(const QString& key) const;
+    void setCustom(const QString& key, const QVariant& value);   // invalid value = reset that one setting
+    void resetAppearance();                          // preset, accent, custom, theme mode back to defaults
+    QString backgroundImage() const;                 // Premium New Tab image ("" = gradient)
+    int motion(int nominalMs) const;                 // edition + reduced-motion aware duration
+    static double contrast(const QColor& a, const QColor& b);
 
     QString headerFamily() const { return m_header; }  // Plus Jakarta Sans
     QString uiFamily() const { return m_ui; }          // Inter
@@ -84,13 +129,18 @@ signals:
 private:
     Theme() = default;
     void recompute();
+    void buildTokens();
+    void applyFonts();
     QIcon glyphUncached(Glyph g, int px, QColor color) const;
     bool m_dark = false;
     bool m_mica = false;
     Mode m_mode = Mode::System;
     QColor m_accent{"#E8A0AE"};
     QColor m_tint;
-    QString m_header, m_ui;
+    QString m_header, m_ui, m_baseUi;
+    QString m_preset;
+    Palette m_pal;
+    Metrics m_met;
 };
 
 } // namespace sb

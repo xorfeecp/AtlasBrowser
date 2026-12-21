@@ -2,6 +2,9 @@
 #include "ui/SvgIconFactory.h"
 #include <QHash>
 #include "storage/Database.h"
+#include "app/Edition.h"
+#include <algorithm>
+#include <cmath>
 #include <QApplication>
 #include <QDirIterator>
 #include <QFontDatabase>
@@ -30,18 +33,13 @@ void Theme::init() {
     QDirIterator it(":/fonts", {"*.ttf", "*.otf"}, QDir::Files);
     while (it.hasNext()) QFontDatabase::addApplicationFont(it.next());
 
-    m_header = pickFamily({"Plus Jakarta Sans", "Segoe UI Variable Display", "Segoe UI"});
-    m_ui = pickFamily({"Inter", "Segoe UI Variable Text", "Segoe UI"});
+    // Minimal keeps the original pairing (Plus Jakarta Sans headings); Balanced and Premium use Inter throughout.
+    m_baseUi = pickFamily({"Inter", "Segoe UI Variable Text", "Segoe UI"});
+    m_header = EditionManager::instance()->is(Edition::Minimal)
+        ? pickFamily({"Plus Jakarta Sans", "Segoe UI Variable Display", "Segoe UI"}) : m_baseUi;
+    applyFonts();          // macOS-like grayscale smoothing: no hinting, tight tracking; Premium may pick another family
 
-    // macOS-like grayscale smoothing: no hinting, tight tracking.
-    QFont f(m_ui);
-    f.setPixelSize(13);
-    f.setHintingPreference(QFont::PreferNoHinting);
-    f.setStyleStrategy(QFont::PreferAntialias);
-    f.setLetterSpacing(QFont::AbsoluteSpacing, -0.2);
-    qApp->setFont(f);
-
-    m_mode = Mode(Database::setting("ui.themeMode", 1).toInt());   // default: Light
+    m_mode = Mode(Database::setting("ui.themeMode", 0).toInt());   // default: follow Windows
     m_mica = Database::setting("ui.mica", false).toBool();
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] { recompute(); });
     recompute();
@@ -50,6 +48,7 @@ void Theme::init() {
 void Theme::recompute() {
     const bool sysDark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
     m_dark = m_mode == Mode::Dark || (m_mode == Mode::System && sysDark);
+    buildTokens();
     qApp->setStyleSheet(styleSheet());
     emit changed();
 }
@@ -72,8 +71,6 @@ void Theme::setAccent(const QColor& c) {
     recompute();
 }
 
-QColor Theme::canvas() const { return m_dark ? QColor("#1b1b1e") : (m_tint.isValid() ? m_tint : QColor("#F6F7F9")); }
-
 QList<Theme::Tint> Theme::spaceTints() {
     return {{"Crisp White", "#F6F7F9"}, {"Warm Sand", "#F7F4F0"}, {"Mist Blue", "#EEF3F9"}, {"Sage", "#EFF5F1"}, {"Soft Lavender", "#F3F0F8"}};
 }
@@ -88,15 +85,210 @@ void Theme::setTint(const QColor& c) {
     m_tint = c;
     recompute();
 }
-QColor Theme::surface() const { return m_dark ? QColor("#232327") : QColor("#FFFFFF"); }
-QColor Theme::fill() const { return m_dark ? QColor(255, 255, 255, 18) : QColor("#F3F4F6"); }
-QColor Theme::fillHover() const { return m_dark ? QColor(255, 255, 255, 30) : QColor("#E5E7EB"); }
-QColor Theme::text() const { return m_dark ? QColor("#ECECEF") : QColor("#111318"); }
-QColor Theme::text2() const { return m_dark ? QColor("#B4B8C2") : QColor("#5E6472"); }
-QColor Theme::muted() const { return m_dark ? QColor("#8C92A0") : QColor("#8C92A0"); }
-QColor Theme::hairline() const { return m_dark ? QColor(255, 255, 255, 22) : QColor("#E5E7EB"); }  // crisp 1px hairline
-QColor Theme::hover() const { return m_dark ? QColor(255, 255, 255, 18) : QColor("#F3F4F6"); }
-QColor Theme::selected() const { return m_dark ? QColor(255, 255, 255, 30) : QColor("#FFFFFF"); }
+
+// ---------------------------------------------------------------------------------------------- tokens
+QList<Theme::Preset> Theme::presets() {
+    //            canvas     surface    text       text2      hairline   accent
+    return {
+        {"atlas", "Atlas",
+         {"#F7F7FB", "#FFFFFF", "#0F172A", "#475569", "#E5E7EB", "#7C3AED"},
+         {"#0E0F1A", "#171827", "#EEF0F8", "#A6ACC2", "#262840", "#8B5CF6"},
+         {"#EDE9FE", "#F7F7FB", "#1B1534", "#0E0F1A"}},
+        {"aurora", "Aurora",
+         {"#F3F6FA", "#FFFFFF", "#0B1324", "#43506B", "#E2E8F0", "#6366F1"},
+         {"#0A1020", "#121A2E", "#E8EEFC", "#9FB0D0", "#22304D", "#818CF8"},
+         {"#E0F2FE", "#EEF2FF", "#0B3B4F", "#1E1B4B"}},
+        {"midnight", "Midnight",
+         {"#F4F6FB", "#FFFFFF", "#0B1220", "#46536B", "#E3E8F0", "#2563EB"},
+         {"#070B16", "#0F1526", "#E6ECF8", "#94A3C0", "#1C2540", "#3B82F6"},
+         {"#DBEAFE", "#F4F6FB", "#0B1430", "#070B16"}},
+        {"sunset", "Sunset",
+         {"#FFF8F3", "#FFFFFF", "#1F140E", "#6B5244", "#F1E4DA", "#EA580C"},
+         {"#17100D", "#211814", "#F7ECE5", "#C2A897", "#3A2A22", "#FB923C"},
+         {"#FFE4D6", "#FDE2E4", "#3B1D16", "#17100D"}},
+        {"sage", "Sage",
+         {"#F4F7F3", "#FFFFFF", "#111A14", "#4C5D52", "#E1E8E2", "#15803D"},
+         {"#0E1410", "#161E18", "#E7F0E9", "#A2B5A8", "#243029", "#22C55E"},
+         {"#DCFCE7", "#F4F7F3", "#10261A", "#0E1410"}},
+        {"graphite", "Graphite",
+         {"#F5F5F6", "#FFFFFF", "#111113", "#52525B", "#E4E4E7", "#3F3F46"},
+         {"#111113", "#1A1A1D", "#EDEDEF", "#A1A1AA", "#2A2A2E", "#A1A1AA"},
+         {"#E4E4E7", "#F5F5F6", "#1A1A1D", "#111113"}},
+    };
+}
+
+QList<QPair<QString, QString>> Theme::accentChoices() {
+    return {{"Violet", "#7C3AED"}, {"Indigo", "#4F46E5"}, {"Blue", "#2563EB"}, {"Teal", "#0D9488"},
+            {"Green", "#16A34A"}, {"Orange", "#EA580C"}, {"Pink", "#DB2777"}};
+}
+
+static QColor mix(const QColor& a, const QColor& b, double t) {
+    return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t,
+                            a.blueF() + (b.blueF() - a.blueF()) * t, a.alphaF() + (b.alphaF() - a.alphaF()) * t);
+}
+
+static double luminance(const QColor& c) {
+    auto ch = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF());
+}
+
+double Theme::contrast(const QColor& a, const QColor& b) {
+    const double la = luminance(a), lb = luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+// Protected token: text must stay readable whatever the custom colours are.
+static QColor readableOn(const QColor& want, const QColor& bg, double ratio) {
+    if (Theme::contrast(want, bg) >= ratio) return want;
+    const QColor toward = luminance(bg) > 0.4 ? QColor("#000000") : QColor("#FFFFFF");
+    for (double t = 0.1; t <= 1.0; t += 0.1) {
+        const QColor c = mix(want, toward, t);
+        if (Theme::contrast(c, bg) >= ratio) return c;
+    }
+    return toward;
+}
+
+QString Theme::accentChoice() const { return Database::setting("appearance.accent").toString(); }
+void Theme::setAccentChoice(const QString& hex) {
+    if (hex.isEmpty()) Database::exec("DELETE FROM settings WHERE key='appearance.accent'");
+    else Database::setSetting("appearance.accent", hex);
+    recompute();
+}
+
+void Theme::setPreset(const QString& id) {
+    Database::setSetting("appearance.preset", id);
+    recompute();
+}
+
+QVariant Theme::custom(const QString& key) const {
+    if (!EditionManager::instance()->allows(Feature::CustomTheme)) return {};
+    return EditionManager::instance()->setting("appearance.custom." + key);
+}
+
+void Theme::setCustom(const QString& key, const QVariant& value) {
+    if (!value.isValid() || (value.typeId() == QMetaType::QString && value.toString().isEmpty()))
+        Database::exec("DELETE FROM settings WHERE key=?", {"appearance.custom." + key});
+    else
+        Database::setSetting("appearance.custom." + key, value);
+    if (key == "font") applyFonts();
+    recompute();
+}
+
+void Theme::resetAppearance() {
+    // Only appearance: never bookmarks, history, sessions or other data.
+    Database::exec("DELETE FROM settings WHERE key LIKE 'appearance.%' AND key <> 'appearance.reduceMotion'");
+    Database::exec("DELETE FROM settings WHERE key IN ('ui.themeMode','ui.mica')");
+    m_mode = Mode::System;
+    m_mica = false;
+    applyFonts();
+    recompute();
+}
+
+QString Theme::backgroundImage() const { return custom("background").toString(); }
+
+int Theme::motion(int nominalMs) const { return EditionManager::instance()->motion(nominalMs); }
+
+void Theme::applyFonts() {
+    m_ui = m_baseUi;
+    const QString want = custom("font").toString();
+    if (!want.isEmpty() && QFontDatabase::families().contains(want, Qt::CaseInsensitive)) m_ui = want;
+    QFont f(m_ui);
+    f.setPixelSize(13);
+    f.setHintingPreference(QFont::PreferNoHinting);
+    f.setStyleStrategy(QFont::PreferAntialias);
+    f.setLetterSpacing(QFont::AbsoluteSpacing, -0.2);
+    qApp->setFont(f);
+}
+
+void Theme::buildTokens() {
+    auto* em = EditionManager::instance();
+    const Edition ed = em->edition();
+    Palette p;
+    Metrics m;
+    if (ed == Edition::Minimal) {
+        // The original Atlas look, unchanged: Minimal is the classic interface at its leanest.
+        if (m_dark) {
+            p.canvas = QColor("#1b1b1e"); p.surface = QColor("#232327"); p.surface2 = QColor("#2A2A2F");
+            p.fill = QColor(255, 255, 255, 18); p.fillHover = QColor(255, 255, 255, 30);
+            p.text = QColor("#ECECEF"); p.text2 = QColor("#B4B8C2"); p.muted = QColor("#8C92A0");
+            p.hairline = QColor(255, 255, 255, 22); p.hover = QColor(255, 255, 255, 18); p.selected = QColor(255, 255, 255, 30);
+            p.track = QColor(255, 255, 255, 36); p.card = QColor(255, 255, 255, 10);
+        } else {
+            p.canvas = m_tint.isValid() ? m_tint : QColor("#F6F7F9"); p.surface = QColor("#FFFFFF"); p.surface2 = QColor("#FAFAFB");
+            p.fill = QColor("#F3F4F6"); p.fillHover = QColor("#E5E7EB");
+            p.text = QColor("#111318"); p.text2 = QColor("#5E6472"); p.muted = QColor("#8C92A0");
+            p.hairline = QColor("#E5E7EB"); p.hover = QColor("#F3F4F6"); p.selected = QColor("#FFFFFF");
+            p.track = QColor("#E9EAEE"); p.card = QColor("#F9F9FB");
+        }
+        p.accent = QColor("#4F46E5");
+        p.ntpTop = p.canvas; p.ntpBottom = p.canvas;
+        m = {6, 8, 12, 14, 28, 30, 8, true, false};
+    } else {
+        QString pid = em->setting("appearance.preset").toString();
+        const auto all = presets();
+        Preset pr = all.first();
+        for (const auto& x : all) if (x.id == pid) pr = x;
+        m_preset = pr.id;
+        const char* const* c = m_dark ? pr.dark : pr.light;
+        p.canvas = QColor(c[0]); p.surface = QColor(c[1]); p.text = QColor(c[2]); p.text2 = QColor(c[3]);
+        p.hairline = QColor(c[4]); p.accent = QColor(c[5]);
+        if (!m_dark && m_tint.isValid()) p.canvas = mix(p.canvas, m_tint, 0.6);
+        // Premium overrides (each one individually resettable)
+        if (em->allows(Feature::CustomTheme)) {
+            const QColor cc(custom("canvas").toString()), cs(custom("surface").toString()), ct(custom("text").toString());
+            if (cc.isValid()) p.canvas = cc;
+            if (cs.isValid()) p.surface = cs;
+            if (ct.isValid()) p.text = ct;
+        }
+        p.surface2 = mix(p.surface, p.canvas, 0.5);
+        p.fill = m_dark ? QColor(255, 255, 255, 16) : mix(p.canvas, p.text, 0.035);
+        p.fillHover = m_dark ? QColor(255, 255, 255, 28) : mix(p.canvas, p.text, 0.075);
+        p.hover = p.fill;
+        p.selected = m_dark ? QColor(255, 255, 255, 26) : p.surface;
+        p.muted = mix(p.text2, p.canvas, 0.35);
+        p.track = m_dark ? QColor(255, 255, 255, 34) : mix(p.canvas, p.text, 0.09);
+        p.card = m_dark ? QColor(255, 255, 255, 8) : mix(p.surface, p.canvas, 0.6);
+        p.ntpTop = QColor(m_dark ? pr.ntp[2] : pr.ntp[0]);
+        p.ntpBottom = QColor(m_dark ? pr.ntp[3] : pr.ntp[1]);
+        if (ed == Edition::Balanced) m = {8, 10, 12, 16, 32, 32, 8, true, false};
+        else m = {8, 12, 14, 18, 34, 34, 8, true, true};
+        if (em->allows(Feature::CustomTheme)) {
+            const QVariant r = custom("radius");
+            if (r.isValid()) {
+                const double k = std::clamp(r.toDouble(), 0.0, 2.0);
+                m.radiusSm = int(std::round(m.radiusSm * k)); m.radiusMd = int(std::round(m.radiusMd * k));
+                m.radiusLg = int(std::round(m.radiusLg * k)); m.radiusXl = int(std::round(m.radiusXl * k));
+            }
+            const QString dens = custom("density").toString();
+            if (dens == "compact") { m.controlH -= 4; m.rowH -= 4; }
+            else if (dens == "comfortable") { m.controlH += 4; m.rowH += 4; }
+            const QVariant g = custom("gradients");
+            if (g.isValid()) m.gradients = g.toBool();
+        }
+    }
+    // Accent: basic choice (every edition), then Premium's free colour.
+    const QColor choice(accentChoice());
+    if (choice.isValid()) p.accent = choice;
+    if (em->allows(Feature::CustomTheme)) {
+        const QColor ca(custom("accent").toString());
+        if (ca.isValid()) p.accent = ca;
+    }
+    if (m_dark && luminance(p.accent) < 0.08) p.accent = p.accent.lighter(150);       // keep dark-mode accents visible
+    // ---- protected tokens
+    p.text = readableOn(p.text, p.surface, 7.0);
+    p.text2 = readableOn(p.text2, p.surface, 4.5);
+    p.accentHover = m_dark ? p.accent.lighter(112) : p.accent.darker(110);
+    p.accentSoft = m_dark ? QColor(p.accent.red(), p.accent.green(), p.accent.blue(), 46) : mix(p.surface, p.accent, 0.12);
+    p.accentText = contrast(QColor("#FFFFFF"), p.accent) >= 3.0 ? QColor("#FFFFFF") : QColor("#0F172A");
+    p.success = m_dark ? QColor("#34D399") : QColor("#059669");
+    p.warning = m_dark ? QColor("#FBBF24") : QColor("#D97706");
+    p.danger = m_dark ? QColor("#F87171") : QColor("#DC2626");
+    m.controlH = std::max(m.controlH, 24);
+    m.rowH = std::max(m.rowH, 26);
+    if (em->leanActive()) { m.shadows = false; m.gradients = false; }
+    m_pal = p;
+    m_met = m;
+}
 
 QFont Theme::headerFont(int px, int weight) const {
     QFont f(m_header); f.setPixelSize(px); f.setWeight(QFont::Weight(weight));
@@ -276,13 +468,55 @@ QFrame#NavRail { background: %CANVAS%; border: none; border-right: 1px solid %HA
 QPushButton#NavItem { background: transparent; color: %TEXT2%; text-align: left; border-radius: 8px; padding: 8px 10px; font-weight: 500; }
 QPushButton#NavItem:hover { background: %FILL%; }
 QPushButton#NavItem:checked { background: %TRACK%; color: %TEXT%; font-weight: 600; }
+
+/* ---- redesign components (Balanced / Premium tokens; Minimal maps to the classic values) */
+QPushButton#Primary { border-radius: %RPRIMARY%px; min-height: %CTRLH%px; padding: 0 16px; color: %ACCENTTEXT%; font-weight: 600; }
+QPushButton#Secondary { background: %SURFACE%; color: %TEXT%; border: 1px solid %HAIR%; border-radius: %RMD%px; min-height: %CTRLH%px; padding: 0 14px; }
+QPushButton#Secondary:hover { background: %FILL%; }
+QPushButton#Ghost { background: transparent; color: %TEXT2%; border: none; border-radius: %RMD%px; min-height: %CTRLH%px; padding: 0 12px; }
+QPushButton#Ghost:hover { background: %FILL%; color: %TEXT%; }
+QPushButton#Danger { background: %DANGER%; color: white; border: none; border-radius: %RMD%px; min-height: %CTRLH%px; padding: 0 16px; font-weight: 600; }
+QPushButton#Chip { background: %FILL%; color: %TEXT2%; border: 1px solid transparent; border-radius: 13px; padding: 4px 12px; }
+QPushButton#Chip:hover { background: %FILLHOVER%; color: %TEXT%; }
+QPushButton#Chip:checked { background: %ACCENTSOFT%; color: %ACCENT%; border: 1px solid %ACCENT%; font-weight: 600; }
+QFrame#RdCard { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: %RLG%px; }
+QFrame#RdCardSoft { background: %CARD%; border: 1px solid %HAIR%; border-radius: %RLG%px; }
+QFrame#RdRow { background: transparent; border: none; border-bottom: 1px solid %HAIR%; }
+QLabel#H1 { font-size: 28px; font-weight: 700; color: %TEXT%; }
+QLabel#H2 { font-size: 22px; font-weight: 600; color: %TEXT%; }
+QLabel#H3 { font-size: 18px; font-weight: 600; color: %TEXT%; }
+QLabel#Body { font-size: 14px; color: %TEXT%; }
+QLabel#Sub { font-size: 13px; color: %TEXT2%; }
+QLabel#Caption { font-size: 12px; color: %MUTED%; }
+QLabel#Badge { background: %ACCENTSOFT%; color: %ACCENT%; border-radius: 9px; padding: 2px 8px; font-size: 11px; font-weight: 600; }
+QLineEdit#Search { background: %FILL%; border: 1px solid transparent; border-radius: %RMD%px; padding: 0 10px; min-height: %CTRLH%px; }
+QLineEdit#Search:focus { background: %SURFACE%; border: 1px solid %ACCENT%; }
+QListWidget#RdList { background: transparent; border: none; padding: 0; }
+QListWidget#RdList::item { border-radius: %RMD%px; padding: 6px 8px; color: %TEXT%; }
+QListWidget#RdList::item:hover { background: %FILL%; }
+QListWidget#RdList::item:selected { background: %ACCENTSOFT%; color: %TEXT%; }
+QTreeWidget#RdTree { background: transparent; border: none; }
+QTreeWidget#RdTree::item { min-height: %ROWH%px; border-radius: %RSM%px; color: %TEXT%; }
+QTreeWidget#RdTree::item:hover { background: %FILL%; }
+QTreeWidget#RdTree::item:selected { background: %ACCENTSOFT%; color: %TEXT%; }
+QScrollArea#RdScroll, QScrollArea#RdScroll > QWidget > QWidget { background: transparent; border: none; }
+QSlider::groove:horizontal { height: 4px; background: %TRACK%; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: %ACCENT%; border-radius: 2px; }
+QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: %SURFACE%; border: 2px solid %ACCENT%; }
+QRadioButton, QCheckBox { color: %TEXT%; }
 )");
-    s.replace("%CANVAS%", c(canvas())).replace("%SURFACE%", c(surface())).replace("%FILLHOVER%", c(fillHover()))
-     .replace("%FILL%", c(fill())).replace("%TEXT2%", c(text2())).replace("%TEXT%", c(text())).replace("%MUTED%", c(muted()))
-     .replace("%HAIR%", c(hairline())).replace("%SELECTED%", c(selected()))
-     .replace("%ACCENTHOVER%", c(accent().darker(112))).replace("%ACCENT%", c(accent()))
-     .replace("%TRACK%", c(m_dark ? QColor(255, 255, 255, 36) : QColor("#E9EAEE")))
-     .replace("%CARD%", c(m_dark ? QColor(255, 255, 255, 10) : QColor("#F9F9FB")));
+    const auto& p = m_pal;
+    const auto& m = m_met;
+    s.replace("%CANVAS%", c(p.canvas)).replace("%SURFACE%", c(p.surface)).replace("%FILLHOVER%", c(p.fillHover))
+     .replace("%FILL%", c(p.fill)).replace("%TEXT2%", c(p.text2)).replace("%TEXT%", c(p.text)).replace("%MUTED%", c(p.muted))
+     .replace("%HAIR%", c(p.hairline)).replace("%SELECTED%", c(p.selected))
+     .replace("%ACCENTHOVER%", c(p.accentHover)).replace("%ACCENTSOFT%", c(p.accentSoft)).replace("%ACCENTTEXT%", c(p.accentText))
+     .replace("%ACCENT%", c(p.accent)).replace("%DANGER%", c(p.danger))
+     .replace("%TRACK%", c(p.track)).replace("%CARD%", c(p.card))
+     .replace("%RSM%", QString::number(m.radiusSm)).replace("%RMD%", QString::number(m.radiusMd))
+     .replace("%RLG%", QString::number(m.radiusLg)).replace("%CTRLH%", QString::number(m.controlH))
+     .replace("%ROWH%", QString::number(m.rowH))
+     .replace("%RPRIMARY%", QString::number(EditionManager::instance()->is(Edition::Minimal) ? 16 : m.radiusMd));
     return s;
 }
 

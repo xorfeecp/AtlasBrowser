@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QString>
 #include <QStringList>
+#include <QList>
 #include <vector>
 
 namespace sb {
@@ -35,6 +36,8 @@ public:
     // Private bytes of this process plus every WebView2 process of every profile (browser, renderers, GPU, utility),
     // via ICoreWebView2Environment8::GetProcessInfos + GetProcessMemoryInfo. Used by the Zen RAM badge.
     quint64 memoryUsageBytes() const;
+    // This process plus every WebView2 process of every live profile (for CPU sampling).
+    QList<unsigned long> processIds() const;
 
     void setExtraBrowserArgs(const QString& args) { m_extraArgs = args; }
     void setExtensionsEnabled(bool on) { m_extensions = on; }
