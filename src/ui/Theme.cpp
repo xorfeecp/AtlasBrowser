@@ -198,9 +198,8 @@ QScrollBar:horizontal { height: 0; }
 /* shell */
 #Sidebar { background: %CANVAS%; }
 #TopBar { background: %CANVAS%; }
-#ContentFrame { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: 12px; }
-#ContentFrame[split="true"] { background: transparent; border: none; }
-#ContentFrame[edge="true"] { border: none; border-radius: 0px; }
+/* #ContentFrame is painted by RoundedSurface (antialiased 12px card); QSS would clip its corners without AA */
+#ContentFrame { background: transparent; border: none; }
 #SpaceBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
 #AccountBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
 QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 12px; border-top-right-radius: 12px; }
@@ -215,10 +214,10 @@ QToolButton#WinClose:hover { background: #FEE2E2; color: #DC2626; }
 QToolButton#WinClose:pressed { background: #FECACA; }
 
 /* omnibox / pills */
-QLineEdit#Omnibox { background: %SURFACE%; color: %TEXT%; border: 1px solid %HAIR%; border-radius: 8px;
+/* the pill itself is painted by RoundedSurface (10px, antialiased); QSS only lays out the text */
+QLineEdit#Omnibox { background: transparent; color: %TEXT%; border: 1px solid transparent; border-radius: 10px;
   padding: 0 6px 0 8px; min-height: 26px; max-height: 26px; selection-background-color: #DBEAFE; selection-color: #1E3A8A; }
-QLineEdit#Omnibox:hover { border: 1px solid #D1D5DB; }
-QLineEdit#Omnibox:focus { background: %SURFACE%; border: 1px solid #93C5FD; }
+QLineEdit#Omnibox:hover, QLineEdit#Omnibox:focus { background: transparent; border: 1px solid transparent; }
 #Header { background: %CANVAS%; border-bottom: 1px solid %HAIR%; }
 QFrame#HeaderDivider { background: %HAIR%; border: none; }
 QToolButton#Caption { border: none; border-radius: 0; background: transparent; }

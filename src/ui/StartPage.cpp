@@ -3,6 +3,9 @@
 #include "features/Search.h"
 #include "model/Workspace.h"
 #include "ui/Theme.h"
+#include "ui/Controls.h"
+#include <QApplication>
+#include <QVariantAnimation>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QGridLayout>
@@ -26,11 +29,18 @@
 
 namespace sb {
 
-static QString pillCss(const Theme* th, bool selected) {
-    return QString("QPushButton{background:%1;color:%2;border:1px solid %3;border-radius:14px;padding:0 12px;}"
-                   "QPushButton:hover{background:%4;}")
-        .arg(selected ? th->fill().name() : th->surface().name(), th->text2().name(),
-             th->hairline().name(QColor::HexArgb), th->fill().name());
+// Antialiased 999px pill in the shared tokens (white fill, #F3F4F6 hover, #E5E7EB hairline); `selected` = filled.
+static void stylePill(QPushButton* b, bool selected) {
+    auto* th = Theme::instance();
+    if (auto* pb = qobject_cast<PillButton*>(b)) {
+        pb->setColors(selected ? th->fill() : th->surface(), th->fill(), th->hairline(), selected ? th->text() : th->text2());
+        pb->update();
+    }
+}
+
+static QColor mix(const QColor& a, const QColor& b, qreal t) {
+    return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t,
+                            a.blueF() + (b.blueF() - a.blueF()) * t, a.alphaF() + (b.alphaF() - a.alphaF()) * t);
 }
 
 StartPage::StartPage(QWidget* parent) : QWidget(parent) {
@@ -45,7 +55,7 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     // "Custom Wallpaper" pill, top centre
     auto* top = new QHBoxLayout;
     top->addStretch(1);
-    m_wallBtn = new QPushButton(tr("Custom Wallpaper"), this);
+    m_wallBtn = new PillButton(tr("Custom Wallpaper"), this);
     m_wallBtn->setFixedHeight(26);
     m_wallBtn->setCursor(Qt::PointingHandCursor);
     m_wallBtn->setFocusPolicy(Qt::NoFocus);
@@ -76,9 +86,11 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     // search field
     m_field = new QFrame(m_col);
     m_field->setObjectName("StartField");
-    m_field->setFixedHeight(52);
+    m_field->setFrameShape(QFrame::NoFrame);
+    m_field->setFixedHeight(60);                       // 52px card + room for its soft shadow
+    m_field->setProperty("fp", 0.0);                   // focus progress 0..1 (150 ms)
     auto* fl = new QHBoxLayout(m_field);
-    fl->setContentsMargins(16, 0, 10, 0);
+    fl->setContentsMargins(20, 2, 14, 6);
     fl->setSpacing(10);
     auto* glyph = new QLabel(m_field);
     glyph->setPixmap(th->glyph(Theme::Search, 16, th->muted()).pixmap(16, 16));
@@ -88,8 +100,8 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     m_edit->setPlaceholderText(tr("Ask anything, search, or paste link…  (@yt, @gh, @wiki)"));
     m_edit->setStyleSheet("QLineEdit{background:transparent;border:none;padding:0;}");
     fl->addWidget(m_edit, 1);
-    m_google = new QPushButton(tr("Google"), m_field);
-    m_youtube = new QPushButton(tr("YouTube"), m_field);
+    m_google = new PillButton(tr("Google"), m_field);
+    m_youtube = new PillButton(tr("YouTube"), m_field);
     for (auto* b : {m_google, m_youtube}) {
         b->setFixedHeight(28);
         b->setCursor(Qt::PointingHandCursor);
@@ -99,9 +111,29 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     connect(m_google, &QPushButton::clicked, this, [this] { m_useYoutube = false; refresh(); m_edit->setFocus(); });
     connect(m_youtube, &QPushButton::clicked, this, [this] { m_useYoutube = true; refresh(); m_edit->setFocus(); });
     connect(m_edit, &QLineEdit::returnPressed, this, &StartPage::submit);
-    auto* sh = new QGraphicsDropShadowEffect(m_field);
-    sh->setBlurRadius(18); sh->setOffset(0, 3); sh->setColor(QColor(15, 23, 42, 18));
-    m_field->setGraphicsEffect(sh);
+    // 14px antialiased search card: #E5E7EB hairline, #D1D5DB on hover, soft blue ring on focus (150 ms fade), soft shadow.
+    RoundedSurface::install(m_field, {[] { return 14.0; },
+                                      [] { return Theme::instance()->surface(); },
+                                      [this] {
+                                          auto* t = Theme::instance();
+                                          const QColor rest = m_field->underMouse() ? (t->dark() ? t->muted() : QColor("#D1D5DB")) : t->hairline();
+                                          return mix(rest, QColor("#93C5FD"), m_field->property("fp").toReal());
+                                      },
+                                      true, QMargins(4, 2, 4, 6)});
+    auto* focusAnim = new QVariantAnimation(m_field);
+    focusAnim->setDuration(150);
+    focusAnim->setEasingCurve(QEasingCurve::OutCubic);
+    connect(focusAnim, &QVariantAnimation::valueChanged, m_field, [this](const QVariant& v) {
+        m_field->setProperty("fp", v); m_field->update();
+    });
+    connect(qApp, &QApplication::focusChanged, m_field, [this, focusAnim](QWidget*, QWidget* now) {
+        const qreal target = now == m_edit ? 1.0 : 0.0;
+        if (qFuzzyCompare(m_field->property("fp").toReal() + 1, target + 1)) return;
+        focusAnim->stop();
+        focusAnim->setStartValue(m_field->property("fp").toReal());
+        focusAnim->setEndValue(target);
+        focusAnim->start();
+    });
     col->addWidget(m_field);
 
     // site shortcuts: click to prefill "@yt " etc.
@@ -116,8 +148,9 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     struct SC { const char* kw; QString label; const char* url; };
     for (const SC& c : {SC{"@yt", tr("@yt YouTube"), "https://www.youtube.com"}, SC{"@gh", tr("@gh GitHub"), "https://github.com"},
                         SC{"@wiki", tr("@wiki Wikipedia"), "https://en.wikipedia.org"}, SC{"@g", tr("@g Google"), "https://www.google.com"}}) {
-        auto* b = new QPushButton(c.label, m_sites);
-        b->setFixedHeight(24);
+        auto* b = new PillButton(c.label, m_sites);    // @yt / @gh / @wiki chips: full 999px pills
+        b->setPadding(10);
+        b->setFixedHeight(26);
         b->setCursor(Qt::PointingHandCursor);
         b->setFocusPolicy(Qt::NoFocus);
         b->setProperty("site", true);
@@ -144,8 +177,9 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     struct Chip { const char* id; QString text; };
     for (const Chip& c : {Chip{"switcher", tr("Quick Switcher")}, Chip{"split", tr("Split View")},
                           Chip{"import", tr("Import from Firefox")}, Chip{"settings", tr("Settings")}}) {
-        auto* b = new QPushButton(c.text, m_chips);
-        b->setFixedHeight(28);
+        auto* b = new PillButton(c.text, m_chips);
+        b->setPadding(14);
+        b->setFixedHeight(30);
         b->setCursor(Qt::PointingHandCursor);
         b->setFocusPolicy(Qt::NoFocus);
         b->setProperty("chip", true);
@@ -170,29 +204,26 @@ void StartPage::refresh() {
     auto* th = Theme::instance();
     m_title->setFont(th->headerFont(width() < 520 ? 24 : 32, QFont::Bold));
     m_title->setStyleSheet(QString("color:%1;").arg(th->text().name()));
-    m_field->setStyleSheet(QString("#StartField{background:%1;border:1px solid %2;border-radius:14px;}")
-                               .arg(th->surface().name(), th->hairline().name(QColor::HexArgb)));
+    m_field->update();
     m_edit->setFont(th->uiFont(15));
     m_google->setFont(th->uiFont(12, QFont::Medium));
     m_youtube->setFont(th->uiFont(12, QFont::Medium));
-    m_google->setStyleSheet(pillCss(th, !m_useYoutube));
-    m_youtube->setStyleSheet(pillCss(th, m_useYoutube));
+    stylePill(m_google, !m_useYoutube);
+    stylePill(m_youtube, m_useYoutube);
     m_wallBtn->setFont(th->uiFont(11, QFont::Medium));
-    m_wallBtn->setStyleSheet(pillCss(th, false));
+    stylePill(m_wallBtn, false);
     m_footer->setFont(th->uiFont(11));
     m_footer->setStyleSheet(QString("color:%1;background:transparent;").arg(th->muted().name()));
     for (auto* l : m_sites->findChildren<QLabel*>()) { l->setFont(th->uiFont(11)); l->setStyleSheet(QString("color:%1;").arg(th->muted().name())); }
     for (auto* b : m_sites->findChildren<QPushButton*>()) {
         b->setFont(th->uiFont(11, QFont::Medium));
-        b->setStyleSheet(QString("QPushButton{background:%1;color:%2;border:1px solid %3;border-radius:12px;padding:0 9px;}"
-                                 "QPushButton:hover{background:%4;}")
-                             .arg(th->surface().name(), th->text2().name(), th->hairline().name(QColor::HexArgb), th->fill().name()));
+        stylePill(b, false);
     }
     m_wallKey.clear();      // re-read the wallpaper
     update();
     for (auto* b : m_chips->findChildren<QPushButton*>()) {
         b->setFont(th->uiFont(12, QFont::Medium));
-        b->setStyleSheet(pillCss(th, false));
+        stylePill(b, false);
     }
     rebuildLinks();
 }
@@ -227,17 +258,17 @@ void StartPage::rebuildLinks() {
     m_linkCols = std::clamp((avail + 8) / (150 + 8), 1, 4);
     auto* th = Theme::instance();
     for (int i = 0; i < links.size(); ++i) {
-        auto* b = new QPushButton(m_links);
-        b->setFixedHeight(38);
-        b->setCursor(Qt::PointingHandCursor);
-        b->setFocusPolicy(Qt::NoFocus);
+        auto* b = new PillButton(m_links);           // quick-pin card: 12px radius, lifts on hover (150 ms)
+        b->setRadius(12);
+        b->setElevate(true);
+        b->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        b->setFixedHeight(46);
         b->setIcon(FaviconCache::instance()->icon(QUrl(links[i].url), 16));
         b->setIconSize({16, 16});
         b->setFont(th->uiFont(13, QFont::Medium));
-        b->setText("  " + QFontMetrics(b->font()).elidedText(links[i].title, Qt::ElideRight, 96));
-        b->setStyleSheet(QString("QPushButton{background:%1;color:%2;border:1px solid %3;border-radius:10px;text-align:left;padding:0 12px;}"
-                                 "QPushButton:hover{background:%4;}")
-                             .arg(th->surface().name(), th->text().name(), th->hairline().name(QColor::HexArgb), th->fill().name()));
+        b->setText(links[i].title);
+        b->setToolTip(links[i].url);
+        b->setColors(th->surface(), th->dark() ? th->fillHover() : QColor("#FFFFFF"), th->hairline(), th->text());
         connect(b, &QPushButton::clicked, this, [this, u = links[i].url] { emit navigate(QUrl(u)); });
         m_linkGrid->addWidget(b, i / m_linkCols, i % m_linkCols);
     }

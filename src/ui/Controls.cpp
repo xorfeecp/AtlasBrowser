@@ -6,6 +6,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QToolButton>
+#include <QEnterEvent>
+#include <cmath>
 
 namespace sb {
 
@@ -148,6 +150,150 @@ void WindowControls::sync() {
 
 void WindowControls::setButtonHeight(int h) {
     for (auto* b : findChildren<QToolButton*>()) b->setFixedSize(46, h);
+}
+
+// -------------------------------------------------------------- PillButton
+static QColor mixColor(const QColor& a, const QColor& b, qreal t) {
+    return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t,
+                            a.blueF() + (b.blueF() - a.blueF()) * t, a.alphaF() + (b.alphaF() - a.alphaF()) * t);
+}
+
+PillButton::PillButton(QWidget* parent) : QPushButton(parent) { init(); }
+PillButton::PillButton(const QString& text, QWidget* parent) : QPushButton(text, parent) { init(); }
+PillButton::PillButton(const QIcon& icon, const QString& text, QWidget* parent) : QPushButton(icon, text, parent) { init(); }
+
+void PillButton::init() {
+    setCursor(Qt::PointingHandCursor);
+    setFocusPolicy(Qt::NoFocus);
+    setAttribute(Qt::WA_Hover);
+    setFlat(true);
+    setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:none;padding:0;}"));   // we paint it all
+    m_anim.setDuration(150);
+    m_anim.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&m_anim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) { m_hp = v.toReal(); update(); });
+}
+
+void PillButton::setColors(const QColor& fill, const QColor& hover, const QColor& border, const QColor& text) {
+    m_fill = fill; m_hover = hover; m_border = border; m_text = text;
+    update();
+}
+void PillButton::setCheckedColors(const QColor& fill, const QColor& border, const QColor& text) {
+    m_cFill = fill; m_cBorder = border; m_cText = text;
+    update();
+}
+
+QMargins PillButton::shadowMargins() const { return m_elevate ? QMargins(3, 2, 3, 5) : QMargins(); }
+
+QSize PillButton::sizeHint() const {
+    const QFontMetrics fm(font());
+    int w = 2 * m_pad + fm.horizontalAdvance(text().trimmed());
+    if (!icon().isNull()) w += iconSize().width() + (text().trimmed().isEmpty() ? 0 : 6);
+    const int h = std::max(fm.height() + 10, iconSize().height() + 8);
+    const QMargins m = shadowMargins();
+    return {w + m.left() + m.right(), h + m.top() + m.bottom()};
+}
+
+void PillButton::enterEvent(QEnterEvent* e) {
+    m_anim.stop(); m_anim.setStartValue(m_hp); m_anim.setEndValue(1.0); m_anim.start();
+    QPushButton::enterEvent(e);
+}
+void PillButton::leaveEvent(QEvent* e) {
+    m_anim.stop(); m_anim.setStartValue(m_hp); m_anim.setEndValue(0.0); m_anim.start();
+    QPushButton::leaveEvent(e);
+}
+void PillButton::changeEvent(QEvent* e) {
+    QPushButton::changeEvent(e);
+    if (e->type() == QEvent::EnabledChange) update();
+}
+
+void PillButton::paintEvent(QPaintEvent*) {
+    auto* th = Theme::instance();
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::TextAntialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    const QRectF card = QRectF(rect()).marginsRemoved(QMarginsF(shadowMargins())).adjusted(0.5, 0.5, -0.5, -0.5);
+    const qreal rad = m_radius < 0 ? card.height() / 2.0 : std::min<qreal>(m_radius, card.height() / 2.0);
+    const bool dark = th->dark();
+    const QColor fill = m_fill.isValid() ? m_fill : (dark ? th->surface() : QColor("#FFFFFF"));
+    const QColor hover = m_hover.isValid() ? m_hover : (dark ? th->fillHover() : QColor("#F3F4F6"));
+    QColor border = m_border.isValid() ? m_border : (dark ? th->hairline() : QColor("#E5E7EB"));
+    QColor ink = m_text.isValid() ? m_text : (dark ? th->text() : QColor("#374151"));
+    QColor bg = mixColor(fill, hover, m_hp);
+    if (isChecked() || isDown()) {
+        if (m_cFill.isValid()) bg = m_cFill; else if (isDown()) bg = mixColor(hover, QColor("#E5E7EB"), 0.5);
+        if (isChecked() && m_cBorder.isValid()) border = m_cBorder;
+        if (isChecked() && m_cText.isValid()) ink = m_cText;
+    }
+    QPainterPath path;
+    path.addRoundedRect(card, rad, rad);
+    if (m_elevate && !dark) {               // soft lift: deeper and lower as the hover progresses
+        for (int i = 3; i >= 1; --i) {
+            QPainterPath sh;
+            const qreal grow = i * (0.6 + 0.5 * m_hp);
+            sh.addRoundedRect(card.adjusted(-grow, -grow + 1 + m_hp, grow, grow + 1.5 + 1.5 * m_hp), rad + grow, rad + grow);
+            p.fillPath(sh, QColor(15, 23, 42, int(5 + 5 * m_hp)));
+        }
+    }
+    p.fillPath(path, bg);
+    if (border.alpha() > 0) { p.setPen(QPen(border, 1)); p.setBrush(Qt::NoBrush); p.drawPath(path); }
+
+    if (!isEnabled()) ink = th->muted();
+    const QString t = text().trimmed();
+    const QSize is = iconSize();
+    const bool hasIcon = !icon().isNull();
+    const QFontMetrics fm(font());
+    const QRectF inner = card.adjusted(m_pad, 0, -m_pad, 0);
+    const int gap = hasIcon && !t.isEmpty() ? 6 : 0;
+    const int textW = std::min(fm.horizontalAdvance(t), int(inner.width()) - (hasIcon ? is.width() + gap : 0));
+    const int contentW = (hasIcon ? is.width() + gap : 0) + std::max(0, textW);
+    qreal x = (m_align & Qt::AlignLeft) ? inner.left() : inner.left() + (inner.width() - contentW) / 2.0;
+    if (hasIcon) {
+        icon().paint(&p, QRect(int(std::round(x)), int(std::round(card.center().y() - is.height() / 2.0)), is.width(), is.height()),
+                     Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
+        x += is.width() + gap;
+    }
+    if (!t.isEmpty() && textW > 0) {
+        p.setFont(font());
+        p.setPen(ink);
+        p.drawText(QRectF(x, card.top(), textW + 1, card.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                   fm.elidedText(t, Qt::ElideRight, textW));
+    }
+}
+
+// ---------------------------------------------------------- RoundedSurface
+RoundedSurface* RoundedSurface::install(QWidget* w, Style s) {
+    auto* f = new RoundedSurface(w, std::move(s));
+    w->installEventFilter(f);
+    w->setAttribute(Qt::WA_Hover);
+    w->update();
+    return f;
+}
+
+bool RoundedSurface::eventFilter(QObject* o, QEvent* e) {
+    if (e->type() == QEvent::HoverEnter || e->type() == QEvent::HoverLeave || e->type() == QEvent::FocusIn
+        || e->type() == QEvent::FocusOut)
+        static_cast<QWidget*>(o)->update();
+    if (e->type() != QEvent::Paint) return false;
+    auto* w = static_cast<QWidget*>(o);
+    QPainter p(w);
+    p.setRenderHint(QPainter::Antialiasing);
+    QRectF card = QRectF(w->rect()).marginsRemoved(QMarginsF(m_style.inset)).adjusted(0.5, 0.5, -0.5, -0.5);
+    const qreal rad = m_style.radius ? std::min(m_style.radius(), card.height() / 2.0) : 12.0;
+    if (m_style.shadow && !Theme::instance()->dark()) {
+        for (int i = 4; i >= 1; --i) {
+            QPainterPath sh;
+            sh.addRoundedRect(card.adjusted(-i * 0.75, -i * 0.5 + 1.5, i * 0.75, i * 0.9 + 2), rad + i, rad + i);
+            p.fillPath(sh, QColor(15, 23, 42, 6));
+        }
+    }
+    QPainterPath path;
+    path.addRoundedRect(card, rad, rad);
+    const QColor fill = m_style.fill ? m_style.fill() : Theme::instance()->surface();
+    if (fill.alpha() > 0) p.fillPath(path, fill);
+    const QColor border = m_style.border ? m_style.border() : QColor();
+    if (border.isValid() && border.alpha() > 0) { p.setPen(QPen(border, 1)); p.setBrush(Qt::NoBrush); p.drawPath(path); }
+    return false;          // let the widget paint its own content (text, cursor, children) on top
 }
 
 } // namespace sb

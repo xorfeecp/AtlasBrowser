@@ -282,15 +282,13 @@ void CrxInstaller::installFromStore(const QString& idOrUrl, const QString& brows
     if (!m_net) m_net = new QNetworkAccessManager(this);
     // The update service answers with a redirect to the signed CRX3 file.
     QUrl url("https://clients2.google.com/service/update2/crx");
-    QUrlQuery q;
-    q.addQueryItem("response", "redirect");
     // prodversion must look like a current Chrome or the service answers "no update" (an empty 204/HTML body).
     QString prodVersion = browserVersion.section(' ', 0, 0).section('.', 0, 0);
     if (prodVersion.toInt() < 120) prodVersion = QStringLiteral("131");
-    q.addQueryItem("prodversion", prodVersion + ".0.0.0");
-    q.addQueryItem("acceptformat", "crx2,crx3");
-    q.addQueryItem("x", QString("id=%1&uc").arg(id));
-    url.setQuery(q);
+    // Exactly what Chrome sends: x=id%3D<ID>%26uc (the nested "id=<ID>&uc" must stay percent-encoded).
+    url.setQuery(QStringLiteral("response=redirect&prodversion=") + prodVersion
+                     + QStringLiteral(".0.0.0&acceptformat=crx2,crx3&x=id%3D") + id + QStringLiteral("%26uc"),
+                 QUrl::StrictMode);
     QNetworkRequest req(url);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

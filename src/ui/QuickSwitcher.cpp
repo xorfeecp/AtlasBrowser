@@ -1,4 +1,5 @@
 #include "ui/QuickSwitcher.h"
+#include "ui/Controls.h"
 #include "ui/Popovers.h"
 #include <algorithm>
 #include <cmath>
@@ -243,6 +244,13 @@ bool TabToSearch::eventFilter(QObject* o, QEvent* e) {
 Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
     setObjectName("Omnibox");
     setPlaceholderText(tr("Search or enter address"));
+    RoundedSurface::install(this, {[] { return 10.0; },
+                                   [] { return Theme::instance()->surface(); },
+                                   [this] {
+                                       auto* t = Theme::instance();
+                                       if (hasFocus()) return QColor("#93C5FD");
+                                       return underMouse() ? (t->dark() ? t->muted() : QColor("#D1D5DB")) : t->hairline();
+                                   }});
     setClearButtonEnabled(false);
     setFont(Theme::instance()->uiFont(13));
 
