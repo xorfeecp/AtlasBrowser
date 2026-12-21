@@ -1,4 +1,4 @@
-name: Build Windows exe
+name: Build Atlas for Windows
 on:
   push:
     branches: [main]
@@ -26,9 +26,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item build\SearchBrowser.exe dist\
+          Copy-Item build\Atlas.exe dist\
           Get-ChildItem build -Filter WebView2Loader.dll -Recurse | Select-Object -First 1 | Copy-Item -Destination dist\ -ErrorAction SilentlyContinue
-          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist\SearchBrowser.exe
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist\Atlas.exe
           # Icons are Lucide SVGs: QtSvg + the SVG icon engine / image format plugins must ship with the exe.
           $qtBin = Split-Path (Get-Command windeployqt).Source
           $qtPlugins = Join-Path (Split-Path $qtBin) 'plugins'
@@ -49,14 +49,19 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
+      - name: Keep the old download name working
+        shell: pwsh
+        run: Copy-Item out\Atlas-Setup.exe out\SearchBrowser-Setup.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: SearchBrowser-Setup
-          path: out/SearchBrowser-Setup.exe
+          name: Atlas-Setup
+          path: out/Atlas-Setup.exe
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Latest build
+          name: Atlas (latest build)
           body: "Built from commit ${{ github.sha }}"
-          files: out/SearchBrowser-Setup.exe
+          files: |
+            out/Atlas-Setup.exe
+            out/SearchBrowser-Setup.exe

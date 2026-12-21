@@ -1,6 +1,6 @@
-# Search Browser for Windows
+# Atlas for Windows
 
-A minimal browser for Windows, modelled on the macOS **Search** browser. It is written in C++20 with Qt 6 Widgets.
+Atlas (formerly SearchBrowser) is a minimal browser for Windows, modelled on the macOS **Search** browser. It is written in C++20 with Qt 6 Widgets.
 
 It uses the **Microsoft Edge WebView2 runtime**, which ships with Windows 10 and 11, instead of bundling Chromium. The project only uses the WebView2 *SDK headers* and the tiny loader. No browser engine is shipped with the app.
 
@@ -24,8 +24,8 @@ The WebView2 SDK officially targets MSVC, so this is the path most likely to wor
 cd SearchBrowser
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.8.0\msvc2022_64
 cmake --build build
-C:\Qt\6.8.0\msvc2022_64\bin\windeployqt.exe --release --no-translations --no-opengl-sw build\SearchBrowser.exe
-build\SearchBrowser.exe
+C:\Qt\6.8.0\msvc2022_64\bin\windeployqt.exe --release --no-translations --no-opengl-sw build\Atlas.exe
+build\Atlas.exe
 ```
 
 If you use vcpkg, swap the Qt path for the preset: `cmake --preset msvc-release` then `cmake --build --preset msvc-release`.
@@ -47,7 +47,7 @@ The code avoids WRL, so it doesn't depend on MSVC-only headers. **The likely sna
 
 | Build | What you ship |
 |---|---|
-| `msvc-release` (shared Qt) | `SearchBrowser.exe` ≈ 1.5–3 MB, plus Qt DLLs ≈ 20–25 MB |
+| `msvc-release` (shared Qt) | `Atlas.exe` ≈ 1.5–3 MB, plus Qt DLLs ≈ 20–25 MB |
 | `msvc-static` preset (static Qt from vcpkg, `/O1 /GL`, static WebView2 loader) | **one exe, roughly 12–15 MB**, no DLLs |
 
 RAM use is mostly the WebView2 renderers. Background tabs are suspended after an idle timer, and restored tabs don't create a renderer until you open them.
@@ -96,7 +96,7 @@ resources/js/               bootstrap (peek, media hooks), picker, reader extrac
 tools/fetch-fonts.ps1       downloads Plus Jakarta Sans + Inter (OFL) into resources/fonts
 ```
 
-Data lives in `%LOCALAPPDATA%\SearchBrowser\`:
+Data lives in `%LOCALAPPDATA%\Atlas\` (moved over from `%LOCALAPPDATA%\SearchBrowser\` on the first Atlas launch):
 
 * `browser.db`: Spaces, Profiles, pins, feeds, CSS, hide rules, engines, bookmarks, history
 * `zoom_prefs.json`: zoom you set by hand, per domain
@@ -191,10 +191,10 @@ These shortcuts work even while a web page has focus. They are routed through We
 | Translation | WebView2 has **no public translation API**, so pages open through a translator URL you can change (Settings → General) | Default is Google Translate, which sees the page URL. "Always translate this site / language" rules are stored in SQLite |
 | Capture | DevTools `Page.captureScreenshot` (viewport, region via `clip`, full page via `captureBeyondViewport`) → clipboard + Save PNG | Full page is capped at 16 000 CSS px tall |
 | Picture-in-Picture | The tab's WebView moves into an always-on-top borderless window and the largest `<video>` fills it; closing puts it back | Not Chromium's native PiP: script can't start that without a user click |
-| Extensions | `AreBrowserExtensionsEnabled` on the environment options; **Load Unpacked**, **Install from Chrome Web Store** (store link or id → CRX3 from Google's update service), the store's **Add to Chrome** button (intercepted on the page, re-enabled if the store greys it out), and any `.crx` download (cancelled in `DownloadStarting` and re-fetched by id, since WebView2 interrupts it) are installed directly: the CRX header is stripped and the ZIP is extracted (Windows `tar.exe`) to `%LOCALAPPDATA%\SearchBrowser\Extensions\<id>` and loaded into the current profile | Chrome's `_metadata` folder is removed (WebView2 rejects `_` names); the CRX3 public key is written to the manifest's `key` so the extension keeps its store id. The 🧩 popover shows each extension's own icon, a toggle, and a launcher for its toolbar popup. Extensions needing Chrome-only APIs may not work |
+| Extensions | `AreBrowserExtensionsEnabled` on the environment options; **Load Unpacked**, **Install from Chrome Web Store** (store link or id → CRX3 from Google's update service), the store's **Add to Chrome** button (intercepted on the page, re-enabled if the store greys it out), and any `.crx` download (cancelled in `DownloadStarting` and re-fetched by id, since WebView2 interrupts it) are installed directly: the CRX header is stripped and the ZIP is extracted (Windows `tar.exe`) to `%LOCALAPPDATA%\Atlas\Extensions\<id>` and loaded into the current profile | Chrome's `_metadata` folder is removed (WebView2 rejects `_` names); the CRX3 public key is written to the manifest's `key` so the extension keeps its store id. The 🧩 popover shows each extension's own icon, a toggle, and a launcher for its toolbar popup. Extensions needing Chrome-only APIs may not work |
 | Bookmarks vs favourites | Pinned Favorites only hold sites you pin (Ctrl+D / Add to Favorites). Imported bookmark roots (Firefox Bookmarks, Bookmarks Menu, Other Bookmarks, Chrome Bookmarks…) live in the collapsible **Bookmarks** drawer | |
 | Fullscreen | F11 and Esc are handled both as Qt shortcuts and in WebView2's `AcceleratorKeyPressed` (`put_Handled`), so they work while the page has focus. Touch the top screen edge for an "Exit Fullscreen (Esc)" pill | |
-| Default browser | Per-user registration (`HKCU\Software\Classes\SearchBrowserHTML`, `StartMenuInternet`, `RegisteredApplications`), then Windows Settings › Default apps opens on Search | Windows doesn't allow setting the default silently |
+| Default browser | Per-user registration (`HKCU\Software\Classes\AtlasHTML`, `StartMenuInternet`, `RegisteredApplications`), then Windows Settings › Default apps opens on Atlas | Windows doesn't allow setting the default silently |
 | Crash restore | Open tabs are snapshotted every 45 s and on close; they reopen lazily on the next start | |
 | Arc importer | Reads `StorableSidebar.json` (found automatically under `%LOCALAPPDATA%\Packages\TheBrowserCompany.Arc_*`). Imports spaces, colours, profiles, pinned tabs, folders and favourites; `StorableArchive.json` → bookmarks | Arc's format is undocumented, so unusual items are flattened into folders |
 | Other importers | Chrome / Edge / Brave bookmarks + history; Firefox `places.sqlite` (each read from a copy, so the other browser can stay open) | |
@@ -225,7 +225,7 @@ cmake -S . -B build        # re-configure so they're picked up
 
 ## 6. One-click "Import Everything from Firefox"
 
-Shown on first run (if Firefox is detected) and available any time via `> import firefox`. Each category is a checkbox you opt into; nothing is sent anywhere — everything lands in your own SearchBrowser store, WebView2 profile and Windows Credential Manager. It reads your **default** profile only, picked from `installs.ini` → `profiles.ini` (`Default=1`, else `*.default-release`). Locked SQLite files are copied to `%TEMP%\SearchBrowserImport\` first, so Firefox can stay open; the copies are deleted afterward.
+Shown on first run (if Firefox is detected) and available any time via `> import firefox`. Each category is a checkbox you opt into; nothing is sent anywhere — everything lands in your own Atlas store, WebView2 profile and Windows Credential Manager. It reads your **default** profile only, picked from `installs.ini` → `profiles.ini` (`Default=1`, else `*.default-release`). Locked SQLite files are copied to `%TEMP%\AtlasImport\` first, so Firefox can stay open; the copies are deleted afterward.
 
 | Category | Source | How it's applied |
 |---|---|---|

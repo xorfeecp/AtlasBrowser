@@ -1,20 +1,24 @@
 [Setup]
-AppName=SearchBrowser
-AppVersion=1.0
-DefaultDirName={autopf}\SearchBrowser
-DefaultGroupName=SearchBrowser
+; New AppId for the Atlas name: an older "SearchBrowser" install stays listed in Apps until it is uninstalled.
+AppId=Atlas
+AppName=Atlas
+AppVersion=0.2.0
+AppPublisher=Atlas
+DefaultDirName={autopf}\Atlas
+DefaultGroupName=Atlas
 OutputDir=out
-OutputBaseFilename=SearchBrowser-Setup
+OutputBaseFilename=Atlas-Setup
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequiredOverridesAllowed=dialog
 SetupIconFile=resources\app.ico
-UninstallDisplayIcon={app}\SearchBrowser.exe
+UninstallDisplayIcon={app}\Atlas.exe
+CloseApplications=yes
 [Files]
 Source: "dist\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
-Name: "{group}\SearchBrowser"; Filename: "{app}\SearchBrowser.exe"
-Name: "{autodesktop}\SearchBrowser"; Filename: "{app}\SearchBrowser.exe"
+Name: "{group}\Atlas"; Filename: "{app}\Atlas.exe"
+Name: "{autodesktop}\Atlas"; Filename: "{app}\Atlas.exe"
 [Run]
-Filename: "{app}\SearchBrowser.exe"; Description: "Launch SearchBrowser"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Atlas.exe"; Description: "Launch Atlas"; Flags: nowait postinstall skipifsilent
