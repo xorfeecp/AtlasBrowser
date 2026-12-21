@@ -12,6 +12,9 @@ class QLineEdit;
 class QListWidget;
 class QLabel;
 
+class QStackedWidget;
+class QPushButton;
+
 namespace sb {
 
 class WebView;
@@ -49,7 +52,14 @@ class SettingsDialog : public QDialog {
     Q_OBJECT
 public:
     explicit SettingsDialog(QWidget* parent);
+    // Pages by key: "general", "mode", "appearance", "search", "privacy", "spaces", "extensions", "downloads",
+    // "performance", "intelligence", "shortcuts", "import", "data", "updates", "diagnostics".
+    void openPage(const QString& key);
 signals:
+    void modeSwitchRequested(int edition);         // Settings > Atlas Mode (MainWindow asks, then restarts)
+    void checkUpdatesRequested();
+    void diagnosticsRequested();
+    void restartRequested();
     void layoutSettingsChanged();
     void replayTourRequested();
     void loadExtensionRequested(const QString& folder);
@@ -71,6 +81,20 @@ private:
     QWidget* shortcutsPage();
     QWidget* extensionsPage();
     void reloadExtensions();
+    // redesign pages (ui/redesign/SettingsRedesign.cpp)
+    QWidget* modePage();
+    QWidget* themeCard();
+    QWidget* performancePage();
+    QWidget* downloadsPage();
+    QWidget* intelligencePage();
+    QWidget* dataPage();
+    QWidget* updatesPage();
+    QWidget* privacyExtras();
+    void filterNav(const QString& text);
+    QStackedWidget* m_stack = nullptr;
+    QList<QPushButton*> m_navButtons;
+    QStringList m_navKeys;
+    QStringList m_navText;                          // every label on each page, for the search box
     QWidget* m_extList = nullptr;
     QLabel* m_extNote = nullptr;
 

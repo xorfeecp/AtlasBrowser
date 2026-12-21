@@ -25,6 +25,11 @@
 #include <QPainterPath>
 #include <QRadialGradient>
 #include "storage/Database.h"
+#include "app/Edition.h"
+#include "ui/design/Components.h"
+#include <QCheckBox>
+#include <QDateTime>
+#include <QTimer>
 #include <algorithm>
 
 namespace sb {
@@ -75,11 +80,17 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     row->addStretch(1);
     outer->addLayout(row);
     outer->addStretch(6);
-    m_footer = new QLabel(tr("Press Ctrl+K to search  •  Drag any image here to set wallpaper  •  Search Browser"), this);
+    m_footer = new QLabel(tr("Press Ctrl+K to search  •  Drag any image here to set wallpaper  •  Atlas"), this);
     m_footer->setAlignment(Qt::AlignCenter);
     outer->addWidget(m_footer);
 
-    m_title = new QLabel(tr("Search the Web"), m_col);
+    const bool dashboard = EditionManager::instance()->allows(Feature::DashboardNewTab);
+    if (dashboard) {                                   // Balanced / Premium: time and date above a greeting
+        m_clock = new QLabel(m_col);
+        m_clock->setAlignment(Qt::AlignCenter);
+        col->addWidget(m_clock);
+    }
+    m_title = new QLabel(dashboard ? greeting() : tr("Search the Web"), m_col);
     m_title->setAlignment(Qt::AlignCenter);
     col->addWidget(m_title);
 
@@ -194,6 +205,7 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     m_linkGrid->setContentsMargins(0, 4, 0, 0);
     m_linkGrid->setSpacing(8);
     col->addWidget(m_links);
+    if (dashboard) buildDashboard();
 
     connect(Theme::instance(), &Theme::changed, this, &StartPage::refresh);
     connect(Workspace::instance(), &Workspace::pinsChanged, this, [this] { if (isVisible()) rebuildLinks(); });
@@ -201,9 +213,14 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
 }
 
 void StartPage::refresh() {
+    if (m_dash && isVisible()) fillDashboard();
     auto* th = Theme::instance();
     m_title->setFont(th->headerFont(width() < 520 ? 24 : 32, QFont::Bold));
     m_title->setStyleSheet(QString("color:%1;").arg(th->text().name()));
+    if (m_clock) {
+        m_clock->setFont(th->uiFont(13, QFont::Medium));
+        m_clock->setStyleSheet(QString("color:%1;").arg(th->text2().name()));
+    }
     m_field->update();
     m_edit->setFont(th->uiFont(15));
     m_google->setFont(th->uiFont(12, QFont::Medium));
@@ -311,12 +328,21 @@ void StartPage::paintEvent(QPaintEvent*) {
     p.setClipPath(clip);
     auto* th = Theme::instance();
     p.fillRect(rect(), th->surface());
-    const QString key = wallpaper();
+    QString key = wallpaper();
+    const bool redesigned = !EditionManager::instance()->is(Edition::Minimal);
+    if (redesigned && key.isEmpty() && !th->backgroundImage().isEmpty()) key = "file:" + th->backgroundImage();   // Premium background
     if (key != m_wallKey) {
         m_wallKey = key;
         m_wallPix = key.startsWith("file:") ? QPixmap(key.mid(5)) : QPixmap();
     }
-    if (th->dark()) return;
+    if (redesigned && key.isEmpty()) {                 // Balanced / Premium: the theme preset's soft backdrop, light and dark
+        QLinearGradient g(rect().topLeft(), rect().bottomLeft());
+        g.setColorAt(0, th->palette().ntpTop);
+        g.setColorAt(1, th->palette().ntpBottom);
+        p.fillRect(rect(), g);
+        return;
+    }
+    if (th->dark() && m_wallPix.isNull()) return;
     const QRectF r = rect();
     auto blob = [&](QPointF c, qreal rad, QColor col) {
         QRadialGradient g(c, rad);
@@ -370,6 +396,162 @@ void StartPage::dropEvent(QDropEvent* e) {
 void StartPage::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
     rebuildLinks();
+    if (m_dash) fillDashboard();
+    if (m_clockTimer) {
+        m_clockTimer->start();
+        m_clock->setText(QLocale().toString(QDateTime::currentDateTime(), "dddd, d MMMM  ·  ") + QLocale().toString(QTime::currentTime(), QLocale::ShortFormat));
+        m_title->setText(greeting());
+    }
+}
+
+void StartPage::hideEvent(QHideEvent* e) {
+    QWidget::hideEvent(e);
+    if (m_clockTimer) m_clockTimer->stop();           // nothing ticks behind a page
+}
+
+// ================================================================ dashboard (Balanced, Premium)
+QString StartPage::greeting() const {
+    const int h = QTime::currentTime().hour();
+    return h < 5 ? tr("Good night") : h < 12 ? tr("Good morning") : h < 18 ? tr("Good afternoon") : tr("Good evening");
+}
+
+void StartPage::buildDashboard() {
+    m_clockTimer = new QTimer(this);
+    m_clockTimer->setInterval(20000);
+    connect(m_clockTimer, &QTimer::timeout, this, [this] {
+        m_clock->setText(QLocale().toString(QDateTime::currentDateTime(), "dddd, d MMMM  ·  ") + QLocale().toString(QTime::currentTime(), QLocale::ShortFormat));
+        m_title->setText(greeting());
+    });
+    m_dash = new QWidget(m_col);
+    m_dashGrid = new QGridLayout(m_dash);
+    m_dashGrid->setContentsMargins(0, 6, 0, 0);
+    m_dashGrid->setSpacing(10);
+    m_col->layout()->addWidget(m_dash);
+    const QString layout = EditionManager::instance()->setting("ntp.layout", "standard").toString();
+    if (layout == "minimal") { m_dash->hide(); m_chips->hide(); }
+}
+
+QWidget* StartPage::dashCard(const QString& title, int glyph) {
+    auto* th = Theme::instance();
+    auto* c = ui::card(m_dash, false);
+    auto* l = new QVBoxLayout(c);
+    l->setContentsMargins(14, 12, 14, 12);
+    l->setSpacing(4);
+    auto* head = new QHBoxLayout;
+    auto* ic = new QLabel(c);
+    ic->setPixmap(th->glyph(Theme::Glyph(glyph), 14, th->accent()).pixmap(14, 14));
+    head->addWidget(ic);
+    auto* t = new QLabel(title, c);
+    t->setFont(th->uiFont(12, QFont::DemiBold));
+    t->setStyleSheet(QString("color:%1;").arg(th->text2().name()));
+    head->addWidget(t, 1);
+    l->addLayout(head);
+    return c;
+}
+
+static QPushButton* dashRow(QWidget* parent, const QString& text, const QString& tip = {}) {
+    auto* b = new QPushButton(text, parent);
+    b->setObjectName("Ghost");
+    b->setCursor(Qt::PointingHandCursor);
+    b->setToolTip(tip);
+    b->setStyleSheet("text-align:left;padding:4px 6px;");
+    QFontMetrics fm(b->font());
+    b->setText(fm.elidedText(text, Qt::ElideRight, 250));
+    return b;
+}
+
+void StartPage::fillDashboard() {
+    if (!m_dash || m_dash->isHidden()) return;
+    while (auto* it = m_dashGrid->takeAt(0)) { delete it->widget(); delete it; }
+    auto* em = EditionManager::instance();
+    auto* th = Theme::instance();
+    QList<QWidget*> cards;
+    auto on = [em](const char* key) { return em->setting(QString("ntp.widgets.") + key, true).toBool(); };
+
+    if (on("continue")) {
+        auto* c = dashCard(tr("Continue browsing"), Theme::Clock);
+        auto q = Database::exec("SELECT url,title FROM history WHERE url LIKE 'http%' ORDER BY last_visit DESC LIMIT 4");
+        int n = 0;
+        while (q.next()) {
+            const QUrl u(q.value(0).toString());
+            auto* b = dashRow(c, q.value(1).toString().isEmpty() ? u.host() : q.value(1).toString(), u.toString());
+            b->setIcon(FaviconCache::instance()->icon(u, 14));
+            connect(b, &QPushButton::clicked, this, [this, u] { emit navigate(u); });
+            c->layout()->addWidget(b);
+            ++n;
+        }
+        if (!n) c->layout()->addWidget(ui::caption(tr("Pages you visit show up here."), c));
+        cards << c;
+    }
+    if (on("notes")) {
+        auto* c = dashCard(tr("Notes"), Theme::Note);
+        auto q = Database::exec("SELECT title FROM notes ORDER BY updated DESC LIMIT 3");
+        int n = 0;
+        while (q.next()) {
+            auto* b = dashRow(c, q.value(0).toString().isEmpty() ? tr("Untitled note") : q.value(0).toString());
+            connect(b, &QPushButton::clicked, this, [this] { emit action("notes"); });
+            c->layout()->addWidget(b);
+            ++n;
+        }
+        auto* add = dashRow(c, n ? tr("All notes") : tr("Write a note"));
+        add->setIcon(th->glyph(n ? Theme::ChevronRight : Theme::Add, 12, th->accent()));
+        connect(add, &QPushButton::clicked, this, [this] { emit action("notes"); });
+        c->layout()->addWidget(add);
+        cards << c;
+    }
+    if (em->allows(Feature::WidgetNewTab) && on("tasks")) {          // Premium: today's tasks
+        auto* c = dashCard(tr("Today"), Theme::CheckSquare);
+        const QString day = QDate::currentDate().toString(Qt::ISODate);
+        auto q = Database::exec("SELECT id,text,done FROM tasks WHERE day=? ORDER BY position, rowid", {day});
+        while (q.next()) {
+            auto* cb = new QCheckBox(q.value(1).toString(), c);
+            cb->setChecked(q.value(2).toBool());
+            const QString id = q.value(0).toString();
+            connect(cb, &QCheckBox::toggled, this, [id](bool done) { Database::exec("UPDATE tasks SET done=? WHERE id=?", {done ? 1 : 0, id}); });
+            c->layout()->addWidget(cb);
+        }
+        auto* add = new QLineEdit(c);
+        add->setPlaceholderText(tr("Add a task and press Enter"));
+        connect(add, &QLineEdit::returnPressed, this, [this, add, day] {
+            const QString t = add->text().trimmed();
+            if (t.isEmpty()) return;
+            Database::exec("INSERT INTO tasks(id,text,done,day,position) VALUES(?,?,0,?,(SELECT COUNT(*) FROM tasks WHERE day=?))",
+                           {Database::newId(), t, day, day});
+            QTimer::singleShot(0, this, &StartPage::fillDashboard);
+        });
+        c->layout()->addWidget(add);
+        cards << c;
+    }
+    if (em->allows(Feature::WidgetNewTab) && on("focus")) {          // Premium: focus timer (shared by every New Tab)
+        static QDateTime focusEnd;
+        auto* c = dashCard(tr("Focus"), Theme::Timer);
+        auto* time = new QLabel(c);
+        time->setFont(th->headerFont(26, QFont::Bold));
+        auto* row = new QHBoxLayout;
+        auto* start = ui::secondary(QString(), c);
+        auto* t = new QTimer(c);
+        auto paint = [time, start] {
+            const qint64 left = focusEnd.isValid() ? QDateTime::currentDateTime().secsTo(focusEnd) : 25 * 60;
+            if (focusEnd.isValid() && left <= 0) { focusEnd = QDateTime(); time->setText(QObject::tr("Done")); start->setText(QObject::tr("Start 25 min")); return; }
+            time->setText(QStringLiteral("%1:%2").arg(left / 60, 2, 10, QChar('0')).arg(left % 60, 2, 10, QChar('0')));
+            start->setText(focusEnd.isValid() ? QObject::tr("Stop") : QObject::tr("Start 25 min"));
+        };
+        connect(t, &QTimer::timeout, c, paint);
+        connect(start, &QPushButton::clicked, c, [paint, t] {
+            focusEnd = focusEnd.isValid() ? QDateTime() : QDateTime::currentDateTime().addSecs(25 * 60);
+            if (focusEnd.isValid()) t->start(1000); else t->stop();
+            paint();
+        });
+        if (focusEnd.isValid()) t->start(1000);
+        paint();
+        c->layout()->addWidget(time);
+        row->addWidget(start);
+        row->addStretch(1);
+        static_cast<QVBoxLayout*>(c->layout())->addLayout(row);
+        cards << c;
+    }
+    for (int i = 0; i < cards.size(); ++i) m_dashGrid->addWidget(cards[i], i / 2, i % 2);
+    for (int c = 0; c < 2; ++c) m_dashGrid->setColumnStretch(c, 1);
 }
 
 } // namespace sb

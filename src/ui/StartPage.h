@@ -32,6 +32,7 @@ protected:
     void dragEnterEvent(QDragEnterEvent*) override;
     void dropEvent(QDropEvent*) override;
     void showEvent(QShowEvent*) override;
+    void hideEvent(QHideEvent*) override;
 
 private:
     void submit();
@@ -55,6 +56,15 @@ private:
     QPixmap m_wallPix;                   // custom image wallpaper (cached)
     QString m_wallKey;
     void chooseWall();
+    // Balanced / Premium dashboard (Minimal keeps the original page)
+    void buildDashboard();
+    void fillDashboard();
+    QWidget* dashCard(const QString& title, int glyph);
+    QLabel* m_clock = nullptr;
+    QWidget* m_dash = nullptr;
+    QGridLayout* m_dashGrid = nullptr;
+    class QTimer* m_clockTimer = nullptr;
+    QString greeting() const;
 public:
     static void setWallpaper(const QString& key);   // "" | dawn | mist | sand | sage | file:<path>
     static QString wallpaper();

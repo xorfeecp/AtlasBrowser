@@ -20,7 +20,7 @@
 
 namespace sb {
 
-static const char* kRelease = "https://api.github.com/repos/xorfeecp/SearchBrowser/releases/tags/redesign-latest";
+static const char* kRelease = "https://api.github.com/repos/xorfeecp/AtlasBrowser/releases/tags/redesign-latest";
 static const char* kAsset = "Atlas-Redesign-Setup.exe";
 static constexpr int kDeadlineDays = 3;
 
@@ -82,7 +82,7 @@ void UpdateManager::checkNow(bool userInitiated) {
 }
 
 void UpdateManager::fetchNotes() {
-    QNetworkRequest req{QUrl(QStringLiteral("https://api.github.com/repos/xorfeecp/SearchBrowser/commits/%1").arg(m_info.commit))};
+    QNetworkRequest req{QUrl(QStringLiteral("https://api.github.com/repos/xorfeecp/AtlasBrowser/commits/%1").arg(m_info.commit))};
     req.setHeader(QNetworkRequest::UserAgentHeader, "Atlas-Updater");
     req.setRawHeader("Accept", "application/vnd.github+json");
     req.setTransferTimeout(15000);

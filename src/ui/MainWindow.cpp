@@ -1,4 +1,6 @@
 #include "ui/MainWindow.h"
+#include "app/UpdateManager.h"
+#include "ui/redesign/SetupFlow.h"
 #include "ui/ExtensionToolbar.h"
 #include "ui/TabPreview.h"
 #include "ui/ShortcutSheet.h"
@@ -291,8 +293,7 @@ MainWindow::MainWindow() {
     // First run: welcome card with one-click Firefox / Chrome import.
     if (!s_ephemeral && Database::setting("ui.mode").toString() == "zen") QTimer::singleShot(0, this, [this] { setZenMode(true); });
     // First run (and once for everyone coming from SearchBrowser): the 4-step Atlas welcome tour.
-    if (!s_ephemeral && !Database::setting("hasCompletedOnboarding", false).toBool())
-        QTimer::singleShot(450, this, [this] { openWelcome(); });
+    // First-run setup runs from main() before this window exists (SetupFlow); nothing to open here.
     // Extensions: restore any enabled unpacked extension the profile is missing, then show their toolbar icons.
     if (!s_privateWindow)
         QTimer::singleShot(1800, this, [this] { if (m_extBar) m_extBar->setProfile(Workspace::instance()->currentSpace().profileId); });
@@ -816,6 +817,7 @@ void MainWindow::runStartAction(const QString& id) {
     else if (id == "settings") openSettings();
     else if (id == "import") openFirefoxOnboarding();
     else if (id == "split") splitAdd();
+    else if (id == "notes") openLibrary("notes");
 }
 
 bool MainWindow::routeShortcut(const QKeySequence& k) {
@@ -1054,7 +1056,7 @@ void MainWindow::registerCommands() {
     addCommand("mode-toggle", tr("Switch to Minimalistic / Normal Mode"),
                {"zen", "zen mode", "minimal", "minimalistic", "minimalistic mode", "normal mode", "low ram", "ultra low ram", "mode"},
                K(Qt::CTRL | Qt::SHIFT | Qt::Key_M), [this](const QString&) { setZenMode(!m_zen); });
-    addCommand("ai-panel", tr("AI Side Panel"), {"ai", "chatgpt", "claude", "gemini", "assistant", "ai panel"},
+    addCommand("ai-panel", tr("Atlas Intelligence"), {"ai", "chatgpt", "claude", "gemini", "assistant", "ai panel", "intelligence"},
                K(Qt::CTRL | Qt::Key_E), [this](const QString&) { toggleAiPanel(); });
     addCommand("undo", tr("Undo Last Zap / Unpin"), {"undo", "undo zap", "undo unpin"}, {},
                [this](const QString&) { if (!undoLast(false)) toast(tr("Nothing to undo")); });
@@ -1210,10 +1212,18 @@ void MainWindow::wireView(BrowserTab* t, WebView* v) {
     connect(v, &WebView::downloadStarted, this, [this](const QString& id, const QString& name, qint64 total, const QString& src) {
         ensureDownloads();
         m_downloads->started(id, name, total, contentGlobalRect(), src);
+        if (!s_privateWindow)          // Library > Downloads keeps the list (never in a private window)
+            Database::exec("INSERT OR REPLACE INTO download_history(id,name,url,bytes,state,started) VALUES(?,?,?,?,'in_progress',?)",
+                           {id, name, src, total, QDateTime::currentMSecsSinceEpoch()});
+    });
+    connect(v, &WebView::downloadPaused, this, [](const QString& id, bool paused) {
+        Database::exec("UPDATE download_history SET state=? WHERE id=?", {paused ? "paused" : "in_progress", id});
     });
     connect(v, &WebView::downloadProgress, this, [this](const QString& id, qint64 a, qint64 b) { if (m_downloads) m_downloads->progress(id, a, b); });
     connect(v, &WebView::downloadFinished, this, [this](const QString& id, bool ok, const QString& path) {
         if (m_downloads) m_downloads->finished(id, ok, path);
+        Database::exec("UPDATE download_history SET state=?,path=?,finished=?,bytes=CASE WHEN ?>0 THEN ? ELSE bytes END WHERE id=?",
+                       {ok ? "done" : "failed", path, QDateTime::currentMSecsSinceEpoch(), QFileInfo(path).size(), QFileInfo(path).size(), id});
         if (ok && path.endsWith(".crx", Qt::CaseInsensitive)) installCrxFile(path);   // Chrome extension: unpack + load
     });
     connect(v, &WebView::blockedCountChanged, this, [this, v](int n) {
@@ -2335,7 +2345,14 @@ void MainWindow::runFirefoxImport(const FirefoxImporter::Detection& detIn, const
 
 void MainWindow::openSettings() {
     SettingsDialog d(this);
+    if (!m_settingsPage.isEmpty()) { d.openPage(m_settingsPage); m_settingsPage.clear(); }
     bool replayTour = false;
+    int switchTo = -1;
+    bool restart = false, checkUpdates = false, diagnostics = false;
+    connect(&d, &SettingsDialog::modeSwitchRequested, this, [&switchTo](int e) { switchTo = e; });
+    connect(&d, &SettingsDialog::restartRequested, this, [&restart] { restart = true; });
+    connect(&d, &SettingsDialog::checkUpdatesRequested, this, [&checkUpdates] { checkUpdates = true; });
+    connect(&d, &SettingsDialog::diagnosticsRequested, this, [&diagnostics] { diagnostics = true; });
     connect(&d, &SettingsDialog::replayTourRequested, this, [&replayTour] { replayTour = true; });
     connect(&d, &SettingsDialog::loadExtensionRequested, this, [this](const QString& dir) { loadExtensionDir(dir); });
     QList<QUrl> openAfter;
@@ -2358,6 +2375,10 @@ void MainWindow::openSettings() {
     scheduleRebuild();
     if (replayTour) QTimer::singleShot(0, this, [this] { openWelcome(); });
     for (const QUrl& u : openAfter) newTab(u, true);
+    if (switchTo >= 0) QTimer::singleShot(0, this, [this, switchTo] { requestEditionSwitch(switchTo); });
+    if (restart) QTimer::singleShot(0, this, [this] { restartAtlas(); });
+    if (checkUpdates && m_updates) m_updates->checkNow(true);
+    if (diagnostics) QTimer::singleShot(0, this, [this] { openDiagnostics(); });
 }
 
 void MainWindow::suspendTick() {
@@ -2722,33 +2743,12 @@ void MainWindow::registerDefaultBrowser() {
 
 // The 4-step Atlas welcome tour (first run, and Settings › General › Replay Welcome Tour).
 void MainWindow::openWelcome() {
-    QList<OnboardingDialog::Browser> browsers;
-    browsers.push_back({"firefox", tr("Mozilla Firefox"), FirefoxImporter::detect().found, true});
-    browsers.push_back({"chrome", tr("Google Chrome"), BrowserImporter::available(BrowserImporter::Chrome), false});
-    browsers.push_back({"edge", tr("Microsoft Edge"), BrowserImporter::available(BrowserImporter::Edge), false});
-    QPointer<OnboardingDialog> dlg = new OnboardingDialog(browsers, Database::setting("ui.atlasMode").toString(), this);
-    connect(dlg, &OnboardingDialog::modeChosen, this, &MainWindow::applyAtlasMode);
-    connect(dlg, &OnboardingDialog::sidebarStyleChosen, this, [this](bool compact) {
-        if (m_drawer) setSidebarDrawer(false);
-        if (!compact) { m_customSidebar = Sidebar::kExpandedDefault; Database::setSetting("ui.sidebarWidth", Sidebar::kExpandedDefault); }
-        setRail(compact);
-    });
-    connect(dlg, &OnboardingDialog::tintChosen, this, [this](int i) {
-        Theme::setProfileTintIndex(Workspace::instance()->currentSpace().profileId, i);
-        applyProfileTint();
-    });
-    connect(dlg, &OnboardingDialog::smartFeatureToggled, this, [this](const QString& key, bool on) {
-        if (key == "adShield") AdBlocker::instance()->setEnabled(on);
-        else if (key == "enableMiniMediaPlayer") placeMedia();
-        else if (key == "tabPreviews") SidebarTree::s_previewsEnabled = on && !m_zen;
-    });
-    connect(dlg, &OnboardingDialog::importRequested, this, [this, dlg](const QList<OnboardingDialog::ImportChoice>& list) {
-        runTourImport(dlg, list);
-    });
-    dlg->exec();
+    // Replay of the redesigned tour (welcome + two tour pages). Mode and appearance live in Settings, and importing
+    // from another browser is in Settings > Import Data. The classic four-step OnboardingDialog stays in Atlas.exe.
+    SetupFlow flow(SetupFlow::Purpose::ReplayTour, this);
+    flow.exec();
     Database::setSetting("hasCompletedOnboarding", true);
     Database::setSetting("onboard.done", true);
-    delete dlg;
     scheduleRebuild();
 }
 

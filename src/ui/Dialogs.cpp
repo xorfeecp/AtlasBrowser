@@ -1,4 +1,6 @@
 #include "ui/Dialogs.h"
+#include "ui/SettingsParts.h"
+#include "app/Edition.h"
 #include "features/DefaultBrowser.h"
 #include "ui/Theme.h"
 #include "ui/Controls.h"
@@ -187,50 +189,9 @@ void SpaceDialog::accept() {
 
 // ------------------------------------------------------------- Settings
 // ------------------------------------------------------------- Settings
-namespace {
+using namespace settingsui;
 
-// A titled card: rows are added with row(); every row is "title + subtitle ........ control".
-class CardBox : public QFrame {
-public:
-    explicit CardBox(QWidget* parent = nullptr) : QFrame(parent) {
-        setObjectName("SettingsCard");
-        m_lay = new QVBoxLayout(this);
-        m_lay->setContentsMargins(16, 6, 16, 6);
-        m_lay->setSpacing(0);
-    }
-    QVBoxLayout* lay() const { return m_lay; }
-    void row(const QString& title, const QString& sub, QWidget* control, bool stack = false) {
-        auto* th = Theme::instance();
-        if (m_count++) {
-            auto* line = new QFrame(this);
-            line->setFixedHeight(1);
-            line->setStyleSheet(QString("background:%1;border:none;").arg(th->hairline().name(QColor::HexArgb)));
-            m_lay->addWidget(line);
-        }
-        auto* w = new QWidget(this);
-        auto* box = new QBoxLayout(stack ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight, w);
-        box->setContentsMargins(0, 12, 0, 12);
-        box->setSpacing(stack ? 8 : 16);
-        auto* col = new QVBoxLayout;
-        col->setSpacing(2);
-        auto* t = new QLabel(title, w);
-        t->setFont(th->uiFont(13, QFont::Medium));
-        col->addWidget(t);
-        if (!sub.isEmpty()) {
-            auto* s = new QLabel(sub, w);
-            s->setWordWrap(true);
-            s->setFont(th->uiFont(12));
-            s->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
-            col->addWidget(s);
-        }
-        box->addLayout(col, stack ? 0 : 1);
-        if (control) box->addWidget(control, 0, stack ? Qt::Alignment() : Qt::AlignVCenter);
-        m_lay->addWidget(w);
-    }
-private:
-    QVBoxLayout* m_lay;
-    int m_count = 0;
-};
+namespace {
 
 // Keyboard shortcut drawn as keycaps: [Ctrl] + [Shift] + [M]. Click to record a new one.
 class Keycaps : public QWidget {
@@ -275,23 +236,6 @@ private:
     bool m_empty = false;
 };
 
-QLabel* pageTitle(const QString& text, QWidget* parent) {
-    auto* l = new QLabel(text, parent);
-    l->setFont(Theme::instance()->headerFont(20, QFont::DemiBold));
-    return l;
-}
-
-QWidget* pageShell(const QString& title, const std::function<void(QVBoxLayout*)>& fill) {
-    auto* page = new QWidget;
-    auto* v = new QVBoxLayout(page);
-    v->setContentsMargins(0, 0, 0, 0);
-    v->setSpacing(14);
-    v->addWidget(pageTitle(title, page));
-    fill(v);
-    v->addStretch(1);
-    return page;
-}
-
 } // namespace
 
 SettingsDialog::SettingsDialog(QWidget* parent)
@@ -319,26 +263,44 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     // ---- left nav rail
     auto* rail = new QFrame(shell);
     rail->setObjectName("NavRail");
-    rail->setFixedWidth(180);
+    rail->setFixedWidth(210);
     auto* rl = new QVBoxLayout(rail);
     rl->setContentsMargins(10, 52, 10, 12);
     rl->setSpacing(2);
     auto* stack = new QStackedWidget(shell);
-    struct Nav { QString name; Theme::Glyph glyph; QWidget* page; };
-    const QList<Nav> navs = {
-        {tr("General"), Theme::Settings, generalPage()},
-        {tr("Search"), Theme::Search, searchPage()},
-        {tr("Privacy"), Theme::Shield, privacyPage()},
-        {tr("Spaces & Profiles"), Theme::Folder, profilesPage()},
-        {tr("Appearance"), Theme::Star, appearancePage()},
-        {tr("Extensions"), Theme::Puzzle, extensionsPage()},
-        {tr("Keyboard Shortcuts"), Theme::Keyboard, shortcutsPage()},
-        {tr("Import Data"), Theme::Download, importPage()},
+    m_stack = stack;
+    // Search across every setting: filters the page list by the words on each page.
+    auto* search = new QLineEdit(rail);
+    search->setObjectName("Search");
+    search->setPlaceholderText(tr("Search settings"));
+    search->setClearButtonEnabled(true);
+    search->addAction(th->glyph(Theme::Search, 14, th->muted()), QLineEdit::LeadingPosition);
+    rl->addWidget(search);
+    rl->addSpacing(8);
+    connect(search, &QLineEdit::textChanged, this, &SettingsDialog::filterNav);
+    auto* em = EditionManager::instance();
+    struct Nav { QString key, name; Theme::Glyph glyph; QWidget* page; };
+    QList<Nav> navs = {
+        {"general", tr("General"), Theme::Settings, generalPage()},
+        {"mode", tr("Atlas Mode"), Theme::Layers, modePage()},
+        {"appearance", tr("Appearance"), Theme::Swatch, appearancePage()},
+        {"search", tr("Search"), Theme::Search, searchPage()},
+        {"privacy", tr("Privacy & Security"), Theme::Shield, privacyPage()},
+        {"spaces", tr("Spaces & Profiles"), Theme::Folder, profilesPage()},
+        {"extensions", tr("Extensions"), Theme::Puzzle, extensionsPage()},
+        {"downloads", tr("Downloads"), Theme::Download, downloadsPage()},
+        {"performance", tr("Performance"), Theme::Activity, performancePage()},
+        {"intelligence", tr("Atlas Intelligence"), Theme::Sparkle, intelligencePage()},
+        {"shortcuts", tr("Keyboard Shortcuts"), Theme::Keyboard, shortcutsPage()},
+        {"import", tr("Import Data"), Theme::Inbox, importPage()},
+        {"data", tr("Backup & Reset"), Theme::Database, dataPage()},
+        {"updates", tr("Updates"), Theme::Refresh, updatesPage()},
     };
+    Q_UNUSED(em);
     auto* group = new QButtonGroup(this);
     group->setExclusive(true);
     for (int i = 0; i < navs.size(); ++i) {
-        auto* b = new QPushButton(navs[i].glyph != Theme::Settings ? QString() : QString(), rail);
+        auto* b = new QPushButton(rail);
         b->setIcon(th->glyph(navs[i].glyph, 16, th->text2()));
         b->setText("  " + navs[i].name);
         b->setObjectName("NavItem");
@@ -347,6 +309,12 @@ SettingsDialog::SettingsDialog(QWidget* parent)
         b->setChecked(i == 0);
         group->addButton(b, i);
         rl->addWidget(b);
+        m_navButtons << b;
+        m_navKeys << navs[i].key;
+        QStringList words{navs[i].name};
+        for (auto* l : navs[i].page->findChildren<QLabel*>()) words << l->text();
+        for (auto* b2 : navs[i].page->findChildren<QAbstractButton*>()) words << b2->text();
+        m_navText << words.join(' ');
         auto* scroll = new QScrollArea(stack);
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setWidgetResizable(true);
@@ -391,7 +359,29 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_applyTimer.setInterval(250);
     connect(&m_applyTimer, &QTimer::timeout, this, &SettingsDialog::apply);
     m_loading = false;
-    resize(860 + 48, 620 + 48);
+    resize(900 + 48, 640 + 48);
+}
+
+void SettingsDialog::openPage(const QString& key) {
+    const int i = m_navKeys.indexOf(key);
+    if (i < 0) return;
+    m_navButtons[i]->setChecked(true);
+    m_stack->setCurrentIndex(i);
+}
+
+void SettingsDialog::filterNav(const QString& text) {
+    const QStringList words = text.simplified().split(' ', Qt::SkipEmptyParts);
+    int first = -1;
+    for (int i = 0; i < m_navButtons.size(); ++i) {
+        bool match = true;
+        for (const QString& w : words) if (!m_navText[i].contains(w, Qt::CaseInsensitive)) { match = false; break; }
+        m_navButtons[i]->setVisible(match);
+        if (match && first < 0) first = i;
+    }
+    if (first >= 0 && !m_navButtons[m_stack->currentIndex()]->isVisible()) {
+        m_navButtons[first]->setChecked(true);
+        m_stack->setCurrentIndex(first);
+    }
 }
 
 void SettingsDialog::paintEvent(QPaintEvent*) {}
@@ -407,7 +397,7 @@ QWidget* SettingsDialog::generalPage() {
         const auto mode = Theme::instance()->mode();
         m_theme->setCurrentIndex(mode == Theme::Mode::Light ? 0 : mode == Theme::Mode::Dark ? 1 : 2);
         connect(m_theme, &SegmentedControl::currentIndexChanged, this, [this] { changed(); });
-        appearance->row(tr("Appearance"), tr("Light is the default. Auto follows Windows."), m_theme);
+        appearance->row(tr("Appearance"), tr("Auto follows your Windows light or dark setting."), m_theme);
         m_mica = new ToggleSwitch;
         m_mica->setChecked(Theme::instance()->micaEnabled());
         connect(m_mica, &QAbstractButton::toggled, this, [this] { changed(); });
@@ -529,7 +519,7 @@ QWidget* SettingsDialog::searchPage() {
 }
 
 QWidget* SettingsDialog::privacyPage() {
-    return pageShell(tr("Privacy"), [this](QVBoxLayout* v) {
+    return pageShell(tr("Privacy & Security"), [this](QVBoxLayout* v) {
         auto* ab = AdBlocker::instance();
         auto* card = new CardBox;
         m_adblock = new ToggleSwitch;
@@ -627,6 +617,7 @@ QWidget* SettingsDialog::privacyPage() {
         note->setFont(Theme::instance()->uiFont(12));
         note->setStyleSheet(QString("color:%1;").arg(Theme::instance()->muted().name()));
         v->addWidget(note);
+        v->addWidget(privacyExtras());
     });
 }
 
@@ -730,6 +721,7 @@ QWidget* SettingsDialog::importPage() {
 QWidget* SettingsDialog::appearancePage() {
     return pageShell(tr("Appearance"), [this](QVBoxLayout* v) {
         auto* th = Theme::instance();
+        v->addWidget(themeCard());
         auto* frame = new CardBox;
         auto* style = new SegmentedControl({tr("Card (12px)"), tr("Edge-to-Edge")});
         style->setCurrentIndex(Database::setting("ui.edgeToEdge", false).toBool() ? 1 : 0);

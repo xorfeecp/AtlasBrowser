@@ -125,7 +125,7 @@ void dismissRecord(const QString& path) {
 QString issueUrlFor(const QJsonObject& record) {
     QJsonObject r = record;
     if (perfDiagnosticsAllowed()) r.insert("environment", environmentSnapshot());
-    QUrl u("https://github.com/xorfeecp/SearchBrowser/issues/new");
+    QUrl u("https://github.com/xorfeecp/AtlasBrowser/issues/new");
     QUrlQuery q;
     q.addQueryItem("title", QStringLiteral("Crash report: Atlas Redesign %1").arg(r.value("version").toString()));
     q.addQueryItem("body", QStringLiteral("Atlas crashed. This record has no browsing data.\n\n```json\n%1\n```\n")

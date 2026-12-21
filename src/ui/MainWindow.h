@@ -72,7 +72,8 @@ public:
     static inline int s_smokeHoldSeconds = 0;
     // Saves the session and starts a new process that waits for this one, then quits (mode switch, updates).
     void restartAtlas(const QStringList& extraArgs = {});
-    void requestEditionSwitch(int edition = -1);      // -1: open Settings > General
+    void requestEditionSwitch(int edition = -1);      // -1: open Settings > Atlas Mode
+    void importFromSetup(const QList<OnboardingDialog::ImportChoice>& list) { runTourImport(nullptr, list); }
 
 protected:
     void closeEvent(QCloseEvent*) override;
@@ -96,6 +97,8 @@ private:
     void intelligenceAction(const QString& action);
     void saveNamedSession(const QString& name);
     void registerRedesignCommands();
+    void openSettingsPage(const QString& page);
+    QString m_settingsPage;
     class NotificationCenter* m_notices = nullptr;
     class UpdateManager* m_updates = nullptr;
     QPointer<QWidget> m_library;

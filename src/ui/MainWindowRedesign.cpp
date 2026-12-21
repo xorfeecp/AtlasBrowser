@@ -15,12 +15,18 @@
 #include "ui/ExtensionToolbar.h"
 #include "ui/Flagship.h"
 #include "ui/Overlays.h"
+#include "ui/Modal.h"
 #include "ui/QuickSwitcher.h"
 #include "ui/Sidebar.h"
 #include "ui/SplitView.h"
 #include "ui/Theme.h"
 #include "ui/design/Notifications.h"
+#include "ui/redesign/DiagnosticsPanel.h"
+#include "ui/redesign/LibraryWindow.h"
 #include "ui/redesign/ModeSwitchDialog.h"
+#include "ui/Dialogs.h"
+#include "model/Workspace.h"
+#include "core/ComUtil.h"
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -31,6 +37,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QPixmapCache>
 #include <QProcess>
 #include <QPushButton>
@@ -107,7 +114,18 @@ void MainWindow::initRedesign() {
         });
     }
     ExtensionPopupHost::activePageProvider = [this] { return m_active ? m_active->url() : QUrl(); };
+    registerRedesignCommands();
+    // Download history: anything interrupted by a crash or a closed window is marked failed; old entries expire.
+    if (!s_ephemeral) {
+        Database::exec("UPDATE download_history SET state='failed' WHERE state IN ('in_progress','paused')");
+        if (const int days = Database::setting("downloads.keepDays", 90).toInt(); days > 0)
+            Database::exec("DELETE FROM download_history WHERE started<?", {QDateTime::currentDateTime().addDays(-days).toMSecsSinceEpoch()});
+    }
     applyEditionPresentation();
+    QTimer::singleShot(0, this, [] {
+        if (s_processStartMs > 0)
+            AdaptivePerformance::instance()->markStartupDone(double(QDateTime::currentMSecsSinceEpoch() - s_processStartMs));
+    });
 }
 
 // Edition presentation: layout defaults the first time an edition is used, plus Lean Mode's resource rules.
@@ -268,7 +286,7 @@ void MainWindow::restartAtlas(const QStringList& extraArgs) {
 }
 
 void MainWindow::requestEditionSwitch(int edition) {
-    if (edition < 0) { openSettings(); return; }
+    if (edition < 0) { openSettingsPage("mode"); return; }
     const auto outcome = ModeSwitchDialog::ask(Edition(edition), this);
     if (outcome == ModeSwitchDialog::RestartNow) restartAtlas();
     else if (outcome == ModeSwitchDialog::Later)
@@ -276,6 +294,186 @@ void MainWindow::requestEditionSwitch(int edition) {
                          tr("%1 starts the next time you open Atlas.").arg(EditionPolicy::displayName(Edition(edition))),
                          {Notice::Action{tr("Restart now"), true, [this] { restartAtlas(); }},
                           Notice::Action{tr("Later"), false, {}}}, 0, {}});
+}
+
+
+// ================================================================================ Library, diagnostics, sessions
+void MainWindow::openLibrary(const QString& page) {
+    if (auto* lib = qobject_cast<LibraryWindow*>(m_library.data())) {
+        lib->showPage(page);
+        lib->show();
+        lib->raise();
+        lib->activateWindow();
+        return;
+    }
+    auto* lib = new LibraryWindow(this);
+    lib->currentPage = [this] { return m_active ? qMakePair(m_active->title(), m_active->url()) : qMakePair(QString(), QUrl()); };
+    connect(lib, &LibraryWindow::openUrl, this, [this](const QUrl& u, bool bg) { if (u.isValid()) newTab(u, !bg); });
+    connect(lib, &LibraryWindow::saveSessionRequested, this, &MainWindow::saveNamedSession);
+    connect(lib, &LibraryWindow::restoreSession, this, [this](const QJsonArray& tabs, const QString& name) {
+        int n = 0;
+        for (const auto& t : tabs) {
+            const QUrl u(t.toObject().value("url").toString());
+            if (u.isValid() && !u.isEmpty()) { newTab(u, false); ++n; }
+        }
+        toast(tr("Reopened %n tab(s) from \u201C%1\u201D", "", n).arg(name));
+    });
+    m_library = lib;
+    lib->showPage(page);
+    const QRect g = contentGlobalRect();
+    lib->move(g.center() - QPoint(lib->width() / 2, lib->height() / 2));
+    lib->show();
+}
+
+void MainWindow::saveNamedSession(const QString& name) {
+    const QString space = Workspace::instance()->currentSpace().id;
+    QJsonArray tabs;
+    for (auto* t : m_tabs) {
+        if (t->spaceId() != space) continue;
+        const QUrl u = t->url();
+        if (u.isEmpty() || u.scheme() == "about") continue;
+        tabs.append(QJsonObject{{"url", u.toString()}, {"title", t->title()}});
+    }
+    Database::exec("INSERT INTO saved_sessions(id,name,space_id,tabs_json,created) VALUES(?,?,?,?,?)",
+                   {Database::newId(), name, space, QString::fromUtf8(QJsonDocument(tabs).toJson(QJsonDocument::Compact)),
+                    QDateTime::currentMSecsSinceEpoch()});
+    toast(tr("Saved %n tab(s) as \u201C%1\u201D", "", int(tabs.size())).arg(name));
+}
+
+void MainWindow::openDiagnostics() {
+    if (!EditionManager::instance()->allows(Feature::ResourceDiagnostics)) {
+        m_notices->post({"diag", Notice::Info, tr("Diagnostics are part of Atlas Premium"),
+                         tr("Settings > Performance shows the essentials in every mode."), {}, 6000, {}});
+        return;
+    }
+    if (m_diag) { m_diag->show(); m_diag->raise(); m_diag->activateWindow(); return; }
+    auto* d = new DiagnosticsPanel(this);
+    d->freeMemory = [this] {
+        optimiseNow({int(PerfPolicy::Recommendation::SleepInactiveTabs)});
+        applyMinorPerf({int(PerfPolicy::Minor::TrimInterfaceCaches)});
+        applyMinorPerf({});
+    };
+    m_diag = d;
+    const QRect g = contentGlobalRect();
+    d->move(g.center() - QPoint(d->width() / 2, d->height() / 2));
+    d->show();
+}
+
+void MainWindow::openSettingsPage(const QString& page) {
+    m_settingsPage = page;
+    openSettings();
+}
+
+// ================================================================================ Atlas Intelligence
+// Puts page text or the selection into the assistant's message box. Nothing is sent: the user reads it and presses send.
+void MainWindow::intelligenceAction(const QString& action) {
+    WebView* v = activeView();
+    if (!v) { toast(tr("Open a page first")); return; }
+    if (!Database::setting("ai.pageContext", false).toBool()) {
+        Notice n{"ai-consent", Notice::Info, tr("Let Atlas Intelligence read this page?"),
+                 tr("Atlas copies the page text or your selection into your assistant's message box. Nothing is sent until you "
+                    "press send. You can turn this off in Settings > Atlas Intelligence."), {}, 0, {}};
+        n.actions << Notice::Action{tr("Allow"), true, [this, action] {
+            Database::setSetting("ai.pageContext", true);
+            intelligenceAction(action);
+        }};
+        n.actions << Notice::Action{tr("Not now"), false, {}};
+        m_notices->post(n);
+        return;
+    }
+    const QString js = QStringLiteral(
+        "(function(){var s=String(window.getSelection?getSelection():'').trim();"
+        "return JSON.stringify({sel:s.slice(0,6000),title:document.title,url:location.href,"
+        "text:(document.body?document.body.innerText:'').replace(/\\n{3,}/g,'\\n\\n').slice(0,8000)});})()");
+    QPointer<MainWindow> self(this);
+    v->executeScript(js, [self, action](const QString& json) {
+        if (!self) return;
+        const QJsonObject o = QJsonDocument::fromJson(com::decodeScriptResult(json).toString().toUtf8()).object();
+        QString prompt;
+        if (action == "explain") {
+            const QString sel = o.value("sel").toString();
+            if (sel.isEmpty()) { self->toast(self->tr("Select some text on the page first")); return; }
+            prompt = self->tr("Explain this in simple terms:") + "\n\n" + sel;
+        } else {
+            const QString text = o.value("text").toString();
+            if (text.trimmed().isEmpty()) { self->toast(self->tr("This page has no text to summarise")); return; }
+            prompt = self->tr("Summarise this page in a few short bullet points.") + "\n\n" + o.value("title").toString() + "\n"
+                     + o.value("url").toString() + "\n\n" + text;
+        }
+        if (!self->m_ai || !self->m_ai->property("open").toBool()) self->toggleAiPanel();
+        // Fill the assistant's input once its page is ready (textarea or contenteditable). Never presses send.
+        const QString arg = QString::fromUtf8(QJsonDocument(QJsonArray{prompt}).toJson(QJsonDocument::Compact));
+        const QString fill = QStringLiteral(
+            "(function(t){var e=document.querySelector('textarea,[contenteditable=\"true\"]');if(!e)return false;e.focus();"
+            "if(e.tagName==='TEXTAREA'){var d=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value');"
+            "d.set.call(e,t);e.dispatchEvent(new Event('input',{bubbles:true}));}"
+            "else{document.execCommand('selectAll',false,null);document.execCommand('insertText',false,t);}return true;})(%1[0])").arg(arg);
+        auto* tries = new int(0);
+        auto* timer = new QTimer(self);
+        QObject::connect(timer, &QTimer::timeout, self, [self, timer, tries, fill] {
+            if (!self || ++*tries > 40) { timer->deleteLater(); delete tries; return; }
+            WebView* ai = self->m_ai ? self->m_ai->view() : nullptr;
+            if (!ai || !ai->isReady()) return;
+            timer->stop();
+            ai->executeScript(fill, [self, timer, tries](const QString& r) {
+                if (com::decodeScriptResult(r).toBool()) {
+                    if (self) self->toast(self->tr("Ready in Atlas Intelligence. Review it, then press send."));
+                    timer->deleteLater();
+                    delete tries;
+                } else if (self) {
+                    timer->start();        // the assistant's page is still loading its editor
+                }
+            });
+        });
+        timer->start(500);
+    });
+}
+
+// ================================================================================ Ctrl+K commands
+void MainWindow::registerRedesignCommands() {
+    auto* em = EditionManager::instance();
+    const auto K = [](int k) { return QKeySequence(k); };
+    addCommand("library", tr("Library"), {"library", "bookmarks", "manage bookmarks"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_O),
+               [this](const QString&) { openLibrary("bookmarks"); });
+    addCommand("history-page", tr("History"), {"history", "visited"}, K(Qt::CTRL | Qt::Key_H), [this](const QString&) { openLibrary("history"); });
+    addCommand("download-list", tr("All Downloads"), {"downloads list", "download history", "all downloads"}, {},
+               [this](const QString&) { openLibrary("downloads"); });
+    addCommand("notes", tr("Notes"), {"notes", "note", "write"}, {}, [this](const QString&) { openLibrary("notes"); });
+    addCommand("sessions", tr("Saved Sessions"), {"sessions", "session", "restore session"}, {}, [this](const QString&) { openLibrary("sessions"); });
+    addCommand("save-session", tr("Save Current Tabs as Session…"), {"save session", "save tabs"}, {}, [this](const QString&) {
+        bool ok = false;
+        const QString n = CustomModalDialog::getText(this, tr("Save session"), tr("Name"),
+                                                     QLocale().toString(QDateTime::currentDateTime(), QLocale::ShortFormat), &ok, tr("Save"));
+        if (ok && !n.trimmed().isEmpty()) saveNamedSession(n.trimmed());
+    });
+    if (em->allows(Feature::BookmarkCollections))
+        addCommand("collections", tr("Collections"), {"collections", "collection", "research"}, {}, [this](const QString&) { openLibrary("collections"); });
+    addCommand("ai-summarise", tr("Summarise Page with Atlas Intelligence"), {"summarise", "summarize", "tldr", "ai summary"}, {},
+               [this](const QString&) { intelligenceAction("summarise"); });
+    addCommand("ai-explain", tr("Explain Selection with Atlas Intelligence"), {"explain", "explain selection"}, {},
+               [this](const QString&) { intelligenceAction("explain"); });
+    addCommand("lean-mode", tr("Toggle Lean Mode"), {"lean", "lean mode", "save memory", "performance"}, {}, [](const QString&) {
+        auto* em = EditionManager::instance();
+        if (em->is(Edition::Minimal)) em->setMinimalLean(!em->minimalLean()); else em->setLeanOption(!em->leanOption());
+    });
+    addCommand("check-updates", tr("Check for Updates"), {"update", "updates", "version"}, {}, [this](const QString&) { m_updates->checkNow(true); });
+    if (em->allows(Feature::ResourceDiagnostics))
+        addCommand("diagnostics", tr("Diagnostics"), {"diagnostics", "memory", "cpu", "resources"}, {}, [this](const QString&) { openDiagnostics(); });
+    for (Edition e : {Edition::Minimal, Edition::Balanced, Edition::Premium}) {
+        if (e == em->edition()) continue;
+        addCommand("mode-" + EditionPolicy::id(e), tr("Switch to %1").arg(EditionPolicy::displayName(e)),
+                   {"mode", "switch mode", EditionPolicy::id(e), EditionPolicy::displayName(e).toLower()}, {},
+                   [this, e](const QString&) { requestEditionSwitch(int(e)); });
+    }
+    // Every Settings page is one Ctrl+K search away ("settings appearance", "privacy", ...).
+    const QList<QPair<QString, QString>> pages{
+        {"mode", tr("Atlas Mode")}, {"appearance", tr("Appearance")}, {"privacy", tr("Privacy & Security")},
+        {"extensions", tr("Extensions")}, {"downloads", tr("Downloads")}, {"performance", tr("Performance")},
+        {"intelligence", tr("Atlas Intelligence")}, {"shortcuts", tr("Keyboard Shortcuts")}, {"data", tr("Backup & Reset")},
+        {"updates", tr("Updates")}, {"spaces", tr("Spaces & Profiles")}, {"search", tr("Search Engines")}};
+    for (const auto& [key, name] : pages)
+        addCommand("settings-" + key, tr("Settings: %1").arg(name), {"settings " + name.toLower(), name.toLower()}, {},
+                   [this, key](const QString&) { openSettingsPage(key); });
 }
 
 // ================================================================================ smoke test (CI)

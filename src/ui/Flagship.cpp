@@ -186,6 +186,7 @@ AiPanel::AiPanel(QWidget* parent) : QWidget(parent) {
     bl->setSpacing(4);
     auto* spark = new QLabel(bar);
     spark->setPixmap(th->glyph(Theme::Sparkle, 16, th->accent()).pixmap(16, 16));
+    spark->setToolTip(tr("Atlas Intelligence: your own assistant account, loaded only while this panel is open"));
     bl->addWidget(spark);
     bl->addSpacing(2);
     const QStringList names{tr("ChatGPT"), tr("Claude"), tr("Gemini")};

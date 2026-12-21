@@ -12,6 +12,7 @@
 #include "storage/Database.h"
 #include "ui/AtlasLogo.h"
 #include "ui/MainWindow.h"
+#include "ui/redesign/SetupFlow.h"
 #include "ui/Modal.h"
 #include "ui/Theme.h"
 #include "InstanceLock.h"
@@ -117,6 +118,12 @@ int main(int argc, char* argv[]) {
     AdBlocker::instance()->start();
     AdaptivePerformance::instance()->start();
 
+    // First run of the redesign (new users, and existing Atlas users the first time they open it): welcome, tour,
+    // mode and appearance, before the browser window exists so the chosen mode needs no restart.
+    QList<OnboardingDialog::ImportChoice> setupImports;
+    const bool unattended = !smokeReport.isEmpty() || smokeHold > 0 || flags.contains("--private") || flags.contains("--window");
+    if (!unattended && !EditionManager::instance()->chosen()) setupImports = SetupFlow::runFirstRun();
+
     // --private: Guest / InPrivate window (in-memory, nothing saved).  --window: an extra window (torn-off tab).
     MainWindow::s_privateWindow = flags.contains("--private");
     MainWindow::s_ephemeral = MainWindow::s_privateWindow || flags.contains("--window") || !smokeReport.isEmpty() || smokeHold > 0;
@@ -124,6 +131,7 @@ int main(int argc, char* argv[]) {
 
     MainWindow w;
     w.show();
+    if (!setupImports.isEmpty()) QTimer::singleShot(600, &w, [&w, setupImports] { w.importFromSetup(setupImports); });
     if (!smokeReport.isEmpty()) w.runSmokeTest(smokeReport);
     if (smokeHold > 0) QTimer::singleShot(smokeHold * 1000, &app, [] { QApplication::exit(0); });
 

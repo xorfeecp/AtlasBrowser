@@ -1,4 +1,5 @@
 #include "core/WebView.h"
+#include <QDir>
 #include <QTimer>
 #include <QDateTime>
 #include <QApplication>
@@ -412,7 +413,16 @@ void WebView::wireEvents() {
                 args->get_DownloadOperation(op.put());
                 LPWSTR path = nullptr;
                 args->get_ResultFilePath(&path);
-                const QString file = take(path);
+                QString file = take(path);
+                // Settings > Downloads > Save files to: a folder of the user's choice instead of Windows Downloads.
+                if (const QString dir = Database::setting("downloads.folder").toString(); !dir.isEmpty() && QDir(dir).exists()) {
+                    QString target = QDir(dir).filePath(QFileInfo(file).fileName());
+                    for (int n = 1; QFileInfo::exists(target) && n < 100; ++n)
+                        target = QDir(dir).filePath(QStringLiteral("%1 (%2)%3%4").arg(QFileInfo(file).completeBaseName()).arg(n)
+                                                        .arg(QFileInfo(file).suffix().isEmpty() ? "" : ".").arg(QFileInfo(file).suffix()));
+                    if (SUCCEEDED(args->put_ResultFilePath(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(target).utf16()))))
+                        file = target;
+                }
                 args->put_Handled(TRUE);                       // we draw the UI; the file still goes to Downloads
                 if (!op) return S_OK;
                 // Chrome extension: Chromium refuses .crx downloads from WebView2 ("Download interrupted"), so cancel
