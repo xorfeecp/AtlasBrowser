@@ -49,6 +49,7 @@ public:
     explicit SettingsDialog(QWidget* parent);
 signals:
     void layoutSettingsChanged();
+    void replayTourRequested();
     void loadExtensionRequested(const QString& folder);
     void firefoxImportRequested(const sb::FirefoxImporter::Options& opts, sb::FirefoxImportCard* card);
 protected:

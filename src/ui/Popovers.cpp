@@ -1,3 +1,7 @@
+#include <QGuiApplication>
+#include <QClipboard>
+#include <QDir>
+#include <QProcess>
 #include "ui/Popovers.h"
 #include "ui/Controls.h"
 #include "ui/Theme.h"
@@ -366,7 +370,10 @@ BoostsPopover::BoostsPopover(QWidget* owner) : FloatCard(owner, 280, true) {
     m_blocked->setStyleSheet("color:#6B7280");
     body()->addWidget(m_blocked);
     connect(m_shield, &QAbstractButton::toggled, this, [this](bool on) {
-        if (!m_loading && !m_host.isEmpty()) emit shieldToggled(m_host, on);
+        if (m_loading || m_host.isEmpty()) return;
+        m_blockedCount = 0;                        // the page reloads with the new setting
+        setBlockedCount(0);
+        emit shieldToggled(m_host, on);
     });
 
     m_cssEdit = new QPlainTextEdit(this);
@@ -449,11 +456,16 @@ void BoostsPopover::openFor(const QString& host, bool readerOn, const QPoint& an
     m_cssEdit->setPlainText(css);
     m_cssEdit->setVisible(!css.isEmpty());
     m_shield->setChecked(shieldOn);
-    m_blocked->setText(shieldOn ? tr("%n ad(s) & tracker(s) blocked on this page", nullptr, blockedCount)
-                                : tr("Shield is off for this site"));
     m_loading = false;
+    setBlockedCount(blockedCount);
     showAt(anchor + QPoint(0, 6));
     activateWindow();
+}
+
+void BoostsPopover::setBlockedCount(int count) {
+    m_blockedCount = count;
+    m_blocked->setText(m_shield->isChecked() ? tr("%n ad(s) & tracker(s) blocked on this page", nullptr, count)
+                                             : tr("Shield is off for this site"));
 }
 
 // ---------------------------------------------------------- DownloadsPill
@@ -488,17 +500,19 @@ void DownloadsPill::openList(const QPoint& anchor) {
     activateWindow();
 }
 
-void DownloadsPill::started(const QString& id, const QString& name, qint64 total, const QRect& r) {
+void DownloadsPill::started(const QString& id, const QString& name, qint64 total, const QRect& r, const QString& src) {
     if (isVisible() && isPopover()) hide();
     setPopover(false);                   // auto-shown while downloading: never grabs the mouse
     m_none->hide();
+    auto* th = Theme::instance();
     auto* box = new QWidget(this);
     auto* l = new QVBoxLayout(box);
     l->setContentsMargins(0, 2, 0, 2);
     l->setSpacing(4);
     auto* top = new QHBoxLayout;
-    auto* n = new QLabel(QFontMetrics(Theme::instance()->uiFont(13)).elidedText(name, Qt::ElideMiddle, 190), box);
-    n->setFont(Theme::instance()->uiFont(13, QFont::Medium));
+    auto* n = new QLabel(QFontMetrics(th->uiFont(13)).elidedText(name, Qt::ElideMiddle, 190), box);
+    n->setFont(th->uiFont(13, QFont::Medium));
+    n->setToolTip(name);
     auto* sub = new QLabel(humanSize(0) + " / " + humanSize(total), box);
     sub->setObjectName("Muted");
     top->addWidget(n, 1);
@@ -508,44 +522,96 @@ void DownloadsPill::started(const QString& id, const QString& name, qint64 total
     bar->setTextVisible(false);
     bar->setRange(0, 1000);
     l->addWidget(bar);
+    // Open · Show in Folder · Copy Link (Open / Show in Folder light up once the file is complete)
+    auto* actions = new QWidget(box);
+    auto* al = new QHBoxLayout(actions);
+    al->setContentsMargins(0, 0, 0, 0);
+    al->setSpacing(4);
+    auto link = [&](const QString& text, const QString& role) {
+        auto* b = new QPushButton(text, actions);
+        b->setFlat(true);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setFont(th->uiFont(12, QFont::Medium));
+        b->setProperty("dlRole", role);
+        b->setStyleSheet(QString("QPushButton{background:transparent;border:none;border-radius:6px;padding:3px 8px;color:%1;}"
+                                 "QPushButton:hover{background:%2;}QPushButton:disabled{color:%3;}")
+                             .arg(th->accent().name(), th->fill().name(QColor::HexArgb), th->muted().name()));
+        al->addWidget(b);
+        return b;
+    };
+    auto* open = link(tr("Open"), "open");
+    auto* folder = link(tr("Show in Folder"), "folder");
+    auto* copy = link(tr("Copy Link"), "copy");
+    al->addStretch(1);
+    open->setEnabled(false);
+    folder->setEnabled(false);
+    copy->setEnabled(!src.isEmpty() && !src.startsWith("data:") && !src.startsWith("blob:"));
+    connect(open, &QPushButton::clicked, this, [this, id] {
+        const QString path = m_rows.value(id).path;
+        if (!path.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        if (isPopover()) hide();
+    });
+    connect(folder, &QPushButton::clicked, this, [this, id] {
+        const QString path = m_rows.value(id).path;
+        if (path.isEmpty()) return;
+        // Explorer with the file selected
+        QProcess::startDetached("explorer.exe", {"/select,", QDir::toNativeSeparators(path)});
+        if (isPopover()) hide();
+    });
+    connect(copy, &QPushButton::clicked, this, [this, id, copy] {
+        QGuiApplication::clipboard()->setText(m_rows.value(id).url);
+        copy->setText(tr("Copied"));
+        QTimer::singleShot(1400, copy, [copy] { copy->setText(QObject::tr("Copy Link")); });
+    });
+    l->addWidget(actions);
     body()->addWidget(box);
-    m_rows.insert(id, {box, sub, bar, name, QString()});
+    Row row;
+    row.box = box; row.sub = sub; row.bar = bar; row.actions = actions; row.name = name; row.url = src; row.total = total;
+    m_rows.insert(id, row);
     m_hideTimer.stop();
     showAnchoredTopRight(r);
+    emitActivity();
 }
 
 void DownloadsPill::progress(const QString& id, qint64 got, qint64 total) {
     auto it = m_rows.find(id);
     if (it == m_rows.end()) return;
+    it->got = got;
+    it->total = total;
     it->sub->setText(humanSize(got) + " / " + humanSize(total));
     it->bar->setValue(total > 0 ? int(1000.0 * got / total) : 0);
+    emitActivity();
 }
 
 void DownloadsPill::finished(const QString& id, bool ok, const QString& path) {
     auto it = m_rows.find(id);
     if (it == m_rows.end()) return;
     it->path = path;
+    it->done = true;
     it->bar->setValue(ok ? 1000 : 0);
-    it->sub->setText(ok ? tr("Open") : tr("Failed"));
-    if (ok) {
-        it->sub->setStyleSheet(QString("color:%1;font-weight:600;").arg(Theme::instance()->accent().name()));
-        it->sub->setCursor(Qt::PointingHandCursor);
-        it->sub->installEventFilter(this);
-        it->sub->setProperty("dlPath", path);
+    it->bar->setVisible(!ok);
+    it->sub->setText(ok ? humanSize(it->total > 0 ? it->total : it->got) : tr("Failed"));
+    for (auto* b : it->actions->findChildren<QPushButton*>()) {
+        const QString role = b->property("dlRole").toString();
+        if (role == "open" || role == "folder") b->setEnabled(ok && !path.isEmpty());
     }
     m_hideTimer.start();
+    emitActivity();
 }
 
-bool DownloadsPill::eventFilter(QObject* o, QEvent* e) {
-    if (e->type() == QEvent::MouseButtonRelease) {
-        const QString path = o->property("dlPath").toString();
-        if (!path.isEmpty()) {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-            if (isPopover()) hide();
-            return true;
-        }
+void DownloadsPill::emitActivity() {
+    qint64 got = 0, total = 0;
+    int active = 0;
+    bool unknown = false;
+    for (const auto& r : std::as_const(m_rows)) {
+        if (r.done) continue;
+        ++active;
+        if (r.total <= 0) unknown = true;
+        got += r.got;
+        total += std::max<qint64>(0, r.total);
     }
-    return FloatCard::eventFilter(o, e);
+    emit activityChanged(active > 0, unknown || total <= 0 ? -1.0 : double(got) / double(total));
 }
 
 void DownloadsPill::enterEvent(QEnterEvent*) { m_hideTimer.stop(); }

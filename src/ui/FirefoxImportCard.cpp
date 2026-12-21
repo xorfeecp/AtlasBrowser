@@ -73,7 +73,7 @@ FirefoxImportCard::FirefoxImportCard(const FirefoxImporter::Detection& det, QWid
     head->addLayout(titles, 1);
     lay->addLayout(head);
 
-    // Which Firefox profile to read, and which SearchBrowser profile (Google account) receives it.
+    // Which Firefox profile to read, and which Atlas profile (Google account) receives it.
     auto* pick = new QHBoxLayout;
     pick->setSpacing(10);
     auto column = [&](const QString& label, QComboBox* box) {

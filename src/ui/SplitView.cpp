@@ -208,9 +208,12 @@ void SplitView::paintEvent(QPaintEvent*) {
         if (!pf) continue;
         const QRectF r(QRect(pf->mapTo(this, QPoint(0, 0)), pf->size()));
         const bool focused = t == m_focused;
-        p.setPen(QPen(focused ? th->accent() : th->hairline(), focused ? 2.0 : 1.0));
+        // Active pane: a soft 1.5px indigo ring; the others a 1px slate hairline (both antialiased, 12px corners).
+        const QColor ring = focused ? QColor("#6366E1") : (th->dark() ? th->hairline() : QColor("#E2E8F0"));
+        const qreal w = focused ? 1.5 : 1.0;
+        p.setPen(QPen(ring, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(Qt::NoBrush);
-        const qreal grow = focused ? 1.0 : 0.5;
+        const qreal grow = w / 2.0 + 0.25;
         p.drawRoundedRect(r.adjusted(-grow, -grow, grow, grow), 12 + grow, 12 + grow);
     }
 }

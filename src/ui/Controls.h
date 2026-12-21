@@ -3,6 +3,7 @@
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QVariantAnimation>
+#include <QTimer>
 #include <functional>
 #include <QStringList>
 #include <QWidget>
@@ -11,20 +12,23 @@ class QToolButton;
 
 namespace sb {
 
-// 36x20 macOS-style pill switch with an animated thumb.
+// 36x20 macOS-style pill switch. The painted state always follows isChecked() (the authoritative per-site boolean the
+// owner sets): a click, setChecked() or a reload on tab switch all slide the thumb (120 ms OutCubic) and repaint at
+// once. OFF = #E5E7EB track, white thumb left; ON = #4F46E5 track, white thumb right.
 class ToggleSwitch : public QAbstractButton {
     Q_OBJECT
-    Q_PROPERTY(qreal pos READ pos WRITE setPos)
+    Q_PROPERTY(qreal thumb READ thumb WRITE setThumb)
 public:
     explicit ToggleSwitch(QWidget* parent = nullptr);
     QSize sizeHint() const override { return {36, 20}; }
-    qreal pos() const { return m_pos; }
-    void setPos(qreal p) { m_pos = p; update(); }
+    qreal thumb() const { return m_pos; }
+    void setThumb(qreal p) { m_pos = p; update(); }
 protected:
     void paintEvent(QPaintEvent*) override;
-    void nextCheckState() override;
     void checkStateSet() override;
+    void showEvent(QShowEvent*) override;
 private:
+    void syncThumb(bool animate);
     qreal m_pos = 0;
     QPropertyAnimation m_anim;
 };
@@ -59,6 +63,24 @@ private:
     QWidget* m_window;
     QToolButton* m_max;
     int m_maxState = -1;
+};
+
+// Chrome-style download ring: an animated 1.5px #4F46E5 arc drawn around a toolbar button while files download.
+// Lays itself over its parent button and ignores the mouse. Unknown size: a spinning 90deg arc.
+class ProgressRing : public QWidget {
+    Q_OBJECT
+public:
+    explicit ProgressRing(QWidget* button);
+    void setProgress(bool active, double fraction);   // fraction < 0 = unknown total
+protected:
+    void paintEvent(QPaintEvent*) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
+private:
+    bool m_active = false;
+    double m_target = 0, m_shown = 0;
+    qreal m_spin = 0;
+    QVariantAnimation m_anim;   // eases the arc toward the new fraction
+    QTimer* m_spinTimer = nullptr;
 };
 
 // Antialiased pill / card button (the shared White Mode tokens). QSS border-radius clips backgrounds without

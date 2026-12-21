@@ -13,7 +13,7 @@ namespace sb {
 // Network-layer ad & tracker blocker used from WebView2's WebResourceRequested.
 //
 // Filter lists (EasyList, EasyPrivacy, Peter Lowe's hosts by default) are
-// downloaded to %LOCALAPPDATA%\SearchBrowser\filters\, compiled once into a
+// downloaded to %LOCALAPPDATA%\Atlas\filters\, compiled once into a
 // flat host list (compiled.txt) and loaded into a hash set on a worker thread.
 // Lookups walk the label suffixes of the request host, so a check costs a
 // handful of hash probes. Supported syntax: hosts files, plain domains,

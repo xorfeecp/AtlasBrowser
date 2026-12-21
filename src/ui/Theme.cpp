@@ -72,10 +72,10 @@ void Theme::setAccent(const QColor& c) {
     recompute();
 }
 
-QColor Theme::canvas() const { return m_dark ? QColor("#1b1b1e") : (m_tint.isValid() ? m_tint : QColor("#F9FAFB")); }
+QColor Theme::canvas() const { return m_dark ? QColor("#1b1b1e") : (m_tint.isValid() ? m_tint : QColor("#F6F7F9")); }
 
 QList<Theme::Tint> Theme::spaceTints() {
-    return {{"Crisp White", "#F9FAFB"}, {"Warm Sand", "#F7F4F0"}, {"Mist Blue", "#EEF3F9"}, {"Sage", "#EFF5F1"}, {"Soft Lavender", "#F3F0F8"}};
+    return {{"Crisp White", "#F6F7F9"}, {"Warm Sand", "#F7F4F0"}, {"Mist Blue", "#EEF3F9"}, {"Sage", "#EFF5F1"}, {"Soft Lavender", "#F3F0F8"}};
 }
 int Theme::profileTintIndex(const QString& profileId) {
     return Database::setting("profile.tint." + profileId, -1).toInt();
@@ -198,10 +198,12 @@ QScrollBar:horizontal { height: 0; }
 /* shell */
 #Sidebar { background: %CANVAS%; }
 #TopBar { background: %CANVAS%; }
+/* the tab list sits straight on the chrome surface: no white inner box (QTreeWidget's default base colour) */
+QTreeWidget#Tree, QTreeWidget#Tree > QWidget { background: transparent; border: none; }
 /* #ContentFrame is painted by RoundedSurface (antialiased 12px card); QSS would clip its corners without AA */
 #ContentFrame { background: transparent; border: none; }
 #SpaceBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
-#AccountBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
+#AccountBar { background: %CANVAS%; border: none; }
 QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 12px; border-top-right-radius: 12px; }
 QPushButton#BoostZap { border: 1px solid %HAIR%; border-radius: 8px; background: %FILL%; text-align: left; padding: 6px 12px; font-weight: 500; }
 QPushButton#BoostZap:hover { background: %FILLHOVER%; }
@@ -218,7 +220,8 @@ QToolButton#WinClose:pressed { background: #FECACA; }
 QLineEdit#Omnibox { background: transparent; color: %TEXT%; border: 1px solid transparent; border-radius: 10px;
   padding: 0 6px 0 8px; min-height: 26px; max-height: 26px; selection-background-color: #DBEAFE; selection-color: #1E3A8A; }
 QLineEdit#Omnibox:hover, QLineEdit#Omnibox:focus { background: transparent; border: 1px solid transparent; }
-#Header { background: %CANVAS%; border-bottom: 1px solid %HAIR%; }
+/* one continuous chrome surface: no divider under the header, the page card carries its own border */
+#Header { background: %CANVAS%; border: none; }
 QFrame#HeaderDivider { background: %HAIR%; border: none; }
 QToolButton#Caption { border: none; border-radius: 0; background: transparent; }
 QToolButton#Caption:hover { background: %FILLHOVER%; }

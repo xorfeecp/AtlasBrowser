@@ -7,10 +7,10 @@ namespace sb {
 class FirefoxImportCard;
 
 // First-run / "> import firefox" dialog: a frameless 14px-radius shell around the shared import card.
-class OnboardingDialog : public QDialog {
+class FirefoxImportDialog : public QDialog {
     Q_OBJECT
 public:
-    explicit OnboardingDialog(const FirefoxImporter::Detection& det, QWidget* parent = nullptr);
+    explicit FirefoxImportDialog(const FirefoxImporter::Detection& det, QWidget* parent = nullptr);
     FirefoxImportCard* card() const { return m_card; }
 
 protected:

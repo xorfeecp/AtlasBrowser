@@ -97,7 +97,9 @@ public:
     void setTabProgress(const QString& tabId, double p);
     // Visual order of favourites, tab rows and "+ New Tab" (global rects), for Ctrl-hold badges and Ctrl+1..9.
     QList<SlotTarget> slotTargets() const;
-    void setUpdateAvailable(const QString& version);  // shows the "Update Ready" pill in the footer (empty = hide)
+    void setUpdateAvailable(const QString& version);
+    // Global rects of the first workspace pills (Personal / Work / Study), for the Ctrl+1..3 badges.
+    QList<QRect> workspacePillRects() const;  // shows the "Update Ready" pill in the footer (empty = hide)
     void startRename(const QString& tabId);
 
     // Rebuild from Workspace + the current Space's open tabs.
@@ -171,6 +173,9 @@ private:
     QWidget* m_spaceBar = nullptr;
     QLabel* m_spaceLabel = nullptr;
     QHBoxLayout* m_dots = nullptr;
+    QWidget* m_wsRow = nullptr;          // workspace pills at the top of the sidebar
+    QHBoxLayout* m_wsLay = nullptr;
+    QList<QWidget*> m_wsPills;
     QStringList m_expandedState;
     bool m_bookmarksOpen = true;
     QPushButton* m_updatePill = nullptr;

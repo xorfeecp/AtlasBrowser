@@ -14,7 +14,7 @@ namespace sb {
 static QByteArray protect(const QByteArray& plain) {
 #ifdef _WIN32
     DATA_BLOB in{DWORD(plain.size()), reinterpret_cast<BYTE*>(const_cast<char*>(plain.constData()))}, out{};
-    if (!CryptProtectData(&in, L"SearchBrowser", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return {};
+    if (!CryptProtectData(&in, L"Atlas", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return {};
     QByteArray r(reinterpret_cast<const char*>(out.pbData), int(out.cbData));
     SecureZeroMemory(out.pbData, out.cbData);
     LocalFree(out.pbData);

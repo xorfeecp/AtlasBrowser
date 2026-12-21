@@ -3,6 +3,7 @@
 #include "ui/Sidebar.h"
 #include "features/FirefoxImporter.h"
 #include "model/Workspace.h"
+#include "ui/OnboardingDialog.h"
 #include <QHash>
 #include <QJsonObject>
 #include <QPointer>
@@ -45,6 +46,7 @@ class QrPopover;
 class ZoomPopover;
 class ActionPill;
 class Updater;
+class ProgressRing;
 
 class MainWindow : public QWidget {
     Q_OBJECT
@@ -238,7 +240,11 @@ private:
 
     void registerDefaultBrowser();
     void openWelcome();
+    void applyAtlasMode(const QString& mode);
+    void runTourImport(QPointer<OnboardingDialog> dlg, const QList<OnboardingDialog::ImportChoice>& list);
     void toggleDownloads();
+    void ensureDownloads();
+    ProgressRing* m_dlRing = nullptr;
     QTimer m_sessionTimer;              // periodic session snapshot for crash restore
     class ExtensionsPopover* m_extPop = nullptr;
     void toggleExtensions();

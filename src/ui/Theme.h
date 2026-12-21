@@ -67,7 +67,7 @@ public:
         Puzzle = 0xEA86, Moon = 0xE708, Capture = 0xE7C5,
         Bookmark = 0xE8A4, History = 0xE81C, Swap = 0xE8AB, Fullscreen = 0xE740, Link = 0xE71B,
         Sparkle = 0xE945 + 0x100, Key = 0xE8D7, Qr = 0xED14, Undo = 0xE7A7, Keyboard = 0xE765, Leaf = 0xEC0A,
-        ZoomIn = 0xE8A3, ZoomOut = 0xE71F
+        ZoomIn = 0xE8A3, ZoomOut = 0xE71F, Translate = 0xF2B7, Layers = 0xF2B8, Command = 0xF2B9
     };
     // Lucide SVG icons (1.75 stroke on a 24px grid) rendered by SvgIconFactory / QSvgRenderer.
     QIcon glyph(Glyph g, int px = 16, QColor color = {}) const;   // cached per (glyph, size, colour, theme)

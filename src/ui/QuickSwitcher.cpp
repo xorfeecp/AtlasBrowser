@@ -266,6 +266,14 @@ Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
     m_copy->setToolTip(tr("Copy Clean Link (Ctrl+Shift+C)"));
     m_qr = addAction(th->glyph(Theme::Qr, 14, th->muted()), QLineEdit::TrailingPosition);
     m_qr->setToolTip(tr("QR Code for this page"));
+    m_key = addAction(th->glyph(Theme::Key, 14, th->muted()), QLineEdit::TrailingPosition);
+    m_key->setToolTip(tr("Fill a saved password"));
+    m_key->setVisible(false);
+    m_translate = addAction(th->glyph(Theme::Translate, 14, th->muted()), QLineEdit::TrailingPosition);
+    m_translate->setToolTip(tr("Translate this page"));
+    m_translate->setVisible(false);
+    connect(m_key, &QAction::triggered, this, &Omnibox::keyClicked);
+    connect(m_translate, &QAction::triggered, this, &Omnibox::translateClicked);
     connect(m_copy, &QAction::triggered, this, &Omnibox::copyCleanClicked);
     connect(m_qr, &QAction::triggered, this, &Omnibox::qrClicked);
     m_scope = new TabToSearch(this);
@@ -277,7 +285,10 @@ Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
     m_zoomPill->setFocusPolicy(Qt::NoFocus);
     m_zoomPill->setFont(th->uiFont(11, QFont::DemiBold));
     m_zoomPill->hide();
+    m_zoomPill->setToolTip(tr("Click to reset to 100% · right-click for zoom controls"));
+    m_zoomPill->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_zoomPill, &QToolButton::clicked, this, &Omnibox::zoomPillClicked);
+    connect(m_zoomPill, &QWidget::customContextMenuRequested, this, &Omnibox::zoomMenuRequested);
     connect(m_boost, &QAction::triggered, this, &Omnibox::boostClicked);
     connect(m_reader, &QAction::triggered, this, &Omnibox::readerClicked);
     connect(m_lock, &QAction::triggered, this, &Omnibox::boostClicked);
@@ -287,6 +298,8 @@ Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
         m_reader->setIcon(t->glyph(Theme::Reading, 14, t->muted()));
         m_copy->setIcon(t->glyph(Theme::Link, 14, t->muted()));
         m_qr->setIcon(t->glyph(Theme::Qr, 14, t->muted()));
+        m_key->setIcon(t->glyph(Theme::Key, 14, t->muted()));
+        m_translate->setIcon(t->glyph(Theme::Translate, 14, t->muted()));
         m_lock->setIcon(t->glyph(m_url.scheme() == "https" ? Theme::Lock : Theme::Globe, 14, t->muted()));
     });
 
@@ -323,17 +336,40 @@ void Omnibox::setCurrentUrl(const QUrl& url) {
     m_reader->setVisible(url.scheme().startsWith("http"));
     m_copy->setVisible(url.scheme().startsWith("http"));
     m_qr->setVisible(url.scheme().startsWith("http"));
+    m_translate->setVisible(m_wantTranslate && url.scheme().startsWith("http"));
+    m_key->setVisible(m_wantKey && url.scheme().startsWith("http"));
     if (m_zoomPill->isVisible()) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
     if (!hasFocus()) {
-        // Idle: show just the domain; focusing reveals the full address for editing.
+        // Idle: show just the clean root domain ("youtube.com"); clicking or Ctrl+L reveals the full address to edit.
         QString shown;
-        if (!url.isEmpty()) {
-            shown = url.scheme().startsWith("http") ? url.host() : url.toDisplayString(QUrl::RemoveUserInfo);
-            if (shown.startsWith("www.")) shown = shown.mid(4);
-        }
+        if (!url.isEmpty()) shown = url.scheme().startsWith("http") ? rootDomain(url.host()) : url.toDisplayString(QUrl::RemoveUserInfo);
         setText(shown);
         setCursorPosition(0);
+        setToolTip(url.isEmpty() ? QString() : url.toDisplayString(QUrl::RemoveUserInfo));
     }
+}
+
+QString Omnibox::rootDomain(const QString& hostIn) {
+    QString host = hostIn.toLower();
+    if (host.isEmpty() || host.contains(':') || host.front().isDigit()) return host;      // IPs, IPv6, localhost:port
+    const QStringList l = host.split('.', Qt::SkipEmptyParts);
+    if (l.size() <= 2) return host;
+    // co.uk, com.au, ac.jp, gov.uz …: a short second-level label under a two-letter country code keeps three labels
+    static const QStringList sld{"co", "com", "net", "org", "gov", "ac", "edu", "ne", "or", "go", "gv", "mil"};
+    const bool cc = l.last().size() == 2 && sld.contains(l.at(l.size() - 2));
+    return l.mid(l.size() - (cc ? 3 : 2)).join('.');
+}
+
+void Omnibox::setTranslateVisible(bool on) {
+    m_wantTranslate = on;
+    m_translate->setVisible(on && m_url.scheme().startsWith("http"));
+    if (m_zoomPill->isVisible()) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
+}
+
+void Omnibox::setKeyVisible(bool on) {
+    m_wantKey = on;
+    m_key->setVisible(on && m_url.scheme().startsWith("http"));
+    if (m_zoomPill->isVisible()) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
 }
 
 void Omnibox::setZoom(double z, bool autoFit) {
@@ -363,7 +399,7 @@ void Omnibox::resizeEvent(QResizeEvent* e) {
 void Omnibox::layoutZoomPill() {
     if (!m_zoomPill->isVisible()) return;
     int right = width() - 6;
-    for (QAction* a : {m_boost, m_reader, m_copy, m_qr}) {
+    for (QAction* a : {m_boost, m_reader, m_copy, m_qr, m_key, m_translate}) {
         if (!a->isVisible()) continue;
         for (QObject* o : a->associatedObjects())
             if (auto* w = qobject_cast<QWidget*>(o); w && w->parentWidget() == this && w->isVisible())
@@ -376,11 +412,11 @@ void Omnibox::layoutZoomPill() {
 }
 
 void Omnibox::mousePressEvent(QMouseEvent* e) {
-    // Idle, the pill only shows the domain: clicking it opens the command palette with the full address selected.
-    // (Ctrl+L still edits the address in place.)
-    if (!hasFocus() && e->button() == Qt::LeftButton && receivers(SIGNAL(paletteRequested())) > 0) {
+    // Idle, the pill only shows the root domain: a click reveals the full address in place, all selected, ready to edit
+    // (same as Ctrl+L). Ctrl+K still opens the command palette.
+    if (!hasFocus() && e->button() == Qt::LeftButton) {
         e->accept();
-        emit paletteRequested();
+        focusAndSelect();
         return;
     }
     QLineEdit::mousePressEvent(e);

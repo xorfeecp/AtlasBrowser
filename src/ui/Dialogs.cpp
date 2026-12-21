@@ -405,6 +405,11 @@ QWidget* SettingsDialog::generalPage() {
                                   : Database::setting("ui.sidebarRail", false).toBool() ? 1 : 0);
         connect(m_layout, &SegmentedControl::currentIndexChanged, this, [this] { changed(); });
         look->row(tr("Layout"), tr("Ctrl+Shift+S switches tabs on top. Double-click the sidebar edge for icons only."), m_layout);
+        auto* tour = new PillButton(tr("Replay Welcome Tour"));
+        tour->setFixedHeight(30);
+        tour->setCursor(Qt::PointingHandCursor);
+        connect(tour, &QPushButton::clicked, this, [this] { emit replayTourRequested(); accept(); });
+        look->row(tr("Welcome tour"), tr("See the four-step Atlas introduction again: modes, import and the best features."), tour);
         m_letters = new ToggleSwitch;
         m_letters->setChecked(Database::setting("ui.letterFavicons", false).toBool());
         connect(m_letters, &QAbstractButton::toggled, this, [this] { changed(); });
@@ -586,7 +591,7 @@ QWidget* SettingsDialog::privacyPage() {
         v->addWidget(adv);
         v->addWidget(eng);
 
-        auto* note = new QLabel(tr("SearchBrowser sends no telemetry. Private tabs (Ctrl+Shift+N) use an in-memory "
+        auto* note = new QLabel(tr("Atlas sends no telemetry. Private tabs (Ctrl+Shift+N) use an in-memory "
                                    "InPrivate session that is wiped when the last private tab closes. Passkeys and "
                                    "Windows Hello use the native Windows Security prompt."));
         note->setWordWrap(true);
@@ -600,7 +605,7 @@ QWidget* SettingsDialog::profilesPage() {
     return pageShell(tr("Spaces & Profiles"), [this](QVBoxLayout* v) {
         auto* card = new CardBox;
         auto* lay = card->lay();
-        auto* hint = new QLabel(tr("Each profile keeps its own cookies and logins in <small>%1\\Profiles\\&lt;id&gt;</small>.")
+        auto* hint = new QLabel(tr("Each profile keeps its own cookies and logins in <small>%1\\Workspaces\\&lt;id&gt;</small> (older ones: Profiles).")
                                     .arg(Engine::dataRoot()), card);
         hint->setWordWrap(true);
         hint->setStyleSheet(QString("color:%1;padding:10px 0;").arg(Theme::instance()->muted().name()));

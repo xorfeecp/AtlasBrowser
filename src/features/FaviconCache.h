@@ -11,7 +11,7 @@ namespace sb {
 
 // Icons for pins/history that have no live tab. Live tabs report favicons via
 // WebView2; everything else is fetched once and cached on disk
-// (%LOCALAPPDATA%\SearchBrowser\favicons\<host>.png).
+// (%LOCALAPPDATA%\Atlas\favicons\<host>.png).
 class FaviconCache : public QObject {
     Q_OBJECT
 public:

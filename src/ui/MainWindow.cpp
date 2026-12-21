@@ -24,6 +24,7 @@
 #include "ui/BrowserTab.h"
 #include "ui/Dialogs.h"
 #include "ui/MediaPill.h"
+#include "ui/FirefoxImportDialog.h"
 #include "ui/OnboardingDialog.h"
 #include "ui/Overlays.h"
 #include "features/FirefoxImporter.h"
@@ -136,7 +137,7 @@ private:
 
 // ======================================================================= ctor
 MainWindow::MainWindow() {
-    setWindowTitle("Search");
+    setWindowTitle("Atlas");
     setObjectName("Main");
     setAttribute(Qt::WA_StyledBackground);
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
@@ -203,7 +204,7 @@ MainWindow::MainWindow() {
     });
     connect(m_sidebar, &Sidebar::updateClicked, this, [this] { if (m_updateUrl.isValid()) newTab(m_updateUrl, true); });
     if (!s_ephemeral) m_updater->start();
-    if (s_privateWindow) setWindowTitle(tr("Private — Search"));
+    if (s_privateWindow) setWindowTitle(tr("Private — Atlas"));
 
     Theme::instance()->setAccent(ws->currentSpace().color);
     applyProfileTint();
@@ -221,10 +222,11 @@ MainWindow::MainWindow() {
 
     // First run: welcome card with one-click Firefox / Chrome import.
     if (!s_ephemeral && Database::setting("ui.mode").toString() == "zen") QTimer::singleShot(0, this, [this] { setZenMode(true); });
-    if (!s_ephemeral && !Database::setting("onboard.done", false).toBool()) {
-        Database::setSetting("onboard.done", true);
-        QTimer::singleShot(500, this, [this] { openWelcome(); });
-    }
+    // First run (and once for everyone coming from SearchBrowser): the 4-step Atlas welcome tour.
+    if (!s_ephemeral && !Database::setting("hasCompletedOnboarding", false).toBool())
+        QTimer::singleShot(450, this, [this] { openWelcome(); });
+    // Keep one WebView2 controller warm so the next page opens without controller start-up.
+    if (!s_privateWindow) WebView::warmSoon(Workspace::instance()->currentSpace().profileId, 2500);
 }
 
 MainWindow::~MainWindow() { WebView::s_acceleratorHandler = nullptr; }
@@ -444,7 +446,7 @@ void MainWindow::buildUi() {
     m_central->setProperty("dragRegion", true);
     m_central->setFocusPolicy(Qt::NoFocus);
     m_hbox = new QHBoxLayout(m_central);
-    m_hbox->setContentsMargins(0, 8, 8, 8);
+    m_hbox->setContentsMargins(0, 6, 6, 6);   // the page card floats 6px inside the chrome
     m_hbox->setSpacing(0);
     root->addWidget(m_central, 1);
 
@@ -472,7 +474,7 @@ void MainWindow::buildUi() {
         [this] { return m_contentFrame->property("split").toBool() ? QColor(Qt::transparent) : Theme::instance()->surface(); },
         [this] {
             const bool bare = m_contentFrame->property("split").toBool() || m_contentFrame->property("edge").toBool();
-            return bare ? QColor() : Theme::instance()->hairline();
+            return bare ? QColor() : (Theme::instance()->dark() ? Theme::instance()->hairline() : QColor("#E2E8F0"));
         }});
     auto* cf = new QVBoxLayout(m_contentFrame);
     cf->setContentsMargins(1, 1, 1, 1);
@@ -525,7 +527,15 @@ void MainWindow::buildUi() {
     m_omnibox->setPlaceholderText(tr("Search or type URL…  (Ctrl+K)"));
     m_omniSlotHeader->addWidget(m_omnibox);
     m_zoomPop = new ZoomPopover(this);
-    connect(m_omnibox, &Omnibox::zoomPillClicked, this, [this] {
+    connect(m_omnibox, &Omnibox::zoomPillClicked, this, [this] {          // one click on "75%": back to 100%
+        if (m_zoomPop->isVisible()) m_zoomPop->hide();
+        if (!activeView()) return;
+        zoomStep(0, true);
+        toast(tr("Zoom reset to 100%"));
+    });
+    connect(m_omnibox, &Omnibox::translateClicked, this, [this] { translatePage(false); });
+    connect(m_omnibox, &Omnibox::keyClicked, this, [this] { offerFill(m_active); });
+    connect(m_omnibox, &Omnibox::zoomMenuRequested, this, [this] {
         if (m_zoomPop->isVisible() || m_zoomPop->justClosed()) { m_zoomPop->hide(); return; }
         WebView* v = activeView();
         if (!v) return;
@@ -610,7 +620,7 @@ void MainWindow::buildUi() {
         if (auto* t = tabById(id)) {
             t->setCustomTitle(title);
             if (!t->isPrivate() && !s_ephemeral) Database::setSetting("tabTitle." + id, title);
-            if (t == m_active) setWindowTitle(t->title() + " — Search");
+            if (t == m_active) setWindowTitle(t->title() + " — Atlas");
         }
     });
     connect(s, &Sidebar::scrollTopRequested, this, [this](const QString& id) {
@@ -683,6 +693,12 @@ bool MainWindow::closeTransient() {
 
 void MainWindow::gotoSlot(int n) {
     if (n == 9) { newTab(); m_omnibox->focusAndSelect(); return; }      // 9 = "+ New Tab" (matches the Ctrl-hold badge)
+    if (n <= 3) {                                                       // Ctrl+1..3: Personal / Work / Study workspaces
+        const auto spaces = Workspace::instance()->spaces();
+        if (n <= spaces.size()) Workspace::instance()->setCurrentSpace(spaces[n - 1].id);
+        return;
+    }
+    n -= 3;                                                             // Ctrl+4..8: the 1st..5th favourite / tab
     QList<SlotTarget> visible;
     for (const auto& t : m_sidebar->slotTargets()) if (t.kind != SlotTarget::NewTab) visible << t;
     if (!visible.isEmpty()) {                                           // sidebar shown: follow what is on screen
@@ -832,9 +848,11 @@ void MainWindow::registerCommands() {
                [this](const QString&) { mruStep(-1); }, {K(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab)});
     addCommand("tab-right", tr("Next Tab in List"), {"tab right"}, K(Qt::CTRL | Qt::Key_PageDown), [this](const QString&) { cycleTab(1); });
     addCommand("tab-left", tr("Previous Tab in List"), {"tab left"}, K(Qt::CTRL | Qt::Key_PageUp), [this](const QString&) { cycleTab(-1); });
-    // Ctrl+1..8 jump to favourite / tab 1..8 in sidebar order (hold Ctrl to see the badges); Ctrl+9 = New Tab.
+    // Ctrl+1..3 switch workspace (Personal / Work / Study); Ctrl+4..8 jump to favourite / tab 1..5 in sidebar order
+    // (hold Ctrl to see the badges); Ctrl+9 = New Tab.
     for (int i = 1; i <= 9; ++i)
-        addCommand(QString("goto-%1").arg(i), tr("Go to Tab %1").arg(i), {QString("tab %1").arg(i)},
+        addCommand(QString("goto-%1").arg(i), i <= 3 ? tr("Switch to Workspace %1").arg(i) : tr("Go to Tab %1").arg(i - 3),
+                   {i <= 3 ? QString("workspace %1").arg(i) : QString("tab %1").arg(i - 3)},
                    K(QKeyCombination(Qt::CTRL, Qt::Key(Qt::Key_0 + i))), [this, i](const QString&) { gotoSlot(i); });
     for (int i = 1; i <= 9; ++i)
         addCommand(QString("space-%1").arg(i), tr("Go to Space %1").arg(i), {QString("space %1").arg(i)},
@@ -958,6 +976,8 @@ void MainWindow::registerCommands() {
                    });
     addCommand("settings", tr("Settings"), {"settings", "preferences", "options"}, K(Qt::CTRL | Qt::Key_Comma),
                [this](const QString&) { openSettings(); });
+    addCommand("welcome-tour", tr("Replay Welcome Tour"), {"welcome", "tour", "onboarding", "replay welcome tour"}, {},
+               [this](const QString&) { QTimer::singleShot(0, this, [this] { openWelcome(); }); });
     addCommand("adblock-site", tr("Toggle Ad Blocking on This Site"), {"adblock", "block ads"}, {}, [this](const QString&) {
         if (!m_active) return;
         const QString h = m_active->url().host().toLower();
@@ -1041,7 +1061,7 @@ void MainWindow::wireTab(BrowserTab* t) {
     connect(t, &BrowserTab::changed, this, [this, t] {
         if (t == m_active) {
             m_omnibox->setCurrentUrl(t->url());
-            setWindowTitle(t->title() + " — Search");
+            setWindowTitle(t->title() + " — Atlas");
             updateNavState();
         }
         scheduleRebuild();
@@ -1059,14 +1079,22 @@ void MainWindow::wireView(BrowserTab* t, WebView* v) {
             });
     connect(v, &WebView::webMessage, this, [this, tp](const QJsonObject& m) { if (tp) handleWebMessage(tp, m); });
     connect(v, &WebView::closeRequested, this, [this, tp] { if (tp) closeTab(tp); });
-    connect(v, &WebView::downloadStarted, this, [this](const QString& id, const QString& name, qint64 total) {
-        if (!m_downloads) m_downloads = new DownloadsPill(this);
-        m_downloads->started(id, name, total, contentGlobalRect());
+    connect(v, &WebView::downloadStarted, this, [this](const QString& id, const QString& name, qint64 total, const QString& src) {
+        ensureDownloads();
+        m_downloads->started(id, name, total, contentGlobalRect(), src);
     });
     connect(v, &WebView::downloadProgress, this, [this](const QString& id, qint64 a, qint64 b) { if (m_downloads) m_downloads->progress(id, a, b); });
     connect(v, &WebView::downloadFinished, this, [this](const QString& id, bool ok, const QString& path) {
         if (m_downloads) m_downloads->finished(id, ok, path);
         if (ok && path.endsWith(".crx", Qt::CaseInsensitive)) installCrxFile(path);   // Chrome extension: unpack + load
+    });
+    connect(v, &WebView::blockedCountChanged, this, [this, v](int n) {
+        if (m_boosts && m_boosts->isVisible() && v == activeView()) m_boosts->setBlockedCount(n);
+    });
+    connect(v, &WebView::pageFocused, this, [this] {
+        // Clicking into the page moves Windows focus to the WebView2 HWND without a Qt focus-out on the pill:
+        // drop the edit state so the pill shows the clean domain again instead of a truncated full URL.
+        if (m_omnibox && m_omnibox->hasFocus()) m_omnibox->clearFocus();
     });
     connect(v, &WebView::statusTextChanged, this, [this, v](const QString& text) {
         if (v == activeView() || (m_active && v == m_active->view())) showLinkPill(text);
@@ -1190,7 +1218,7 @@ void MainWindow::activateTab(BrowserTab* t) {
             });
     }
     m_omnibox->setCurrentUrl(t->url());
-    setWindowTitle(t->title() + " — Search");
+    setWindowTitle(t->title() + " — Atlas");
     updateZoomBadge();
     if (t->url().isEmpty()) { if (m_zen) m_palette->open(); else m_omnibox->focusAndSelect(); }
     else if (t->view()) t->view()->focusPage();
@@ -1268,6 +1296,14 @@ void MainWindow::showTabMenu(BrowserTab* t, const QPoint& pos) {
     awake->setCheckable(true);
     awake->setChecked(t->keepAwake());
     if (t->view()) m.addAction(t->view()->isMuted() ? tr("Unmute") : tr("Mute"), [t] { t->view()->setMuted(!t->view()->isMuted()); });
+    m.addAction(tr("Add to New Group"), [this, t] {
+        const QString n = CustomModalDialog::getText(this, tr("New Tab Group"), tr("Group name"), tr("New Group"));
+        if (n.trimmed().isEmpty()) return;
+        auto* ws = Workspace::instance();
+        const auto pal = Workspace::palette();
+        t->setGroupId(ws->addGroup(t->spaceId(), n.trimmed(), pal[ws->groups(t->spaceId()).size() % pal.size()]).id);
+        scheduleRebuild();
+    });
     QMenu* groups = m.addMenu(tr("Move to Group"));
     groups->addAction(tr("No Group"), [this, t] { t->setGroupId({}); scheduleRebuild(); });
     for (const auto& g : ws->groups(t->spaceId()))
@@ -1359,6 +1395,7 @@ void MainWindow::handleWebMessage(BrowserTab* tab, const QJsonObject& msg) {
         const QString lang = msg.value("lang").toString().left(2);
         m_pageLang.insert(tab, lang);
         maybeAutoTranslate(tab, lang);
+        if (tab == m_active) updateZoomBadge();          // shows / hides the Translate button
     }
 }
 
@@ -1387,7 +1424,7 @@ void MainWindow::showCurrent() {
     m_active = nullptr;
     m_stack->setCurrentWidget(m_empty);
     m_omnibox->setCurrentUrl({});
-    setWindowTitle("Search");
+    setWindowTitle("Atlas");
     updateNavState();
     scheduleRebuild();
 }
@@ -1553,12 +1590,12 @@ void MainWindow::applyShellLayout() {
     hideFloatDrawer();
     const bool fs = m_pageFullscreen || m_userFullscreen || isFullScreen();
     const bool side = !m_topTabsMode && !m_drawer;
-    int l = 0, t = 8, r = 8, b = 8;                      // 8px outer padding; the sidebar supplies the left side
+    int l = 0, t = 6, r = 6, b = 6;                      // 6px inset around the floating page card; the sidebar supplies the left side
     const bool edge = Database::setting("ui.edgeToEdge", false).toBool();   // Settings › Appearance: Card vs Edge-to-Edge
     if (fs) l = t = r = b = 0;
     else if (edge) { l = 0; t = 0; r = 0; b = 0; }
-    else if (m_topTabsMode) { l = 8; t = 4; }
-    else if (m_drawer) l = 8;
+    else if (m_topTabsMode) { l = 6; t = 4; }
+    else if (m_drawer) l = 6;
     m_hbox->setContentsMargins(l, t, r, b);
     if (m_contentFrame->property("edge").toBool() != (edge || fs)) {
         m_contentFrame->setProperty("edge", edge || fs);
@@ -2061,7 +2098,7 @@ void MainWindow::openFirefoxOnboarding() {
         CustomModalDialog::info(this, tr("Import from Firefox"), tr("No Firefox profile was found on this PC."));
         return;
     }
-    auto* dlg = new OnboardingDialog(det, this);
+    auto* dlg = new FirefoxImportDialog(det, this);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     connect(dlg->card(), &FirefoxImportCard::importRequested, this,
             [this, det, card = dlg->card()](const FirefoxImporter::Options& opts) { runFirefoxImport(det, opts, card); });
@@ -2132,6 +2169,8 @@ void MainWindow::runFirefoxImport(const FirefoxImporter::Detection& detIn, const
 
 void MainWindow::openSettings() {
     SettingsDialog d(this);
+    bool replayTour = false;
+    connect(&d, &SettingsDialog::replayTourRequested, this, [&replayTour] { replayTour = true; });
     connect(&d, &SettingsDialog::loadExtensionRequested, this, [this](const QString& dir) { loadExtensionDir(dir); });
     connect(&d, &SettingsDialog::firefoxImportRequested, this,
             [this](const FirefoxImporter::Options& o, FirefoxImportCard* card) {
@@ -2148,6 +2187,7 @@ void MainWindow::openSettings() {
     if (auto* st = qobject_cast<StartPage*>(m_empty)) st->update();
     for (auto* t : m_tabs) t->update();
     scheduleRebuild();
+    if (replayTour) QTimer::singleShot(0, this, [this] { openWelcome(); });
 }
 
 void MainWindow::suspendTick() {
@@ -2160,11 +2200,15 @@ void MainWindow::suspendTick() {
                 && !(m_pip && m_pip->tab() == t) && t->lastActive() < old) stale << t;
         for (auto* t : stale) closeTab(t);
     }
-    const int minutes = Database::setting("tabs.suspendMinutes", 30).toInt();   // Sleeping Tabs: TrySuspend after 30 min
+    // Memory Saver: background tabs left alone for 15 min (Optimized mode) or 25 min (Normal / Minimalistic) go to
+    // sleep with TrySuspend. Pinned tabs, tabs playing audio and "keep awake" tabs never sleep.
+    const int minutes = Database::setting("tabs.suspendMinutes",
+                                          Database::setting("ui.atlasMode").toString() == "optimized" ? 15 : 25).toInt();
     if (minutes <= 0) return;
     const QDateTime cutoff = QDateTime::currentDateTime().addSecs(-60 * minutes);
     for (auto* t : m_tabs) {
         if (t == m_active || !t->view() || t->keepAwake() || t->isPlayingAudio() || t->isSuspended()) continue;
+        if (!t->pinId().isEmpty()) continue;
         if (m_pip && m_pip->tab() == t) continue;
         if (auto* sv = splitFor(t->spaceId()); sv && sv->contains(t) && m_stack->currentWidget() == sv) continue;
         if (t->lastActive() < cutoff) t->view()->trySuspend();
@@ -2467,7 +2511,7 @@ void MainWindow::installCrxFile(const QString& path) {
 }
 
 // Chrome Web Store: fetch the CRX3 from the update service (redirects followed, Chrome User-Agent), strip the header,
-// unpack to %LOCALAPPDATA%/SearchBrowser/Extensions/<id>/ and load it into the requesting tab's profile.
+// unpack to %LOCALAPPDATA%/Atlas/Extensions/<id>/ and load it into the requesting tab's profile.
 void MainWindow::installFromWebStore(const QString& idOrUrl, WebView* target) {
     const QString id = CrxInstaller::idFromStoreText(idOrUrl);
     if (!id.isEmpty() && m_crxBusy.contains(id)) return;     // double click / download + click for the same id
@@ -2486,113 +2530,111 @@ void MainWindow::installFromWebStore(const QString& idOrUrl, WebView* target) {
 void MainWindow::registerDefaultBrowser() {
     QString err;
     if (!DefaultBrowser::registerForCurrentUser(&err)) { CustomModalDialog::info(this, tr("Default Browser"), err); return; }
-    toast(tr("Search is registered · choose it as your web browser in Windows Settings"));
+    toast(tr("Atlas is registered · choose it as your web browser in Windows Settings"));
     DefaultBrowser::openDefaultAppsSettings();
 }
 
+// The 4-step Atlas welcome tour (first run, and Settings › General › Replay Welcome Tour).
 void MainWindow::openWelcome() {
-    CustomModalDialog d(this, tr("Welcome to Search"), tr("A calm, minimal browser. Pick how it should feel, then bring your bookmarks, tabs and sign-ins over in one click."));
-    d.setCardWidth(460);
-    QString choice;
-    auto* th = Theme::instance();
-    // ---- two-card mode picker: Normal vs Ultra-Low RAM Minimalistic (Zen)
-    bool zenPick = m_zen;
-    QList<QPushButton*> pair;            // outlives the block: the card buttons' click handlers use it during exec()
-    {
-        auto* cards = new QHBoxLayout;
-        cards->setSpacing(10);
-        auto card = [&](Theme::Glyph g, const QString& title, const QString& sub, bool zen) {
-            auto* b = new QPushButton(&d);
-            b->setObjectName("ModeCard");
-            b->setCheckable(true);
-            b->setChecked(zen == zenPick);
-            b->setCursor(Qt::PointingHandCursor);
-            b->setFocusPolicy(Qt::NoFocus);
-            b->setMinimumHeight(92);
-            auto* l = new QVBoxLayout(b);
-            l->setContentsMargins(14, 12, 14, 12);
-            l->setSpacing(4);
-            auto* ic = new QLabel(b);
-            ic->setPixmap(th->glyph(g, 18, zen ? QColor("#047857") : th->accent()).pixmap(18, 18));
-            ic->setAttribute(Qt::WA_TransparentForMouseEvents);
-            auto* t = new QLabel(title, b);
-            t->setFont(th->headerFont(13, QFont::DemiBold));
-            t->setAttribute(Qt::WA_TransparentForMouseEvents);
-            auto* s2 = new QLabel(sub, b);
-            s2->setWordWrap(true);
-            s2->setFont(th->uiFont(11));
-            s2->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
-            s2->setAttribute(Qt::WA_TransparentForMouseEvents);
-            l->addWidget(ic);
-            l->addWidget(t);
-            l->addWidget(s2);
-            l->addStretch(1);
-            b->setStyleSheet(QString("QPushButton#ModeCard{background:%1;border:1px solid %2;border-radius:12px;text-align:left;}"
-                                     "QPushButton#ModeCard:hover{background:%3;}"
-                                     "QPushButton#ModeCard:checked{border:1.5px solid %4;background:#F5F7FF;}")
-                                 .arg(th->surface().name(), th->hairline().name(QColor::HexArgb), th->hover().name(QColor::HexArgb),
-                                      th->accent().name()));
-            connect(b, &QPushButton::clicked, &d, [&pair, &zenPick, b, zen] {
-                zenPick = zen;
-                for (auto* x : pair) x->setChecked(x == b);
-            });
-            pair << b;
-            cards->addWidget(b, 1);
-        };
-        card(Theme::Sidebar, tr("Normal Mode"), tr("Sidebar, favourites, split view, AI panel and every tool."), false);
-        card(Theme::Leaf, tr("Minimalistic Mode"), tr("Ultra-low RAM: a 28px strip, sleeping tabs, nothing in the background."), true);
-        d.body()->addLayout(cards);
+    QList<OnboardingDialog::Browser> browsers;
+    browsers.push_back({"firefox", tr("Mozilla Firefox"), FirefoxImporter::detect().found, true});
+    browsers.push_back({"chrome", tr("Google Chrome"), BrowserImporter::available(BrowserImporter::Chrome), false});
+    browsers.push_back({"edge", tr("Microsoft Edge"), BrowserImporter::available(BrowserImporter::Edge), false});
+    QPointer<OnboardingDialog> dlg = new OnboardingDialog(browsers, Database::setting("ui.atlasMode").toString(), this);
+    connect(dlg, &OnboardingDialog::modeChosen, this, &MainWindow::applyAtlasMode);
+    connect(dlg, &OnboardingDialog::importRequested, this, [this, dlg](const QList<OnboardingDialog::ImportChoice>& list) {
+        runTourImport(dlg, list);
+    });
+    dlg->exec();
+    Database::setSetting("hasCompletedOnboarding", true);
+    Database::setSetting("onboard.done", true);
+    delete dlg;
+    scheduleRebuild();
+}
+
+// Minimalistic: auto-hiding sidebar (0px, slides in from the left edge). Normal: always-visible 248px sidebar.
+// Optimized: 54px icons-only rail, tabs sleep after 15 min, Ad & Tracker Shield on everywhere.
+void MainWindow::applyAtlasMode(const QString& mode) {
+    Database::setSetting("ui.atlasMode", mode);
+    if (m_zen) setZenMode(false);
+    if (m_topTabsMode) setTopTabs(false);
+    if (mode == "minimal") {
+        if (m_rail) setRail(false);
+        setSidebarDrawer(true);
+        Database::setSetting("tabs.suspendMinutes", 25);
+    } else if (mode == "normal") {
+        m_customSidebar = 248;
+        Database::setSetting("ui.sidebarWidth", 248);
+        if (m_rail) setRail(false);
+        setSidebarDrawer(false);
+        applySidebarWidth();
+        Database::setSetting("tabs.suspendMinutes", 25);
+    } else {                                                   // optimized (recommended)
+        setSidebarDrawer(false);
+        setRail(true);
+        Database::setSetting("tabs.suspendMinutes", 15);
+        AdBlocker::instance()->setEnabled(true);
     }
-    auto row = [&](Theme::Glyph g, const QString& title, const QString& sub, const QString& id, bool enabled) {
-        auto* b = new QPushButton(&d);
-        b->setObjectName("WelcomeRow");
-        b->setEnabled(enabled);
-        b->setCursor(Qt::PointingHandCursor);
-        b->setFocusPolicy(Qt::NoFocus);
-        b->setMinimumHeight(56);
-        auto* l = new QHBoxLayout(b);
-        l->setContentsMargins(14, 8, 14, 8);
-        l->setSpacing(12);
-        auto* ic = new QLabel(b);
-        ic->setPixmap(th->glyph(g, 18, enabled ? th->text() : th->muted()).pixmap(18, 18));
-        ic->setAttribute(Qt::WA_TransparentForMouseEvents);
-        l->addWidget(ic);
-        auto* col = new QVBoxLayout;
-        col->setSpacing(1);
-        auto* t = new QLabel(title, b);
-        t->setFont(th->headerFont(13, QFont::DemiBold));
-        t->setAttribute(Qt::WA_TransparentForMouseEvents);
-        auto* s2 = new QLabel(sub, b);
-        s2->setFont(th->uiFont(12));
-        s2->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
-        s2->setAttribute(Qt::WA_TransparentForMouseEvents);
-        col->addWidget(t);
-        col->addWidget(s2);
-        l->addLayout(col, 1);
-        b->setStyleSheet(QString("QPushButton#WelcomeRow{background:%1;border:1px solid %2;border-radius:12px;text-align:left;}"
-                                 "QPushButton#WelcomeRow:hover{background:%3;}")
-                             .arg(th->surface().name(), th->hairline().name(QColor::HexArgb), th->hover().name(QColor::HexArgb)));
-        connect(b, &QPushButton::clicked, &d, [&d, &choice, id] { choice = id; d.accept(); });
-        d.body()->addWidget(b);
-    };
-    const auto ff = FirefoxImporter::detect();
-    row(Theme::Download, tr("Import from Firefox"),
-        ff.found ? tr("Bookmarks, open tabs, history and sign-ins") : tr("Firefox wasn't found on this PC"), "firefox", ff.found);
-    const bool chrome = BrowserImporter::available(BrowserImporter::Chrome);
-    row(Theme::Download, tr("Import from Chrome"),
-        chrome ? tr("Bookmarks and history") : tr("Chrome wasn't found on this PC"), "chrome", chrome);
-    row(Theme::Globe, tr("Make Search your default browser"), tr("Opens Windows Settings › Default apps"), "default", true);
-    d.setButtons(tr("Start Browsing"), false, false);
-    d.exec();
-    if (zenPick != m_zen) setZenMode(zenPick);
-    QTimer::singleShot(choice.isEmpty() ? 300 : 1500, this, &MainWindow::showModeTip);
-    if (choice == "firefox") openFirefoxOnboarding();
-    else if (choice == "chrome") runImport("chrome");
-    else if (choice == "default") registerDefaultBrowser();
+    applyShellLayout();
+    scheduleRebuild();
+}
+
+// "Import Selected" in the tour: everything lands in the current (Personal) workspace.
+void MainWindow::runTourImport(QPointer<OnboardingDialog> dlg, const QList<OnboardingDialog::ImportChoice>& list) {
+    const QString spaceId = Workspace::instance()->currentSpaceId();
+    const QString profileId = Workspace::instance()->currentSpace().profileId;
+    int bookmarks = 0, passwords = 0, step = 0;
+    QStringList notes;
+    for (const auto& c : list) {
+        const int base = 100 * step++ / std::max<int>(1, int(list.size()));
+        const int span = 100 / std::max<int>(1, int(list.size()));
+        if (c.browserId == "firefox") {
+            const auto det = FirefoxImporter::detect();
+            if (!det.found) continue;
+            FirefoxImporter::Options o;
+            o.bookmarks = c.bookmarks || c.history;      // Firefox's places.sqlite carries both
+            o.logins = c.passwords;
+            o.sessions = c.tabs;
+            o.cookies = false;
+            o.targetProfileId = profileId;
+            QList<FirefoxImporter::Cookie> cookies;
+            QList<QList<QString>> sessions;
+            auto progress = [dlg, base, span](const QString& s, int p) {
+                if (dlg) dlg->setImportProgress(tr("Firefox: %1").arg(s), base + span * p / 100);
+                qApp->processEvents();
+            };
+            const ImportReport rep = FirefoxImporter::run(det, o, spaceId, cookies, sessions, progress);
+            bookmarks += rep.bookmarks + rep.pins;
+            passwords += rep.logins;
+            if (det.primaryPassword && c.passwords) notes << tr("Firefox passwords are locked by a Primary Password.");
+            for (const auto& window : sessions)
+                for (const QString& url : window) addTab(new BrowserTab(spaceId, profileId, QUrl(url), false, m_stack), false);
+        } else {
+            const auto b = c.browserId == "edge" ? BrowserImporter::Edge : BrowserImporter::Chrome;
+            if (!BrowserImporter::available(b)) continue;
+            if (dlg) dlg->setImportProgress(tr("%1: bookmarks and history…").arg(BrowserImporter::name(b)), base + span / 3);
+            qApp->processEvents();
+            const ImportReport rep = BrowserImporter::import(b, spaceId);   // bookmarks + history together
+            bookmarks += rep.bookmarks + rep.pins;
+        }
+    }
+    scheduleRebuild();
+    if (dlg) dlg->importFinished(bookmarks, passwords, notes.join(' '));
+    updateZoomBadge();
+}
+
+// The Downloads pill / popover, plus the animated 1.5px indigo progress ring around the header Downloads button.
+void MainWindow::ensureDownloads() {
+    if (m_downloads) return;
+    m_downloads = new DownloadsPill(this);
+    if (!m_dlRing && m_hDownloads) m_dlRing = new ProgressRing(m_hDownloads);
+    connect(m_downloads, &DownloadsPill::activityChanged, this, [this](bool active, double fraction) {
+        if (m_dlRing) m_dlRing->setProgress(active, fraction);
+    });
 }
 
 void MainWindow::toggleDownloads() {
-    if (!m_downloads) m_downloads = new DownloadsPill(this);
+    ensureDownloads();
     if (m_downloads->isVisible()) { m_downloads->hide(); return; }
     if (m_downloads->justClosed()) return;
     m_downloads->openList(m_hDownloads->mapToGlobal(QPoint(m_hDownloads->width(), m_hDownloads->height())));

@@ -39,7 +39,7 @@ void LiveFolderWorker::refresh(const QString& folderId) {
 
 void LiveFolderWorker::fetch(const QString& folderId, const QUrl& url, int hops) {
     QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 SearchBrowser/" SB_VERSION);
+    req.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 Atlas/" SB_VERSION);
     req.setRawHeader("Accept", "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/html;q=0.5");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     auto* reply = m_net->get(req);

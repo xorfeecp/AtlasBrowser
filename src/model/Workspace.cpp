@@ -66,6 +66,41 @@ void Workspace::load() {
     m_current = space(last).id.isEmpty() ? m_spaces.first().id : last;
 }
 
+void Workspace::ensureDefaultWorkspaces() {
+    if (Database::setting("atlas.workspacesSeeded", false).toBool()) return;
+    Database::setSetting("atlas.workspacesSeeded", true);
+    auto findByName = [this](const QString& n) -> QString {
+        for (const auto& s : m_spaces) if (s.name.compare(n, Qt::CaseInsensitive) == 0) return s.id;
+        return {};
+    };
+    struct Def { QString name; QColor color; };
+    const Def defs[] = {{"Personal", QColor("#6366F1")}, {"Work", QColor("#F59E0B")}, {"Study", QColor("#10B981")}};
+    QStringList order;
+    for (const auto& d : defs) {
+        QString id = findByName(d.name);
+        if (id.isEmpty() && d.name == "Personal") {
+            id = findByName("Home");                 // the first-run Space becomes Personal (keeps its sign-ins)
+            if (!id.isEmpty()) { Space s = space(id); s.name = d.name; s.color = d.color; updateSpace(s); }
+        }
+        if (id.isEmpty()) {
+            // Personal shares the first (existing) profile; Work and Study get fresh, isolated ones.
+            const QString profileId = d.name == "Personal" ? m_profiles.first().id : addProfile(d.name, d.color).id;
+            id = addSpace(d.name, d.color, profileId).id;
+        }
+        order << id;
+    }
+    // Personal, Work, Study first; everything else keeps its order after them.
+    int pos = 0;
+    for (const auto& id : order) { Space s = space(id); s.position = pos++; updateSpace(s); }
+    QList<Space> rest;
+    for (const auto& s : m_spaces) if (!order.contains(s.id)) rest << s;
+    std::sort(rest.begin(), rest.end(), [](const Space& a, const Space& b) { return a.position < b.position; });
+    for (Space s : rest) { s.position = pos++; updateSpace(s); }
+    std::sort(m_spaces.begin(), m_spaces.end(), [](const Space& a, const Space& b) { return a.position < b.position; });
+    if (space(m_current).id.isEmpty()) m_current = order.first();
+    emit spacesChanged();
+}
+
 // ---------------------------------------------------------------- profiles
 Profile Workspace::profile(const QString& id) const {
     for (const auto& p : m_profiles) if (p.id == id) return p;

@@ -95,6 +95,9 @@ public:
     explicit BoostsPopover(QWidget* owner);
     void openFor(const QString& host, bool readerOn, const QPoint& anchorGlobalBottomLeft, int blockedCount = 0,
                  bool shieldOn = true);
+    // Live "X ad(s) & tracker(s) blocked on this page" while the popover is open (WebResourceRequested count).
+    void setBlockedCount(int count);
+    QString host() const { return m_host; }
 signals:
     void readerToggled(bool on);
     void manageRequested();
@@ -110,6 +113,7 @@ private:
     ToggleSwitch* m_css;
     ToggleSwitch* m_shield;     // Ad & Tracker Shield (WebResourceRequested blocking) for this site
     QLabel* m_blocked;
+    int m_blockedCount = 0;
     QPlainTextEdit* m_cssEdit;
     QTimer m_save;
     bool m_loading = false;
@@ -141,16 +145,25 @@ class DownloadsPill : public FloatCard {
     Q_OBJECT
 public:
     explicit DownloadsPill(QWidget* owner);
-    void started(const QString& id, const QString& name, qint64 total, const QRect& contentGlobalRect);
+    void started(const QString& id, const QString& name, qint64 total, const QRect& contentGlobalRect,
+                 const QString& sourceUrl = {});
     void progress(const QString& id, qint64 received, qint64 total);
     void finished(const QString& id, bool ok, const QString& path);
     void openList(const QPoint& anchorTopRightGlobal);   // header Downloads button: recent downloads as a popover
+signals:
+    // Downloads in flight and their combined progress (fraction < 0 = unknown size): drives the header ring.
+    void activityChanged(bool active, double fraction);
 protected:
     void enterEvent(QEnterEvent*) override;
     void leaveEvent(QEvent*) override;
-    bool eventFilter(QObject* o, QEvent* e) override;
 private:
-    struct Row { QWidget* box; QLabel* sub; QProgressBar* bar; QString name; QString path; };
+    struct Row {
+        QWidget* box = nullptr; QLabel* sub = nullptr; QProgressBar* bar = nullptr; QWidget* actions = nullptr;
+        QString name, path, url;
+        qint64 got = 0, total = 0;
+        bool done = false;
+    };
+    void emitActivity();
     QHash<QString, Row> m_rows;
     QLabel* m_title;
     QLabel* m_none = nullptr;

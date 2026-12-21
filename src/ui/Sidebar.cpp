@@ -7,6 +7,7 @@
 #include "features/FaviconCache.h"
 #include "ui/AccountBar.h"
 #include "ui/FavoritesGrid.h"
+#include "ui/Controls.h"
 #include "ui/Modal.h"
 #include "storage/Database.h"
 #include <algorithm>
@@ -110,7 +111,7 @@ public:
         const QIcon icon = idx.data(Qt::DecorationRole).value<QIcon>();
         const bool suspended = idx.data(RoleSuspended).toBool();
         if (!icon.isNull()) {
-            if (suspended) p->setOpacity(0.45);
+            if (suspended) p->setOpacity(0.55);       // sleeping tab: favicon dimmed slightly
             icon.paint(p, QRect(x, r.center().y() - 8, 16, 16));
             p->setOpacity(1.0);
         }
@@ -261,7 +262,7 @@ void SidebarTree::showPreview() {
     if (!m_preview) m_preview = new TabPreviewCard;
     QStringList state;
     if (m_previewIdx.data(RolePlaying).toBool()) state << (m_previewIdx.data(RoleMuted).toBool() ? tr("Muted") : tr("Playing audio"));
-    if (m_previewIdx.data(RoleSuspended).toBool()) state << tr("Asleep · click to wake");
+    if (m_previewIdx.data(RoleSuspended).toBool()) state << tr("Sleeping • Freed ~150 MB");
     QString url = m_previewIdx.data(RoleUrl).toString();
     static_cast<TabPreviewCard*>(m_preview)->set(m_previewIdx.data(Qt::DecorationRole).value<QIcon>(),
                                                  m_previewIdx.data().toString(), url, state.join("  ·  "));
@@ -451,6 +452,14 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_commandBtn->setObjectName("Flat");
     connect(m_commandBtn, &QPushButton::clicked, this, &Sidebar::commandBar);
     m_commandBtn->hide();      // the omnibox pill replaces the old "Command Bar" button (Ctrl+K still opens the palette)
+
+    // Workspace pills: Personal · Work · Study (each with its own cookie jar), Ctrl+1..3.
+    m_wsRow = new QWidget(this);
+    m_wsRow->setProperty("dragRegion", true);
+    m_wsLay = new QHBoxLayout(m_wsRow);
+    m_wsLay->setContentsMargins(0, 0, 0, 0);
+    m_wsLay->setSpacing(4);
+    m_root->addWidget(m_wsRow);
 
     m_favs = new FavoritesGrid(this);
     m_root->addWidget(m_favs);
@@ -680,6 +689,7 @@ void Sidebar::setMode(Mode m) {
     for (int i = 0; i < m_dots->count(); ++i)
         if (auto* w = m_dots->itemAt(i)->widget()) w->setVisible(expanded);
     m_tree->setCompact(!expanded);
+    if (m_wsRow) m_wsRow->setVisible(expanded && !m_topTabs);
     m_root->setContentsMargins(expanded ? 10 : 4, 0, expanded ? 10 : 4, 0);
     setFixedWidth(m == Mode::Compact ? 54 : m_expandedWidth);
     if (m_railNav) m_railNav->setVisible(!expanded && m != Mode::Hidden && !m_topTabs && !m_headerMode);
@@ -695,9 +705,77 @@ BrowserTab* Sidebar::tabForPin(const QString& pinId, const QList<BrowserTab*>& t
     return nullptr;
 }
 
+static QIcon dotIcon(const QColor& c) {
+    QPixmap pm(16, 16);
+    pm.setDevicePixelRatio(2);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(c);
+    p.drawEllipse(QPointF(4, 4), 3.2, 3.2);
+    return QIcon(pm);
+}
+
+QList<QRect> Sidebar::workspacePillRects() const {
+    QList<QRect> out;
+    if (!m_wsRow || !m_wsRow->isVisible()) return out;
+    for (auto* w : m_wsPills)
+        if (w->isVisible() && w->property("wsPill").toBool()) out << QRect(w->mapToGlobal(QPoint(0, 0)), w->size());
+    return out;
+}
+
 void Sidebar::buildSpaces() {
     auto* ws = Workspace::instance();
     const Space cur = ws->currentSpace();
+    // ---- workspace pills (first three spaces; the rest live behind "+N")
+    if (m_wsLay) {
+        // deleteLater: this runs from inside a pill's own clicked() (switch -> currentSpaceChanged -> rebuild)
+        while (auto* item = m_wsLay->takeAt(0)) delete item;
+        for (auto* w : std::as_const(m_wsPills)) { w->hide(); w->deleteLater(); }
+        m_wsPills.clear();
+        auto* th = Theme::instance();
+        const auto spaces = ws->spaces();
+        for (int i = 0; i < spaces.size() && i < 3; ++i) {
+            const Space& s = spaces[i];
+            auto* b = new PillButton(dotIcon(s.color), s.name, m_wsRow);
+            b->setProperty("wsPill", true);
+            b->setCheckable(true);
+            b->setChecked(s.id == cur.id);
+            b->setFixedHeight(24);
+            b->setPadding(9);
+            b->setIconSize({8, 8});
+            b->setFont(th->uiFont(12, s.id == cur.id ? QFont::DemiBold : QFont::Medium));
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setCursor(Qt::PointingHandCursor);
+            b->setColors(QColor(Qt::transparent), th->dark() ? th->hover() : QColor("#ECEEF2"), QColor(Qt::transparent),
+                         th->text2());
+            b->setCheckedColors(th->surface(), th->dark() ? th->hairline() : QColor("#E5E7EB"), th->text());
+            b->setToolTip(tr("%1 workspace · Ctrl+%2 · right-click to edit").arg(s.name).arg(i + 1));
+            b->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(b, &QPushButton::clicked, this, [this, id = s.id] { emit switchSpace(id); });
+            connect(b, &QWidget::customContextMenuRequested, this, [this, id = s.id] { emit editSpace(id); });
+            m_wsLay->addWidget(b);
+            m_wsPills << b;
+        }
+        auto* more = new QToolButton(m_wsRow);
+        more->setObjectName("Chrome");
+        more->setFocusPolicy(Qt::NoFocus);
+        more->setFixedSize(24, 24);
+        more->setPopupMode(QToolButton::InstantPopup);
+        if (spaces.size() > 3) { more->setText(QString("+%1").arg(spaces.size() - 3)); more->setFont(th->uiFont(11, QFont::DemiBold)); }
+        else { more->setIcon(th->glyph(Theme::Add, 12, th->muted())); more->setIconSize({12, 12}); }
+        auto* menu = new QMenu(more);
+        for (int i = 3; i < spaces.size(); ++i)
+            menu->addAction(dotIcon(spaces[i].color), spaces[i].name, this, [this, id = spaces[i].id] { emit switchSpace(id); });
+        if (spaces.size() > 3) menu->addSeparator();
+        menu->addAction(tr("New Workspace…"), this, &Sidebar::newSpace);
+        more->setMenu(menu);
+        m_wsLay->addWidget(more);
+        m_wsPills << more;
+        m_wsLay->addStretch(1);
+        m_wsRow->setVisible(m_mode == Mode::Expanded && !m_topTabs);
+    }
     m_spaceLabel->setText(cur.name);
     m_spaceDot->setStyleSheet(QString("background:%1;border-radius:5px;").arg(cur.color.name()));
     while (auto* item = m_dots->takeAt(0)) { delete item->widget(); delete item; }

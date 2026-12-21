@@ -8,46 +8,116 @@
 #include <QToolButton>
 #include <QEnterEvent>
 #include <cmath>
+#include <algorithm>
 
 namespace sb {
 
 // ------------------------------------------------------------ ToggleSwitch
-ToggleSwitch::ToggleSwitch(QWidget* parent) : QAbstractButton(parent), m_anim(this, "pos") {
+ToggleSwitch::ToggleSwitch(QWidget* parent) : QAbstractButton(parent), m_anim(this, "thumb") {
     setCheckable(true);
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::TabFocus);
     setFixedSize(36, 20);
-    m_anim.setDuration(140);
+    m_anim.setDuration(120);
     m_anim.setEasingCurve(QEasingCurve::OutCubic);
+    // A user click flips the state inside QAbstractButton::click() with refresh blocked, so checkStateSet() is NOT
+    // called for it; that left the thumb painted where it was. toggled() fires for clicks and setChecked() alike.
+    connect(this, &QAbstractButton::toggled, this, [this] { syncThumb(true); });
 }
 
-void ToggleSwitch::nextCheckState() { QAbstractButton::nextCheckState(); }
+void ToggleSwitch::checkStateSet() { syncThumb(true); }
 
-void ToggleSwitch::checkStateSet() {
+void ToggleSwitch::showEvent(QShowEvent* e) {
+    QAbstractButton::showEvent(e);
+    syncThumb(false);                               // reopened popover: snap to the current site's value
+}
+
+void ToggleSwitch::syncThumb(bool animate) {
+    const qreal target = isChecked() ? 1.0 : 0.0;
+    if (m_anim.state() == QAbstractAnimation::Running && qFuzzyCompare(m_anim.endValue().toReal(), target)) return;
     m_anim.stop();
-    m_anim.setStartValue(m_pos);
-    m_anim.setEndValue(isChecked() ? 1.0 : 0.0);
-    if (isVisible()) m_anim.start(); else m_pos = isChecked() ? 1.0 : 0.0;
+    if (animate && isVisible() && !qFuzzyCompare(m_pos + 1.0, target + 1.0)) {
+        m_anim.setStartValue(m_pos);
+        m_anim.setEndValue(target);
+        m_anim.start();
+    } else {
+        m_pos = target;
+    }
+    update();
 }
 
 void ToggleSwitch::paintEvent(QPaintEvent*) {
     auto* th = Theme::instance();
+    // Never paint a state the button isn't in: outside an animation the thumb sits exactly at isChecked().
+    const qreal pos = m_anim.state() == QAbstractAnimation::Running ? m_pos : (isChecked() ? 1.0 : 0.0);
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    QColor off = th->dark() ? QColor(255, 255, 255, 50) : QColor("#D9DADF");
-    QColor on = th->accent();
-    QColor track(int(off.red() + (on.red() - off.red()) * m_pos), int(off.green() + (on.green() - off.green()) * m_pos),
-                 int(off.blue() + (on.blue() - off.blue()) * m_pos), int(off.alpha() + (255 - off.alpha()) * m_pos));
+    const QColor off = th->dark() ? QColor(255, 255, 255, 50) : QColor("#E5E7EB");
+    const QColor on("#4F46E5");
+    QColor track(int(off.red() + (on.red() - off.red()) * pos), int(off.green() + (on.green() - off.green()) * pos),
+                 int(off.blue() + (on.blue() - off.blue()) * pos), int(off.alpha() + (255 - off.alpha()) * pos));
     p.setPen(Qt::NoPen);
     p.setBrush(isEnabled() ? track : track.lighter(120));
     p.drawRoundedRect(r, r.height() / 2, r.height() / 2);
     const qreal d = r.height() - 4;
-    const qreal x = r.left() + 2 + (r.width() - d - 4) * m_pos;
+    const qreal x = r.left() + 2 + (r.width() - d - 4) * pos;
     p.setBrush(QColor(0, 0, 0, 28));
     p.drawEllipse(QRectF(x, r.top() + 2.6, d, d));       // soft shadow
     p.setBrush(Qt::white);
     p.drawEllipse(QRectF(x, r.top() + 2, d, d));
+}
+
+// ------------------------------------------------------------ ProgressRing
+ProgressRing::ProgressRing(QWidget* button) : QWidget(button) {
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setAttribute(Qt::WA_NoSystemBackground);
+    setGeometry(button->rect());
+    button->installEventFilter(this);
+    m_anim.setDuration(220);
+    m_anim.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&m_anim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) { m_shown = v.toDouble(); update(); });
+    m_spinTimer = new QTimer(this);
+    m_spinTimer->setInterval(16);
+    connect(m_spinTimer, &QTimer::timeout, this, [this] { m_spin = std::fmod(m_spin + 6.0, 360.0); update(); });
+    hide();
+}
+
+bool ProgressRing::eventFilter(QObject* o, QEvent* e) {
+    if (o == parentWidget() && e->type() == QEvent::Resize) setGeometry(parentWidget()->rect());
+    return QWidget::eventFilter(o, e);
+}
+
+void ProgressRing::setProgress(bool active, double fraction) {
+    m_active = active;
+    if (!active) { m_spinTimer->stop(); m_anim.stop(); m_shown = m_target = 0; hide(); return; }
+    show();
+    raise();
+    if (fraction < 0) { m_target = -1; if (!m_spinTimer->isActive()) m_spinTimer->start(); update(); return; }
+    m_spinTimer->stop();
+    const double f = std::clamp(fraction, 0.0, 1.0);
+    if (std::abs(f - m_target) < 0.002) return;
+    m_target = f;
+    m_anim.stop();
+    m_anim.setStartValue(std::max(0.0, m_shown));
+    m_anim.setEndValue(f);
+    m_anim.start();
+}
+
+void ProgressRing::paintEvent(QPaintEvent*) {
+    if (!m_active) return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const qreal d = std::min(width(), height()) - 3.0;
+    const QRectF r(QPointF((width() - d) / 2.0, (height() - d) / 2.0), QSizeF(d, d));
+    QColor track("#4F46E5");
+    track.setAlpha(36);
+    p.setPen(QPen(track, 1.5));
+    p.setBrush(Qt::NoBrush);
+    p.drawEllipse(r);
+    p.setPen(QPen(QColor("#4F46E5"), 1.5, Qt::SolidLine, Qt::RoundCap));
+    if (m_target < 0) p.drawArc(r, int((90 - m_spin) * 16), -90 * 16);                  // unknown size: spinner
+    else p.drawArc(r, 90 * 16, -int(360 * 16 * std::max(0.02, m_shown)));                 // clockwise from 12 o'clock
 }
 
 // -------------------------------------------------------- SegmentedControl

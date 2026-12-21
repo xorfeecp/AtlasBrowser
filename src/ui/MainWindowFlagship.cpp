@@ -23,6 +23,7 @@
 #include <QDateTime>
 #include <QHBoxLayout>
 #include <QJsonArray>
+#include <QLocale>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPixmapCache>
@@ -56,6 +57,8 @@ static void trimWorkingSet() {
 void MainWindow::setZenMode(bool on) {
     if (on == m_zen) return;
     m_zen = on;
+    WebView::s_poolEnabled = !on;                      // Zen = lowest RAM: no pre-warmed page waiting in the background
+    if (on) WebView::dropWarm();
     if (!s_ephemeral) Database::setSetting("ui.mode", on ? "zen" : "normal");
     FloatCard::closeAllPopovers();
     if (m_badges) m_badges->hide();
@@ -209,7 +212,9 @@ void MainWindow::pollCtrl() {
     if (now - m_ctrlSince < 300 || (m_badges && m_badges->isVisible())) return;
 
     QList<CtrlBadges::Badge> list;
-    int n = 0;
+    const auto pills = m_sidebar->workspacePillRects();               // Ctrl+1..3: workspaces
+    for (int i = 0; i < pills.size() && i < 3; ++i) list.push_back({pills[i], QString::number(i + 1), false});
+    int n = 3;                                                          // Ctrl+4..8: favourites / tabs
     for (const auto& t : m_sidebar->slotTargets()) {
         if (t.kind == SlotTarget::NewTab) { list.push_back({t.global, "9", false}); continue; }
         if (++n > 8) continue;
@@ -286,6 +291,12 @@ void MainWindow::updateZoomBadge() {
     const double z = v && v->isReady() ? v->zoom() : 1.0;
     const bool autoFit = v && v->zoomIsAutoFit();
     m_omnibox->setZoom(m_zen || !v ? 1.0 : z, autoFit);
+    // Translate shows for pages in another language; the key shows when the vault has a login for this site.
+    const QString lang = m_active ? m_pageLang.value(m_active) : QString();
+    const QString target = Database::setting("translate.target", QLocale().name().left(2)).toString().left(2);
+    m_omnibox->setTranslateVisible(!m_zen && !lang.isEmpty() && lang != "en" && lang != target);
+    m_omnibox->setKeyVisible(!m_zen && m_active && !m_active->isPrivate()
+                             && !Vault::find(m_active->profileId(), m_active->url().host()).isEmpty());
     if (m_zoomPop && m_zoomPop->isVisible()) {
         if (!v) m_zoomPop->hide(); else m_zoomPop->setZoom(z, autoFit);
     }
@@ -321,11 +332,12 @@ void MainWindow::offerSave(BrowserTab* tab, const QString& user, const QString& 
     m_lastPwOffer = key;
     if (!m_pwPill) m_pwPill = new ActionPill(this);
     const QString profile = tab->profileId();
-    m_pwPill->ask(contentGlobalRect(), tr("Save password?"),
+    m_pwPill->ask(contentGlobalRect(), tr("Save password for %1?").arg(origin),
                   tr("Save the password for %1 on %2 in your encrypted vault?").arg(user.isEmpty() ? tr("this account") : user, origin),
                   tr("Save"), tr("Never for this site"), [this, profile, origin, user, pass](bool ok) {
         if (!ok) { Vault::setNever(profile, origin); return; }
         toast(Vault::save(profile, origin, user, pass) ? tr("Password saved (encrypted with Windows DPAPI)") : tr("Couldn't save the password"));
+        updateZoomBadge();                                   // the key appears in the URL pill
     }, 20000);
 }
 

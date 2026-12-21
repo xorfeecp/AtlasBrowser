@@ -11,7 +11,7 @@ namespace sb {
 
 // Turns Chrome extensions (.crx files or Chrome Web Store listings) into unpacked folders that WebView2 can load
 // with ICoreWebView2Profile7::AddBrowserExtension:
-//   %LOCALAPPDATA%\SearchBrowser\Extensions\<id>\manifest.json
+//   %LOCALAPPDATA%\Atlas\Extensions\<id>\manifest.json
 // A CRX3 file is "Cr24" + version (3) + header size + a protobuf header, followed by a plain ZIP archive. The header is
 // stripped and the ZIP is extracted with the tar.exe that ships with Windows 10/11 (PowerShell Expand-Archive as a
 // fallback). Chrome's "_metadata" folder is removed because WebView2 refuses names that start with '_'.

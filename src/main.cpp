@@ -6,6 +6,7 @@
 #include "storage/Database.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
+#include "ui/AtlasLogo.h"
 
 #include <QApplication>
 #include <QIcon>
@@ -21,25 +22,30 @@ int main(int argc, char* argv[]) {
 
     QApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication app(argc, argv);
-    QApplication::setApplicationName("SearchBrowser");
-    QApplication::setWindowIcon(QIcon(":/icons/app.png"));
-    QApplication::setOrganizationName("SearchBrowser");
+    QApplication::setApplicationName("Atlas");
+    QApplication::setWindowIcon(AtlasLogo::appIcon());
+    QApplication::setOrganizationName("Atlas");
     QApplication::setApplicationVersion(SB_VERSION);
     QApplication::setQuitOnLastWindowClosed(false);
 
+    // Coming from SearchBrowser: carry %LOCALAPPDATA%\SearchBrowser over to %LOCALAPPDATA%\Atlas before anything opens it.
+    const bool migrated = Engine::migrateLegacyData();
+
     QString error;
     if (!Engine::instance()->initialize(&error)) {
-        sb::CustomModalDialog::info(nullptr, "Search", error);
+        sb::CustomModalDialog::info(nullptr, "Atlas", error);
         return 1;
     }
     if (!Database::open(&error)) {
-        sb::CustomModalDialog::info(nullptr, "Search", QObject::tr("Can't open the browser database:\n%1").arg(error));
+        sb::CustomModalDialog::info(nullptr, "Atlas", QObject::tr("Can't open the browser database:\n%1").arg(error));
         return 1;
     }
 
+    if (migrated) Database::setSetting("hasCompletedOnboarding", false);   // existing users see the new tour once
     Engine::instance()->setExtraBrowserArgs(Database::setting("engine.args").toString());
     Theme::instance()->init();
     Workspace::instance()->load();
+    Workspace::instance()->ensureDefaultWorkspaces();
     SiteStore::instance()->load();
     Search::instance()->load();
     AdBlocker::instance()->start();

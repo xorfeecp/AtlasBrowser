@@ -1,5 +1,7 @@
 #include "core/WebView.h"
 #include <QTimer>
+#include <QDateTime>
+#include <QApplication>
 #include <QUuid>
 #include <QFileInfo>
 #include "core/Engine.h"
@@ -45,7 +47,52 @@ WebView::WebView(Options opts, QWidget* parent) : QWidget(parent), m_opts(std::m
     connect(ZoomPrefs::instance(), &ZoomPrefs::changed, this, [this](const QString& host) {
         if (host == pageHost()) applyZoomPolicy();
     });
+    m_boundsTimer.setSingleShot(true);
+    connect(&m_boundsTimer, &QTimer::timeout, this, [this] { m_lastBoundsAt = 0; updateBounds(); });
     create();
+}
+
+// ---------------------------------------------------------------- warm pool
+namespace {
+QPointer<WebView> g_warm;
+QString g_warmProfile;
+QWidget* warmHolder() {
+    // A never-shown native top-level that parents the waiting WebView's HWND.
+    static QPointer<QWidget> holder;
+    if (!holder) {
+        holder = new QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint);
+        holder->setAttribute(Qt::WA_DontShowOnScreen);
+        holder->resize(800, 600);
+        (void)holder->winId();
+    }
+    return holder;
+}
+} // namespace
+
+WebView* WebView::takeWarm(const QString& profileId) {
+    if (!g_warm || g_warmProfile != profileId) return nullptr;
+    WebView* v = g_warm;
+    g_warm = nullptr;
+    return v;
+}
+
+void WebView::dropWarm() {
+    if (g_warm) g_warm->deleteLater();
+    g_warm = nullptr;
+}
+
+void WebView::warmSoon(const QString& profileId, int delayMs) {
+    if (!s_poolEnabled || profileId.isEmpty()) return;
+    QTimer::singleShot(delayMs, qApp, [profileId] {
+        if (!s_poolEnabled) return;
+        if (g_warm && g_warmProfile == profileId) return;
+        dropWarm();
+        Options o;
+        o.profileId = profileId;
+        g_warmProfile = profileId;
+        g_warm = new WebView(std::move(o), warmHolder());
+        g_warm->resize(800, 600);
+    });
 }
 
 WebView::~WebView() {
@@ -296,11 +343,13 @@ void WebView::wireEvents() {
                 if (!op) return S_OK;
                 // Chrome extension: Chromium refuses .crx downloads from WebView2 ("Download interrupted"), so cancel
                 // it and fetch the CRX3 ourselves from the Web Store update service by its id.
+                QString uri;
                 {
                     LPWSTR uriW = nullptr, mimeW = nullptr;
                     op->get_Uri(&uriW);
                     op->get_MimeType(&mimeW);
-                    const QString uri = take(uriW), mime = take(mimeW);
+                    uri = take(uriW);
+                    const QString mime = take(mimeW);
                     const bool crx = file.endsWith(".crx", Qt::CaseInsensitive) || mime == "application/x-chrome-extension"
                                      || uri.contains("/service/update2/crx") || uri.contains(".crx", Qt::CaseInsensitive);
                     if (crx) {
@@ -316,7 +365,7 @@ void WebView::wireEvents() {
                 INT64 total = 0;
                 op->get_TotalBytesToReceive(&total);
                 const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-                emit self->downloadStarted(id, QFileInfo(file).fileName(), qint64(total));
+                emit self->downloadStarted(id, QFileInfo(file).fileName(), qint64(total), uri);
                 EventRegistrationToken t1{}, t2{};
                 op->add_BytesReceivedChanged(cb<ICoreWebView2BytesReceivedChangedEventHandler>(
                     [self, id](ICoreWebView2DownloadOperation* o, IUnknown*) -> HRESULT {
@@ -724,6 +773,14 @@ void WebView::updateBounds() {
     const qreal dpr = devicePixelRatioF();
     const QRect phys(0, 0, int(width() * dpr + 0.5), int(height() * dpr + 0.5));
     if (phys == m_lastBounds) return;     // Qt sends several identical resizes per frame while dragging
+    // 120 fps cap while a window edge drag or the 160 ms sidebar slide resizes the page every frame: the first change
+    // goes out at once, bursts inside 8 ms collapse into one trailing put_Bounds, and the final size always lands.
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (m_lastBoundsAt && now - m_lastBoundsAt < 8) {
+        if (!m_boundsTimer.isActive()) m_boundsTimer.start(int(8 - (now - m_lastBoundsAt)));
+        return;
+    }
+    m_lastBoundsAt = now;
     m_lastBounds = phys;
     RECT r{0, 0, LONG(phys.width()), LONG(phys.height())};
     m_controller->put_Bounds(r);

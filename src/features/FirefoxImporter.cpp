@@ -95,7 +95,7 @@ QString FirefoxImporter::firefoxInstallDir() {
 }
 
 QString FirefoxImporter::copyLocked(const QString& src) {
-    QDir tmp(QDir::fromNativeSeparators(qEnvironmentVariable("TEMP")) + "/SearchBrowserImport");
+    QDir tmp(QDir::fromNativeSeparators(qEnvironmentVariable("TEMP")) + "/AtlasImport");
     tmp.mkpath(".");
     const QString dst = tmp.filePath(QFileInfo(src).fileName());
     QFile::remove(dst);
@@ -254,7 +254,7 @@ int FirefoxImporter::saveLoginsToCredentialManager(const QList<Login>& logins) {
     // where the user can see and use them. WebView2 won't auto-fill from here.
     int n = 0;
     for (const auto& l : logins) {
-        const std::wstring target = (QStringLiteral("SearchBrowser (Firefox import): ") + l.origin +
+        const std::wstring target = (QStringLiteral("Atlas (Firefox import): ") + l.origin +
                                      (l.username.isEmpty() ? QString() : " — " + l.username)).toStdWString();
         const std::wstring user = l.username.toStdWString();
         const QByteArray pw = l.password.toUtf8();
@@ -400,7 +400,7 @@ ImportReport FirefoxImporter::run(const Detection& det, const Options& opts, con
     }
 
     // Clean up the temporary DB copies.
-    QDir(QDir::fromNativeSeparators(qEnvironmentVariable("TEMP")) + "/SearchBrowserImport").removeRecursively();
+    QDir(QDir::fromNativeSeparators(qEnvironmentVariable("TEMP")) + "/AtlasImport").removeRecursively();
     step(QObject::tr("Finishing…"), 95);
     return rep;
 }

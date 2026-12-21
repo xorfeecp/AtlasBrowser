@@ -14,7 +14,7 @@ class WebView;
 // Scope and consent: this runs only on the LOCAL machine, against the current
 // user's own default Firefox profile, and only for the categories the user
 // ticks in the onboarding dialog (or names via `> import firefox`). Nothing is
-// sent anywhere; imported data lands in this user's own SearchBrowser store,
+// sent anywhere; imported data lands in this user's own Atlas store,
 // WebView2 profile and Windows Credential Manager.
 //
 // Saved logins are decrypted through Firefox's own NSS library (nss3.dll from
@@ -42,7 +42,7 @@ public:
         bool cookies = true;
         bool logins = true;
         QString profilePath;       // Firefox profile to read (empty = the detected default)
-        QString targetProfileId;   // SearchBrowser profile that receives the data (empty = the active one)
+        QString targetProfileId;   // Atlas profile that receives the data (empty = the active one)
     };
 
     // Fast pre-scan for the dialog: locates the profile and counts each category.
@@ -80,7 +80,7 @@ public:
 private:
     static QString findDefaultProfile(QString* name);
     static QString firefoxInstallDir();               // for nss3.dll
-    static QString copyLocked(const QString& src);    // -> %TEMP%\SearchBrowserImport\<name>
+    static QString copyLocked(const QString& src);    // -> %TEMP%\AtlasImport\<name>
     static QList<Login> readLogins(const QString& profilePath, bool* primaryPassword);
     static int saveLoginsToCredentialManager(const QList<Login>& logins);
 };

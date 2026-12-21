@@ -1,4 +1,4 @@
-#include "ui/OnboardingDialog.h"
+#include "ui/FirefoxImportDialog.h"
 #include "ui/FirefoxImportCard.h"
 #include "ui/Theme.h"
 #include <QGraphicsDropShadowEffect>
@@ -13,7 +13,7 @@
 
 namespace sb {
 
-OnboardingDialog::OnboardingDialog(const FirefoxImporter::Detection& det, QWidget* parent)
+FirefoxImportDialog::FirefoxImportDialog(const FirefoxImporter::Detection& det, QWidget* parent)
     : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint) {
     setAttribute(Qt::WA_TranslucentBackground);
     setModal(true);
@@ -50,9 +50,9 @@ OnboardingDialog::OnboardingDialog(const FirefoxImporter::Detection& det, QWidge
     setFixedWidth(500 + 48);
 }
 
-void OnboardingDialog::paintEvent(QPaintEvent*) {}
+void FirefoxImportDialog::paintEvent(QPaintEvent*) {}
 
-void OnboardingDialog::mousePressEvent(QMouseEvent* e) {
+void FirefoxImportDialog::mousePressEvent(QMouseEvent* e) {
     if (e->button() == Qt::LeftButton && e->position().y() < 70 && windowHandle()) windowHandle()->startSystemMove();
 }
 

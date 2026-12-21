@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <psapi.h>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QStandardPaths>
 #include <QCoreApplication>
 #include <QDebug>
@@ -67,15 +69,50 @@ Engine* Engine::instance() {
 }
 
 QString Engine::dataRoot() {
-    // %LOCALAPPDATA%\SearchBrowser  (GenericDataLocation == %LOCALAPPDATA% on Windows)
+    // %LOCALAPPDATA%\Atlas  (GenericDataLocation == %LOCALAPPDATA% on Windows)
     const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    QDir d(base + "/SearchBrowser");
+    QDir d(base + "/Atlas");
     d.mkpath(".");
     return QDir::toNativeSeparators(d.absolutePath());
 }
 
+// Recursive copy used when the old folder can't simply be renamed (a file is still open). Caches are skipped: they are
+// rebuilt on demand and can be gigabytes.
+static bool copyTree(const QString& from, const QString& to) {
+    static const QStringList skip{"Cache", "Code Cache", "GPUCache", "ShaderCache", "GrShaderCache", "DawnCache",
+                                  "CacheStorage", "ScriptCache", "Crashpad"};
+    QDir src(from);
+    if (!QDir().mkpath(to)) return false;
+    bool ok = true;
+    for (const QFileInfo& fi : src.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System)) {
+        const QString dst = to + "/" + fi.fileName();
+        if (fi.isDir()) {
+            if (skip.contains(fi.fileName(), Qt::CaseInsensitive)) continue;
+            ok &= copyTree(fi.absoluteFilePath(), dst);
+        } else if (!QFile::exists(dst)) {
+            QFile::copy(fi.absoluteFilePath(), dst);   // a locked file (e.g. a live lock file) is skipped, not fatal
+        }
+    }
+    return ok;
+}
+
+bool Engine::migrateLegacyData() {
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    const QString oldDir = base + "/SearchBrowser";
+    const QString newDir = base + "/Atlas";
+    if (!QFileInfo(oldDir + "/browser.db").exists()) return false;          // nothing to bring over
+    if (QFileInfo(newDir + "/browser.db").exists()) return false;          // Atlas already has its own data
+    QDir nd(newDir);
+    if (nd.exists() && nd.isEmpty()) nd.rmdir(".");
+    if (!QDir(newDir).exists() && QDir().rename(oldDir, newDir)) return true;   // same volume: instant, nothing copied
+    return copyTree(oldDir, newDir);
+}
+
 QString Engine::profileDir(const QString& profileId) {
-    QDir d(dataRoot() + "/Profiles/" + profileId);
+    // Profiles created by SearchBrowser keep their folder under Profiles\; new ones (Work / Study workspaces and any
+    // profile added in Atlas) get an isolated cookie / storage folder under Workspaces\<id>.
+    const QString legacy = dataRoot() + "/Profiles/" + profileId;
+    QDir d(QFileInfo::exists(legacy) ? legacy : dataRoot() + "/Workspaces/" + profileId);
     d.mkpath(".");
     return QDir::toNativeSeparators(d.absolutePath());
 }
@@ -87,7 +124,7 @@ bool Engine::initialize(QString* error) {
 #else
     HMODULE mod = LoadLibraryW(L"WebView2Loader.dll");
     if (!mod) {
-        if (error) *error = tr("WebView2Loader.dll is missing next to SearchBrowser.exe.");
+        if (error) *error = tr("WebView2Loader.dll is missing next to Atlas.exe.");
         return false;
     }
     g_createEnv = reinterpret_cast<CreateEnvFn>(GetProcAddress(mod, "CreateCoreWebView2EnvironmentWithOptions"));
@@ -122,7 +159,10 @@ void Engine::withEnvironment(const QString& profileId, EnvCallback callback) {
 
     // Lean defaults: no background networking chatter, overlay scrollbars.
     // WindowsScrollingPersonality + smooth scrolling: wheel / touchpad scrolling animates like Edge's Fluent scroller.
+    // GPU raster + zero-copy uploads keep scrolling and video smooth; --ignore-gpu-blocklist lets older drivers use
+    // the GPU too (Settings › Advanced › engine arguments can add --disable-gpu if a machine misbehaves).
     QString args = "--disable-background-networking --enable-smooth-scrolling "
+                   "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist "
                    "--enable-features=OverlayScrollbar,msOverlayScrollbarWinStyle,WindowsScrollingPersonality";
     if (!m_extraArgs.isEmpty()) args += ' ' + m_extraArgs;
 

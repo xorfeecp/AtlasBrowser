@@ -5,7 +5,7 @@ namespace sb {
 
 // 44px footer: coloured avatar + active profile ("Personal • you@gmail.com"), chevron and a quick "+".
 // Clicking opens an upward Account Switcher popover. Each profile owns an isolated WebView2 user-data folder
-// (%LOCALAPPDATA%/SearchBrowser/Profiles/<id>), so switching profiles swaps tabs, favourites and the signed-in session.
+// (%LOCALAPPDATA%/Atlas/Profiles/<id>), so switching profiles swaps tabs, favourites and the signed-in session.
 class AccountBar : public QWidget {
     Q_OBJECT
 public:

@@ -7,7 +7,7 @@
 
 namespace sb {
 
-// Thin wrapper over %LOCALAPPDATA%\SearchBrowser\browser.db (Qt SQLite driver).
+// Thin wrapper over %LOCALAPPDATA%\Atlas\browser.db (Qt SQLite driver).
 // Everything persistent lives here: profiles, spaces, pins, pin folders, live
 // feeds, tab groups, session, per-site CSS, hide rules, zoom, search engines,
 // bookmarks, history, translation rules and settings.

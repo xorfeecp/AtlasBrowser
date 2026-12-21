@@ -12,6 +12,10 @@ class Workspace : public QObject {
 public:
     static Workspace* instance();
     void load();
+    // Atlas workspaces: makes sure Personal, Work and Study exist as the first three Spaces (Ctrl+1..3). Work and Study
+    // each get their own profile, i.e. an isolated WebView2 cookie / storage folder (%LOCALAPPDATA%/Atlas/Workspaces/<id>).
+    // Runs once; renamed or deleted workspaces are left alone afterwards.
+    void ensureDefaultWorkspaces();
 
     // Profiles
     const QList<Profile>& profiles() const { return m_profiles; }

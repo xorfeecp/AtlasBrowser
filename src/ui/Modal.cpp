@@ -28,7 +28,7 @@ Scrim* Scrim::instance() {
 
 void Scrim::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.fillRect(rect(), QColor(15, 23, 42, 51));   // rgba(15, 23, 42, 0.20)
+    p.fillRect(rect(), QColor(15, 23, 42, 61));   // rgba(15, 23, 42, 0.24)
 }
 
 void Scrim::syncGeometry() {

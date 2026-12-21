@@ -59,10 +59,17 @@ public:
     // Zoom pill inside the right edge of the bar ("80%"); hidden at 100%. autoFit = set by Auto-Fit, not by hand.
     void setZoom(double factor, bool autoFit);
     QRect zoomPillGlobalRect() const;
+    void setTranslateVisible(bool on);        // page language differs from the reader's
+    void setKeyVisible(bool on);              // the vault holds a login for this site
+    // "youtube.com" for https://m.youtube.com/watch?v=… (idle pill text; never truncates like "https://youtube.co")
+    static QString rootDomain(const QString& host);
 
 signals:
     void entryActivated(const sb::QuickEntry& entry, bool newTab);
-    void zoomPillClicked();
+    void zoomPillClicked();          // click: reset to 100%
+    void zoomMenuRequested();        // right-click: the zoom popover (− / + / Fit)
+    void translateClicked();
+    void keyClicked();
     void boostClicked();
     void readerClicked();
     void paletteRequested();     // a click on the idle domain pill opens the Ctrl+K palette
@@ -93,6 +100,9 @@ private:
     QAction* m_reader = nullptr;
     QAction* m_copy = nullptr;
     QAction* m_qr = nullptr;
+    QAction* m_translate = nullptr;
+    QAction* m_key = nullptr;
+    bool m_wantTranslate = false, m_wantKey = false;
     TabToSearch* m_scope = nullptr;
     QToolButton* m_zoomPill = nullptr;
 };

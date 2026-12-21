@@ -99,6 +99,14 @@ public:
     // Optional per-view handler checked before the global one (Peek panel).
     void setAcceleratorOverride(std::function<bool(const QKeySequence&)> fn) { m_accelOverride = std::move(fn); }
 
+    // ---- Pre-warmed pool: one hidden, fully initialised controller (white background, nothing loaded) waits per
+    // window so the next tab that needs a page skips controller creation. takeWarm() hands it over (or nullptr);
+    // warmSoon() refills the pool a moment later, off the critical path.
+    static WebView* takeWarm(const QString& profileId);
+    static void warmSoon(const QString& profileId, int delayMs = 1200);
+    static inline bool s_poolEnabled = true;     // off in Zen / Minimalistic RAM mode
+    static void dropWarm();
+
     ICoreWebView2* core() const { return m_core.get(); }
     ICoreWebView2Controller* controller() const { return m_controller.get(); }
 
@@ -123,7 +131,7 @@ signals:
     void extensionInstallRequested(const QString& extensionId);   // a .crx download / store "Add to Chrome" click
     void notificationBlocked();                     // a site asked to show notifications and was denied   // hovered link URL (empty = hide)
     // Downloads (shown in the floating Downloads pill instead of Edge's default bubble)
-    void downloadStarted(const QString& id, const QString& fileName, qint64 totalBytes);
+    void downloadStarted(const QString& id, const QString& fileName, qint64 totalBytes, const QString& sourceUrl);
     void downloadProgress(const QString& id, qint64 received, qint64 total);
     void downloadFinished(const QString& id, bool ok, const QString& path);
 
@@ -165,6 +173,8 @@ private:
     std::function<bool(const QKeySequence&)> m_accelOverride;
     QWidget* m_watchedWindow = nullptr;
     QTimer m_fitTimer;
+    QTimer m_boundsTimer;             // trailing put_Bounds while a resize / sidebar animation is in flight
+    qint64 m_lastBoundsAt = 0;
     QRect m_lastBounds;
     bool m_forceFit = false;
 };

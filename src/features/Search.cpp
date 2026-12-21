@@ -156,7 +156,7 @@ void Search::requestSuggestions(const QString& text) {
     }
     if (!m_net) m_net = new QNetworkAccessManager(this);
     QNetworkRequest req(fill(engine.suggestTemplate, query));
-    req.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 SearchBrowser");
+    req.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 Atlas");
     auto* reply = m_net->get(req);
     m_pending = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, text] {

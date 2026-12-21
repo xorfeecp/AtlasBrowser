@@ -57,6 +57,17 @@ QIcon BrowserTab::icon() const { return m_view ? m_view->favicon() : QIcon(); }
 
 WebView* BrowserTab::ensureView() {
     if (m_view) return m_view;
+    // Instant page: adopt the pre-warmed controller when one is waiting for this profile.
+    if (!m_private && !m_newWindowArgs && !m_url.isEmpty()) {
+        if (WebView* warm = WebView::takeWarm(m_profileId)) {
+            adoptView(warm);
+            if (auto* c = warm->controller()) c->NotifyParentWindowPositionChanged();
+            warm->navigate(m_url);
+            WebView::warmSoon(m_profileId);
+            return m_view;
+        }
+    }
+    if (!m_private) WebView::warmSoon(m_profileId);
     WebView::Options o;
     o.profileId = m_profileId;
     o.inPrivate = m_private;

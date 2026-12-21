@@ -10,7 +10,7 @@ namespace sb {
 
 // Loads WebView2Loader, and owns one ICoreWebView2Environment per Profile.
 // Each profile gets its own user-data folder:
-//   %LOCALAPPDATA%\SearchBrowser\Profiles\<id>
+//   %LOCALAPPDATA%\Atlas\Profiles\<id>
 // so cookies, sign-ins, extensions and history are completely separate.
 // Private tabs use the same environment with an InPrivate controller, which
 // keeps everything in memory and is wiped when the last private view closes.
@@ -23,7 +23,10 @@ public:
     bool initialize(QString* error);
     QString runtimeVersion() const { return m_runtimeVersion; }
 
-    static QString dataRoot();                       // %LOCALAPPDATA%\SearchBrowser
+    static QString dataRoot();                       // %LOCALAPPDATA%\Atlas
+    // First Atlas launch: moves %LOCALAPPDATA%\SearchBrowser to %LOCALAPPDATA%\Atlas when Atlas has no data yet,
+    // so bookmarks, settings, sign-ins and passwords carry over. Returns true when something was migrated.
+    static bool migrateLegacyData();
     static QString profileDir(const QString& profileId);
 
     void withEnvironment(const QString& profileId, EnvCallback cb);

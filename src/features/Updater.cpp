@@ -29,7 +29,7 @@ void Updater::start() {
 
 void Updater::checkNow() {
     QNetworkRequest req(QUrl("https://api.github.com/repos/xorfeecp/SearchBrowser/releases/tags/latest"));
-    req.setHeader(QNetworkRequest::UserAgentHeader, "SearchBrowser-Updater");
+    req.setHeader(QNetworkRequest::UserAgentHeader, "Atlas-Updater");
     req.setRawHeader("Accept", "application/vnd.github+json");
     req.setTransferTimeout(15000);
     QNetworkReply* r = m_net->get(req);
