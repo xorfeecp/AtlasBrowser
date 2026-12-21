@@ -3,12 +3,14 @@
 #include <QDialog>
 #include <QTimer>
 #include <QPointer>
+#include <QUrl>
 
 class QPlainTextEdit;
 class QTableWidget;
 class QComboBox;
 class QLineEdit;
 class QListWidget;
+class QLabel;
 
 namespace sb {
 
@@ -51,6 +53,7 @@ signals:
     void layoutSettingsChanged();
     void replayTourRequested();
     void loadExtensionRequested(const QString& folder);
+    void openUrlRequested(const QUrl& url);      // e.g. an extension's options page, opened after the dialog closes
     void firefoxImportRequested(const sb::FirefoxImporter::Options& opts, sb::FirefoxImportCard* card);
 protected:
     void mousePressEvent(QMouseEvent*) override;
@@ -66,6 +69,10 @@ private:
     QWidget* importPage();
     QWidget* appearancePage();
     QWidget* shortcutsPage();
+    QWidget* extensionsPage();
+    void reloadExtensions();
+    QWidget* m_extList = nullptr;
+    QLabel* m_extNote = nullptr;
 
     QTimer m_applyTimer;
     bool m_loading = true;

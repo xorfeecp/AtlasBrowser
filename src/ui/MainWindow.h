@@ -110,6 +110,7 @@ private:
     void setSidebarDrawer(bool hidden);
     void setRail(bool on);              // 54px icons-only sidebar
     void applyProfileTint();
+    void placeMedia();                  // sidebar card vs 28px header pill
     void openPipFor(BrowserTab* t);
     bool m_rail = false;
     void applyShellLayout();
@@ -182,6 +183,7 @@ private:
     QHash<BrowserTab*, QUrl> m_markdownHints;
     QHash<BrowserTab*, QString> m_pageLang;
     QList<QUrl> m_closedUrls;
+    QHash<QString, QString> m_closedTitles;      // url -> title, for the palette's Recently Closed
     QPointer<PeekWindow> m_peek;
     QPointer<PipWindow> m_pip;
     QPointer<QWidget> m_dropZone;
@@ -195,6 +197,7 @@ private:
     QToolButton* m_hForward = nullptr;
     QToolButton* m_hBoosts = nullptr;
     QToolButton* m_hExt = nullptr;
+    class ExtensionToolbar* m_extBar = nullptr;
     QToolButton* m_hSplit = nullptr;
     QToolButton* m_hBookmarks = nullptr;
     QToolButton* m_hDownloads = nullptr;
@@ -246,6 +249,10 @@ private:
     void ensureDownloads();
     ProgressRing* m_dlRing = nullptr;
     QTimer m_sessionTimer;              // periodic session snapshot for crash restore
+    QTimer m_saveSoon;                  // debounced snapshot after every change (atomic session restore)
+    QTimer m_thumbTimer;                // refreshes the active tab's hover-preview thumbnail
+    QTimer m_topPreviewTimer;           // tabs on top: hover delay before the preview card
+    int m_topPreviewIndex = -1;
     class ExtensionsPopover* m_extPop = nullptr;
     void toggleExtensions();
     int m_customSidebar = 0;

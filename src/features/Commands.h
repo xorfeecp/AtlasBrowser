@@ -34,7 +34,7 @@ private:
 
 // One row in the omnibox / quick switcher results.
 struct QuickEntry {
-    enum Kind { Go, Search, Suggestion, Tab, Pin, History, Bookmark, Cmd } kind = Go;
+    enum Kind { Go, Search, Suggestion, Tab, Pin, History, Bookmark, Cmd, Space, Closed } kind = Go;
     QString title;
     QString detail;
     QString payload;        // url / tab id / command id / pin id
@@ -44,6 +44,10 @@ struct QuickEntry {
 // Provided by MainWindow so the switcher can list open tabs.
 struct OpenTabInfo { QString id, title, url; QIcon icon; };
 using OpenTabsProvider = std::function<QList<OpenTabInfo>()>;
+// Recently closed tabs (newest first), for the Ctrl+K palette. Set by MainWindow.
+inline std::function<QList<OpenTabInfo>()> g_closedTabsProvider;
+// Fuzzy match used by the palette: 0 = no match; whole-word / prefix / substring beat scattered subsequences.
+int fuzzyScore(const QString& haystack, const QString& needle);
 
 QList<QuickEntry> buildQuickEntries(const QString& text, const QStringList& suggestions,
                                     const OpenTabsProvider& tabs, bool includeTabs);

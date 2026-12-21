@@ -8,6 +8,12 @@
 #include "core/WebView.h"
 #include "features/Search.h"
 #include "features/SiteStore.h"
+#include "features/Extensions.h"
+#include "features/CrxInstaller.h"
+#include "ui/Sidebar.h"
+#include <QToolButton>
+#include <QDir>
+#include <QFileInfo>
 #include "model/Workspace.h"
 #include "storage/Database.h"
 #include <QBoxLayout>
@@ -38,6 +44,8 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QToolButton>
+#include <QDir>
+#include <QFileInfo>
 #include <QKeySequenceEdit>
 #include <QGridLayout>
 #include <memory>
@@ -130,7 +138,10 @@ SpaceDialog::SpaceDialog(const QString& spaceId, QWidget* parent) : QDialog(pare
 
     m_profile = new QComboBox(this);
     for (const auto& p : ws->profiles()) m_profile->addItem(p.name, p.id);
+    m_profile->addItem(tr("Own isolated container (separate sign-ins)"), QString("__container__"));
     m_profile->addItem(tr("New profile…"), QString("__new__"));
+    m_profile->setToolTip(tr("Spaces that share a profile share cookies and sign-ins. An isolated container keeps its own "
+                             "WebView2 data folder, so another Google or work account stays signed in at the same time."));
     const int idx = m_profile->findData(s.profileId);
     m_profile->setCurrentIndex(idx >= 0 ? idx : 0);
     form->addRow(tr("Profile"), m_profile);
@@ -154,7 +165,10 @@ SpaceDialog::SpaceDialog(const QString& spaceId, QWidget* parent) : QDialog(pare
 void SpaceDialog::accept() {
     auto* ws = Workspace::instance();
     QString profileId = m_profile->currentData().toString();
-    if (profileId == "__new__") {
+    if (profileId == "__container__") {
+        const QString base = m_name->text().trimmed().isEmpty() ? tr("Space") : m_name->text().trimmed();
+        profileId = ws->addProfile(tr("%1 container").arg(base)).id;      // its own user-data folder
+    } else if (profileId == "__new__") {
         bool ok = false;
         const QString n = CustomModalDialog::getText(this, tr("New Profile"), tr("Profile name"), {}, &ok);
         if (!ok || n.trimmed().isEmpty()) return;
@@ -317,6 +331,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
         {tr("Privacy"), Theme::Shield, privacyPage()},
         {tr("Spaces & Profiles"), Theme::Folder, profilesPage()},
         {tr("Appearance"), Theme::Star, appearancePage()},
+        {tr("Extensions"), Theme::Puzzle, extensionsPage()},
         {tr("Keyboard Shortcuts"), Theme::Keyboard, shortcutsPage()},
         {tr("Import Data"), Theme::Download, importPage()},
     };
@@ -400,16 +415,30 @@ QWidget* SettingsDialog::generalPage() {
         v->addWidget(appearance);
 
         auto* look = new CardBox;
-        m_layout = new SegmentedControl({tr("Sidebar"), tr("Icons only"), tr("Tabs on top")});
+        m_layout = new SegmentedControl({tr("Expanded"), tr("Compact · 52px"), tr("Tabs on top")});
         m_layout->setCurrentIndex(Database::setting("ui.topTabs", false).toBool() ? 2
                                   : Database::setting("ui.sidebarRail", false).toBool() ? 1 : 0);
         connect(m_layout, &SegmentedControl::currentIndexChanged, this, [this] { changed(); });
-        look->row(tr("Layout"), tr("Ctrl+Shift+S switches tabs on top. Double-click the sidebar edge for icons only."), m_layout);
+        look->row(tr("Layout"), tr("Ctrl+S switches Expanded / Compact, Ctrl+Alt+S hides the sidebar, Ctrl+Shift+S puts tabs on top."), m_layout);
+        auto* media = new ToggleSwitch;
+        media->setChecked(Database::setting("ui.enableMiniMediaPlayer", true).toBool());
+        connect(media, &QAbstractButton::toggled, this, [this](bool on) {
+            Database::setSetting("ui.enableMiniMediaPlayer", on);
+            emit layoutSettingsChanged();
+        });
+        look->row(tr("Top-Bar Mini Media Player"), tr("A small player for the tab that's making sound. Off hides it everywhere."), media);
+        auto* prev = new ToggleSwitch;
+        prev->setChecked(Database::setting("ui.tabPreviews", true).toBool());
+        connect(prev, &QAbstractButton::toggled, this, [](bool on) {
+            Database::setSetting("ui.tabPreviews", on);
+            SidebarTree::s_previewsEnabled = on;
+        });
+        look->row(tr("Hover tab previews"), tr("Thumbnail, full title, address and sleep state when you hover a tab."), prev);
         auto* tour = new PillButton(tr("Replay Welcome Tour"));
         tour->setFixedHeight(30);
         tour->setCursor(Qt::PointingHandCursor);
         connect(tour, &QPushButton::clicked, this, [this] { emit replayTourRequested(); accept(); });
-        look->row(tr("Welcome tour"), tr("See the four-step Atlas introduction again: modes, import and the best features."), tour);
+        look->row(tr("Welcome tour"), tr("See the four-step Atlas introduction again: import, layout, smart features and the highlights."), tour);
         m_letters = new ToggleSwitch;
         m_letters->setChecked(Database::setting("ui.letterFavicons", false).toBool());
         connect(m_letters, &QAbstractButton::toggled, this, [this] { changed(); });
@@ -425,10 +454,10 @@ QWidget* SettingsDialog::generalPage() {
 
         auto* tabs = new CardBox;
         m_suspend = new SegmentedControl({tr("15 min"), tr("30 min"), tr("1 hr"), tr("Never")});
-        const int sm = Database::setting("tabs.suspendMinutes", 30).toInt();
+        const int sm = Database::setting("tabs.suspendMinutes", 15).toInt();
         m_suspend->setCurrentIndex(sm == 0 ? 3 : sm <= 15 ? 0 : sm <= 30 ? 1 : 2);
         connect(m_suspend, &SegmentedControl::currentIndexChanged, this, [this] { changed(); });
-        tabs->row(tr("Suspend background tabs"), tr("Frees memory from tabs you haven't looked at."), m_suspend);
+        tabs->row(tr("Sleep background tabs"), tr("A tab you haven't used for this long releases its memory and wakes on the same page."), m_suspend);
         m_restore = new ToggleSwitch;
         m_restore->setChecked(Database::setting("tabs.restore", true).toBool());
         connect(m_restore, &QAbstractButton::toggled, this, [this] { changed(); });
@@ -865,6 +894,117 @@ QWidget* SettingsDialog::shortcutsPage() {
         note->setFont(th->uiFont(12));
         note->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
         v->addWidget(note);
+    });
+}
+
+// Settings › Extensions: every extension of the current Space's profile with Enable / Options / Remove, plus
+// "Load Unpacked Extension…". Changes go through the profile's ICoreWebView2Profile7 (EnableAsync / RemoveAsync).
+QWidget* SettingsDialog::extensionsPage() {
+    return pageShell(tr("Extensions"), [this](QVBoxLayout* v) {
+        auto* th = Theme::instance();
+        auto* top = new CardBox;
+        auto* load = new PillButton(tr("Load Unpacked Extension…"));
+        load->setFixedHeight(30);
+        load->setCursor(Qt::PointingHandCursor);
+        connect(load, &QPushButton::clicked, this, [this] {
+            const QString dir = QFileDialog::getExistingDirectory(this, tr("Folder with manifest.json"));
+            if (dir.isEmpty()) return;
+            if (!QFileInfo::exists(QDir(dir).filePath("manifest.json"))) {
+                m_extNote->setText(tr("That folder has no manifest.json. Pick the extension's top folder."));
+                return;
+            }
+            m_extNote->setText(tr("Loading…"));
+            emit loadExtensionRequested(dir);
+        });
+        top->row(tr("Load unpacked"), tr("A folder with a manifest.json, e.g. an extension you are building or unzipped."), load);
+        auto* store = new PillButton(tr("Open Chrome Web Store"));
+        store->setFixedHeight(30);
+        store->setCursor(Qt::PointingHandCursor);
+        connect(store, &QPushButton::clicked, this, [this] {
+            emit openUrlRequested(QUrl("https://chromewebstore.google.com/category/extensions"));
+            accept();
+        });
+        top->row(tr("Chrome Web Store"), tr("Click “Add to Chrome” on any extension: Atlas downloads and installs it."), store);
+        v->addWidget(top);
+
+        auto* listCard = new CardBox;
+        m_extList = new QWidget(listCard);
+        auto* ll = new QVBoxLayout(m_extList);
+        ll->setContentsMargins(0, 6, 0, 6);
+        ll->setSpacing(2);
+        listCard->lay()->addWidget(m_extList);
+        m_extNote = new QLabel(listCard);
+        m_extNote->setFont(th->uiFont(12));
+        m_extNote->setWordWrap(true);
+        m_extNote->setStyleSheet(QString("color:%1;padding:8px 0;").arg(th->muted().name()));
+        listCard->lay()->addWidget(m_extNote);
+        v->addWidget(listCard);
+        connect(Extensions::instance(), &Extensions::changed, this, [this](const QString& pid) {
+            if (pid == Workspace::instance()->currentSpace().profileId) reloadExtensions();
+        });
+        reloadExtensions();
+    });
+}
+
+void SettingsDialog::reloadExtensions() {
+    if (!m_extList) return;
+    auto* th = Theme::instance();
+    const QString pid = Workspace::instance()->currentSpace().profileId;
+    m_extNote->setText(tr("Loading…"));
+    QPointer<SettingsDialog> self(this);
+    Extensions::instance()->list(pid, [self, th, pid](bool ok, const QList<Extensions::Info>& list) {
+        if (!self || !self->m_extList) return;
+        auto* ll = static_cast<QVBoxLayout*>(self->m_extList->layout());
+        while (auto* it = ll->takeAt(0)) { if (auto* w = it->widget()) w->deleteLater(); delete it; }
+        if (!ok) { self->m_extNote->setText(tr("This WebView2 runtime doesn't support extensions. Update Microsoft Edge WebView2.")); return; }
+        self->m_extNote->setText(list.isEmpty() ? tr("No extensions in %1 yet.").arg(Workspace::instance()->profile(pid).name)
+                                                : tr("Extensions belong to the profile of the current Space (%1).")
+                                                      .arg(Workspace::instance()->profile(pid).name));
+        for (const auto& e : list) {
+            auto* row = new QWidget(self->m_extList);
+            auto* rl = new QHBoxLayout(row);
+            rl->setContentsMargins(0, 6, 0, 6);
+            rl->setSpacing(10);
+            auto* ic = new QLabel(row);
+            ic->setPixmap((e.icon.isNull() ? Theme::letterIcon(e.name, QColor("#6366F1"), 24) : e.icon).pixmap(24, 24));
+            rl->addWidget(ic);
+            auto* col = new QVBoxLayout;
+            col->setSpacing(0);
+            auto* name = new QLabel(e.name, row);
+            name->setFont(th->uiFont(13, QFont::Medium));
+            auto* sub = new QLabel(e.id, row);
+            sub->setFont(th->uiFont(11));
+            sub->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
+            col->addWidget(name);
+            col->addWidget(sub);
+            rl->addLayout(col, 1);
+            const QString id = e.id;
+            if (!e.options.isEmpty()) {
+                auto* opt = new PillButton(tr("Options"), row);
+                opt->setFixedHeight(28);
+                opt->setCursor(Qt::PointingHandCursor);
+                const QUrl url(QString("chrome-extension://%1/%2").arg(id, e.options.startsWith('/') ? e.options.mid(1) : e.options));
+                QObject::connect(opt, &QPushButton::clicked, self, [self, url] { emit self->openUrlRequested(url); self->accept(); });
+                rl->addWidget(opt);
+            }
+            auto* sw = new ToggleSwitch(row);
+            sw->setChecked(e.enabled);
+            sw->setAccessibleName(tr("Enable %1").arg(e.name));
+            QObject::connect(sw, &QAbstractButton::toggled, self, [pid, id](bool on) { Extensions::instance()->setEnabled(pid, id, on); });
+            rl->addWidget(sw);
+            auto* rm = new PillButton(tr("Remove"), row);
+            rm->setFixedHeight(28);
+            rm->setCursor(Qt::PointingHandCursor);
+            const QString n = e.name;
+            QObject::connect(rm, &QPushButton::clicked, self, [self, pid, id, n] {
+                if (!CustomModalDialog::question(self, tr("Remove %1?").arg(n),
+                                                 tr("It is removed from this profile. Its settings and data go with it."),
+                                                 tr("Remove"), true)) return;
+                Extensions::instance()->remove(pid, id);
+            });
+            rl->addWidget(rm);
+            ll->addWidget(row);
+        }
     });
 }
 

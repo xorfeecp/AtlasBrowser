@@ -1,6 +1,7 @@
 // MainWindow: the flagship layer — Normal / Ultra-Low RAM Minimalistic (Zen) mode, AI side panel, undo, Ctrl-hold
 // badges, Space routing, Copy Clean Link / QR, zoom badge, password vault pills and extra windows.
 #include "ui/MainWindow.h"
+#include "ui/ExtensionToolbar.h"
 #include "core/Engine.h"
 #include "core/WebView.h"
 #include "features/CleanUrl.h"
@@ -89,6 +90,7 @@ void MainWindow::setZenMode(bool on) {
     // 36px header <-> 28px strip (domain pill + RAM badge + caption buttons)
     m_header->setFixedHeight(on ? 28 : kHeaderH);
     for (auto* w : m_normalOnly) if (w) w->setVisible(!on);
+    if (m_extBar) { m_extBar->setProperty("zen", on); if (!on) m_extBar->refreshVisibility(); }
     m_zenCenter->setVisible(on);
     m_winControls->setButtonHeight(on ? 28 : 34);
     if (!on) updateZoomBadge(); else if (m_zoomPop) m_zoomPop->hide();

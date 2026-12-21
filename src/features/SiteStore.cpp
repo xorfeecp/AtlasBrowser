@@ -1,5 +1,11 @@
 #include "features/SiteStore.h"
 #include "storage/Database.h"
+#include "core/Engine.h"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -28,7 +34,35 @@ void SiteStore::load() {
     while (q.next()) m_boosts.insert(q.value(0).toString().mid(12), q.value(1).toInt());
     q = Database::exec("SELECT host, zoom FROM site_zoom");
     while (q.next()) m_zoom.insert(q.value(0).toString(), q.value(1).toDouble());
+    // %LOCALAPPDATA%/Atlas/Boosts/<domain>.css: one plain CSS file per site, editable outside Atlas. A file wins over
+    // the database copy; database-only CSS from older builds is written out once.
+    const QDir dir(boostsDir());
+    for (const QFileInfo& fi : dir.entryInfoList({"*.css"}, QDir::Files)) {
+        QFile f(fi.absoluteFilePath());
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QString css = QString::fromUtf8(f.readAll());
+        if (!css.trimmed().isEmpty()) m_css.insert(fi.completeBaseName().toLower(), css);
+    }
+    for (auto it = m_css.cbegin(); it != m_css.cend(); ++it)
+        if (!QFileInfo::exists(dir.filePath(it.key() + ".css"))) writeCssFile(it.key(), it.value());
     bump();
+}
+
+QString SiteStore::boostsDir() {
+    QDir d(Engine::dataRoot() + "/Boosts");
+    d.mkpath(".");
+    return d.absolutePath();
+}
+
+void SiteStore::writeCssFile(const QString& host, const QString& css) {
+    static const QRegularExpression safe(QStringLiteral("^[a-z0-9.\\-]+$"));
+    if (!safe.match(host).hasMatch()) return;                    // a host name only, never a path
+    const QString path = QDir(boostsDir()).filePath(host + ".css");
+    if (css.trimmed().isEmpty()) { QFile::remove(path); return; }
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(css.toUtf8());
+    f.commit();
 }
 
 void SiteStore::setBoosts(const QString& host, int flags) {
@@ -58,6 +92,7 @@ void SiteStore::setCss(const QString& host, const QString& css) {
         Database::exec("INSERT INTO site_css(host,css) VALUES(?,?) ON CONFLICT(host) DO UPDATE SET css=excluded.css",
                        {host, css});
     }
+    writeCssFile(host, css);
     bump();
 }
 

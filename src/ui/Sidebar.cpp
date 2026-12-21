@@ -6,6 +6,7 @@
 #include "model/Workspace.h"
 #include "features/FaviconCache.h"
 #include "ui/AccountBar.h"
+#include "ui/TabPreview.h"
 #include "ui/FavoritesGrid.h"
 #include "ui/Controls.h"
 #include "ui/Modal.h"
@@ -30,6 +31,8 @@
 #include <QVBoxLayout>
 #include <QLineEdit>
 #include <QKeyEvent>
+#include <QToolTip>
+#include <QHelpEvent>
 #include <memory>
 
 namespace sb {
@@ -51,6 +54,15 @@ public:
     }
 
     static QRect closeRect(const QRect& row) { return QRect(row.right() - 28, row.top() + 7, 20, row.height() - 14); }
+    // Speaker of a tab playing audio (the row is hovered when it is clicked, so it sits left of the close button).
+    static QRect speakerRect(const QRect& row) {
+        const QRect r = row.adjusted(2, 1, -2, -1);
+        return QRect(closeRect(row).left() - 2 - 20, r.center().y() - 9, 20, 18);
+    }
+    static QRect compactSpeakerRect(const QRect& row, int viewportWidth) {
+        const QRect sq((viewportWidth - 36) / 2, row.top() + (row.height() - 32) / 2, 36, 32);
+        return QRect(sq.right() - 13, sq.bottom() - 13, 16, 16);
+    }
 
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
         auto* th = Theme::instance();
@@ -84,6 +96,45 @@ public:
 
         const bool active = idx.data(RoleActive).toBool();
         const bool isHover = hovered == idx;
+        if (compact) {
+            // Icons-only rail: no horizontal card, no label, no close button. A 36x32 rounded square centred on the
+            // full viewport width (indentation ignored) carries the 18x18 favicon, so nothing is ever half cut.
+            const int vw = m_tree->viewport()->width();
+            const QRect sq((vw - 36) / 2, opt.rect.top() + (opt.rect.height() - 32) / 2, 36, 32);
+            if (active || isHover) {
+                QPainterPath path;
+                path.addRoundedRect(QRectF(sq).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
+                if (active && !th->dark()) p->fillPath(path.translated(0, 1), QColor(17, 19, 24, 16));
+                p->fillPath(path, active ? th->selected() : th->hover());
+                if (active) { p->setPen(QPen(th->hairline(), 1)); p->drawPath(path); }
+            }
+            const QIcon icon = idx.data(Qt::DecorationRole).value<QIcon>();
+            const QRect ir(sq.center().x() - 9 + 1, sq.center().y() - 9 + 1, 18, 18);
+            if (kind == KindGroup) {
+                p->setPen(Qt::NoPen);
+                p->setBrush(idx.data(RoleColor).value<QColor>());
+                p->drawEllipse(QPointF(sq.center()) + QPointF(0.5, 0.5), 6, 6);
+            } else if (!icon.isNull()) {
+                if (idx.data(RoleSuspended).toBool()) p->setOpacity(0.55);
+                icon.paint(p, ir);
+                p->setOpacity(1.0);
+            }
+            if (idx.data(RolePlaying).toBool()) {        // tiny speaker badge, bottom-right of the square
+                const QRectF b(sq.right() - 11, sq.bottom() - 11, 12, 12);
+                p->setPen(QPen(th->hairline(), 1));
+                p->setBrush(th->surface());
+                p->drawEllipse(b);
+                th->glyph(idx.data(RoleMuted).toBool() ? Theme::Mute : Theme::Volume, 8, th->text2())
+                    .paint(p, b.adjusted(2, 2, -2, -2).toRect());
+            }
+            if (kind == KindPin && idx.data(RoleBadge).toInt() > 0) {
+                p->setPen(Qt::NoPen);
+                p->setBrush(th->accent());
+                p->drawEllipse(QPointF(sq.right() - 4, sq.top() + 5), 3.5, 3.5);
+            }
+            p->restore();
+            return;
+        }
         if (active || isHover) {
             QPainterPath path;
             path.addRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
@@ -180,57 +231,7 @@ private:
 // ------------------------------------------------------------- preview card
 static constexpr int RoleUrl = Qt::UserRole + 51;
 
-// Floating card shown after hovering a tab for 350ms: favicon, title, address and state. A top-level window, so it can
-// overlap the native WebView2 page next to the sidebar.
-class TabPreviewCard : public QWidget {
-public:
-    TabPreviewCard() : QWidget(nullptr, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint) {
-        setAttribute(Qt::WA_TranslucentBackground);
-        setAttribute(Qt::WA_ShowWithoutActivating);
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-    }
-    void set(const QIcon& icon, const QString& title, const QString& url, const QString& state) {
-        m_icon = icon; m_title = title; m_url = url; m_state = state;
-        resize(300, state.isEmpty() ? 74 : 92);
-        update();
-    }
-protected:
-    void paintEvent(QPaintEvent*) override {
-        auto* th = Theme::instance();
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const QRectF card = QRectF(rect()).adjusted(6, 4, -6, -8);
-        for (int i = 4; i > 0; --i) {
-            QPainterPath sh;
-            sh.addRoundedRect(card.adjusted(-i * 0.5, -i * 0.5 + 2, i * 0.5, i * 0.5 + 2), 12, 12);
-            p.fillPath(sh, QColor(15, 23, 42, 7));
-        }
-        QPainterPath path;
-        path.addRoundedRect(card, 12, 12);
-        p.fillPath(path, th->surface());
-        p.setPen(QPen(th->hairline(), 1));
-        p.drawPath(path);
-        const QRect in = card.toRect().adjusted(14, 12, -14, -10);
-        m_icon.paint(&p, QRect(in.left(), in.top() + 1, 16, 16));
-        QFont tf = th->headerFont(13, QFont::DemiBold);
-        p.setFont(tf);
-        p.setPen(th->text());
-        p.drawText(QRect(in.left() + 24, in.top(), in.width() - 24, 18), Qt::AlignLeft | Qt::AlignVCenter,
-                   QFontMetrics(tf).elidedText(m_title, Qt::ElideRight, in.width() - 24));
-        QFont uf = th->uiFont(12);
-        p.setFont(uf);
-        p.setPen(th->muted());
-        p.drawText(QRect(in.left(), in.top() + 26, in.width(), 16), Qt::AlignLeft | Qt::AlignVCenter,
-                   QFontMetrics(uf).elidedText(m_url, Qt::ElideMiddle, in.width()));
-        if (!m_state.isEmpty()) {
-            p.setPen(th->text2());
-            p.drawText(QRect(in.left(), in.top() + 46, in.width(), 16), Qt::AlignLeft | Qt::AlignVCenter, m_state);
-        }
-    }
-private:
-    QIcon m_icon;
-    QString m_title, m_url, m_state;
-};
+static constexpr int RoleThumb = Qt::UserRole + 53;
 
 // --------------------------------------------------------------------- tree
 SidebarTree::SidebarTree(QWidget* parent) : QTreeWidget(parent) {
@@ -258,29 +259,43 @@ SidebarTree::SidebarTree(QWidget* parent) : QTreeWidget(parent) {
 }
 
 void SidebarTree::showPreview() {
-    if (!s_previewsEnabled || !m_previewIdx.isValid() || !underMouse() || QApplication::activePopupWidget() || QApplication::mouseButtons()) return;
-    if (!m_preview) m_preview = new TabPreviewCard;
+    if (!TabPreview::enabled() || !m_previewIdx.isValid() || !underMouse() || QApplication::activePopupWidget() || QApplication::mouseButtons()) return;
     QStringList state;
+    if (m_previewIdx.data(RoleActive).toBool()) state << tr("Active tab");
     if (m_previewIdx.data(RolePlaying).toBool()) state << (m_previewIdx.data(RoleMuted).toBool() ? tr("Muted") : tr("Playing audio"));
-    if (m_previewIdx.data(RoleSuspended).toBool()) state << tr("Sleeping • Freed ~150 MB");
-    QString url = m_previewIdx.data(RoleUrl).toString();
-    static_cast<TabPreviewCard*>(m_preview)->set(m_previewIdx.data(Qt::DecorationRole).value<QIcon>(),
-                                                 m_previewIdx.data().toString(), url, state.join("  ·  "));
+    if (m_previewIdx.data(RoleSuspended).toBool()) state << tr("Sleeping · memory freed");
+    TabPreview::Data d;
+    d.icon = m_previewIdx.data(Qt::DecorationRole).value<QIcon>();
+    d.title = m_previewIdx.data().toString();
+    d.url = m_previewIdx.data(RoleUrl).toString();
+    d.state = state.join("  ·  ");
+    d.thumb = m_previewIdx.data(RoleThumb).value<QPixmap>();
     const QRect r = visualRect(m_previewIdx);
-    QPoint at = viewport()->mapToGlobal(QPoint(viewport()->width() + 4, r.top() - 6));
-    m_preview->move(at);
-    m_preview->show();
-    m_preview->raise();
+    TabPreview::show(viewport()->mapToGlobal(QPoint(viewport()->width() + 6, r.top() - 8)), d);
 }
 
 void SidebarTree::hidePreview() {
     m_previewTimer->stop();
-    if (m_preview) m_preview->hide();
+    TabPreview::hide();
 }
 
 void SidebarTree::wheelEvent(QWheelEvent* e) {
     hidePreview();
     QTreeWidget::wheelEvent(e);
+}
+
+bool SidebarTree::viewportEvent(QEvent* e) {
+    if (e->type() == QEvent::ToolTip) {
+        auto* he = static_cast<QHelpEvent*>(e);
+        const QModelIndex idx = indexAt(he->pos());
+        const int kind = idx.isValid() ? idx.data(RoleKind).toInt() : 0;
+        // Tabs get the hover preview card; everything else in the 52px rail gets its full name as a tooltip.
+        if (m_compact && idx.isValid() && kind != KindTab && kind != KindSection && kind != KindFeedItem)
+            QToolTip::showText(he->globalPos(), idx.data().toString(), viewport(), visualRect(idx));
+        else QToolTip::hideText();
+        return true;
+    }
+    return QTreeWidget::viewportEvent(e);
 }
 
 void SidebarTree::setCompact(bool c) {
@@ -297,6 +312,14 @@ void SidebarTree::mousePressEvent(QMouseEvent* e) {
             emit closeClicked(item);
             return;
         }
+    }
+    // Speaker on a tab that plays audio: mute / unmute without switching to it.
+    if (auto* item = itemAt(e->pos()); item && item->data(0, RoleKind).toInt() == KindTab && item->data(0, RolePlaying).toBool()
+        && e->button() == Qt::LeftButton) {
+        const QRect row = visualItemRect(item);
+        const QRect hit = m_compact ? SidebarDelegate::compactSpeakerRect(row, viewport()->width())
+                                    : SidebarDelegate::speakerRect(row);
+        if (hit.contains(e->pos())) { emit muteClicked(item); return; }
     }
     if (e->button() == Qt::MiddleButton) {
         if (auto* item = itemAt(e->pos()); item && item->data(0, RoleKind).toInt() == KindTab) {
@@ -417,7 +440,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_forward = chromeButton(Theme::Forward, tr("Forward (Alt+Right)"), m_navRow);
     auto* reloadBtn = chromeButton(Theme::Refresh, tr("Reload (F5)"), m_navRow);
     m_boostBtn = chromeButton(Theme::Boost, tr("Site Boosts"), m_navRow);
-    m_foldBtn = chromeButton(Theme::Sidebar, tr("Fold sidebar (Ctrl+S)"), m_navRow);
+    m_foldBtn = chromeButton(Theme::Sidebar, tr("Hide sidebar (Ctrl+Alt+S)"), m_navRow);
     nav->addWidget(m_foldBtn);
     nav->addWidget(m_back); nav->addWidget(m_forward); nav->addWidget(reloadBtn);
     nav->addStretch();
@@ -474,6 +497,9 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     connect(m_tree, &QTreeWidget::customContextMenuRequested, this, &Sidebar::onContextMenu);
     connect(m_tree, &SidebarTree::closeClicked, this, [this](QTreeWidgetItem* it) {
         emit closeTab(it->data(0, RoleId).toString());
+    });
+    connect(m_tree, &SidebarTree::muteClicked, this, [this](QTreeWidgetItem* it) {
+        emit muteTab(it->data(0, RoleId).toString());
     });
     connect(m_tree, &SidebarTree::tabDroppedOnFolder, this, &Sidebar::pinTab);
     connect(m_tree, &SidebarTree::tabDroppedOnGroup, this, &Sidebar::moveTabToGroup);
@@ -691,7 +717,7 @@ void Sidebar::setMode(Mode m) {
     m_tree->setCompact(!expanded);
     if (m_wsRow) m_wsRow->setVisible(expanded && !m_topTabs);
     m_root->setContentsMargins(expanded ? 10 : 4, 0, expanded ? 10 : 4, 0);
-    setFixedWidth(m == Mode::Compact ? 54 : m_expandedWidth);
+    setFixedWidth(m == Mode::Compact ? kCompactWidth : m_expandedWidth);
     if (m_railNav) m_railNav->setVisible(!expanded && m != Mode::Hidden && !m_topTabs && !m_headerMode);
     if (m_favs) m_favs->setRail(!expanded);
     if (m_account) m_account->update();
@@ -974,6 +1000,7 @@ void Sidebar::rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active) {
             ti->setData(0, RoleMuted, t->view() && t->view()->isMuted());
             ti->setData(0, RoleSuspended, t->isSuspended() || (!t->view() && !t->isBlank()));
             ti->setData(0, RoleUrl, t->url().toDisplayString());
+            if (!t->thumbnail().isNull()) ti->setData(0, RoleThumb, t->thumbnail());
             ti->setData(0, RoleProgress, t->scrollProgress());   // shown by the hover preview card (no plain tooltip)
             ti->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
         }

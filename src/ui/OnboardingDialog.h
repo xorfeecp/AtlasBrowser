@@ -13,8 +13,11 @@ namespace sb {
 
 class PillButton;
 
-// The 4-step Atlas welcome tour: a 560 x 440 white 12px card over the slate backdrop.
-//   1 Welcome · 2 Choose your mode (live preview behind the backdrop) · 3 Import your data (or do it later) · 4 Best features
+// The 4-step Atlas welcome tour: a 600 x 500 white 12px card over the slate backdrop, skippable at every step.
+//   1 Welcome + quick Firefox / Chrome / Edge import (bookmarks, history, open tabs)
+//   2 Your layout: mode (live preview), sidebar style (Expanded 248px / Compact 52px) and Space tint
+//   3 Smart features: Top-Bar Mini Media Player, Built-in Ad & Tracker Shield, tab sleeping, hover previews
+//   4 The best of Atlas (bento of the headline features)
 // Shown on first run (hasCompletedOnboarding == false) and from Settings › General › Replay Welcome Tour.
 class OnboardingDialog : public QDialog {
     Q_OBJECT
@@ -40,6 +43,10 @@ public:
 
 signals:
     void modeChosen(const QString& mode);                 // "minimal" | "normal" | "optimized", applied live
+    void sidebarStyleChosen(bool compact);                // Expanded 248px (false) / Compact 52px icon rail (true)
+    void tintChosen(int index);                           // index into Theme::spaceTints(), -1 = default white
+    // "enableMiniMediaPlayer" | "adShield" | "tabSleep" | "tabPreviews"; the dialog has already stored the value.
+    void smartFeatureToggled(const QString& key, bool on);
     void importRequested(const QList<sb::OnboardingDialog::ImportChoice>& choices);
 
 protected:
@@ -48,10 +55,13 @@ protected:
     void keyPressEvent(QKeyEvent*) override;
 
 private:
-    QWidget* buildWelcome();
     QWidget* buildModes(const QString& currentMode);
     QWidget* buildImport(const QList<Browser>& browsers);
     QWidget* buildFeatures();
+    QWidget* buildSmart();
+    QWidget* buildStyleAndTint();
+    class SegmentedControl* m_style = nullptr;
+    QWidget* m_tintRow = nullptr;
     void goTo(int step);
     void selectMode(const QString& mode, bool emitIt);
     QList<ImportChoice> choices() const;

@@ -5,6 +5,7 @@
 #include <QRect>
 #include <QUrl>
 #include <QIcon>
+#include <QPixmap>
 #include <QJsonObject>
 #include <QKeySequence>
 #include <functional>
@@ -26,6 +27,7 @@ public:
         // (keeps window.opener working for OAuth / sign-in popups).
         com::ComPtr<ICoreWebView2NewWindowRequestedEventArgs> newWindowArgs;
         com::ComPtr<ICoreWebView2Deferral> newWindowDeferral;
+        bool fixedZoom = false;     // extension popups / service views: always 100%, never Auto-Fit
     };
 
     explicit WebView(Options opts, QWidget* parent = nullptr);
@@ -80,12 +82,25 @@ public:
 
     int blockedCount() const { return m_blocked; }
 
+    // JPEG snapshot of the page (ICoreWebView2::CapturePreview); null pixmap on failure.
+    void capturePreview(std::function<void(const QPixmap&)> done);
+    int activeDownloads() const { return m_activeDownloads; }
+    // Cancel a download started by any view (id from downloadStarted). False when it is unknown or already done.
+    static bool cancelDownload(const QString& id);
+
+    // Chrome Web Store compatibility: on chromewebstore.google.com the view presents a plain desktop Chrome
+    // User-Agent (no "Edg/") so the store enables "Add to Chrome"; everywhere else the runtime's own UA is used,
+    // so Google sign-in and every other site see the real browser.
+    static QString chromeUserAgent();
+
     // Rounds the native child window's corners (the page sits in a 10px-radius card).
     void setCornerRadius(int px) { m_radius = px; applyRegion(); }
 
     // Browser-level profile helpers (ICoreWebView2Profile)
     void clearCache(std::function<void(bool)> done = {});
     void addExtension(const QString& folder, std::function<void(bool, QString)> done);
+    // Same, reporting the id WebView2 assigned (ok=false: nameOrError holds the reason).
+    void installExtension(const QString& folder, std::function<void(bool ok, QString id, QString nameOrError)> done);
     struct ExtensionInfo { QString id, name; bool enabled = true; };
     // Extensions installed in this tab's profile (ICoreWebView2Profile7). ok=false: runtime too old.
     void listExtensions(std::function<void(bool ok, QList<ExtensionInfo>)> done);
@@ -149,7 +164,9 @@ private:
     void updateBounds();
     void applyRegion();
     void fetchFavicon();
-    void recover(bool browserProcessGone);   // ProcessFailed: reload the page, or rebuild the controller
+    void recover(bool browserProcessGone);   // ProcessFailed: rebuild the controller when the browser process died
+    void showCrashCard(bool unresponsive);   // renderer gone / hung: a "This page crashed · Reload" card in place
+    void applyUserAgentFor(const QUrl& url);
     void registerDocumentScripts();
     static QKeySequence keyFromVirtualKey(UINT vk);
 
@@ -177,6 +194,10 @@ private:
     qint64 m_lastBoundsAt = 0;
     QRect m_lastBounds;
     bool m_forceFit = false;
+    int m_activeDownloads = 0;
+    QUrl m_crashedUrl;               // set while the crash card is shown: the URL "Reload" brings back
+    QString m_defaultUA;             // the runtime's own User-Agent, restored when leaving the Web Store
+    bool m_storeUA = false;
 };
 
 } // namespace sb

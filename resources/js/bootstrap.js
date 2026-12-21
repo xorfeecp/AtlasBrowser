@@ -165,6 +165,22 @@
 
   // ---- Chrome Web Store: "Add to Chrome" installs here (the store's own install API doesn't exist in WebView2) ----
   if (isTop && /(^|\.)chrome(webstore)?\.google\.com$/.test(location.hostname)) {
+    // The browser already sends a plain desktop Chrome User-Agent here (no "Edg/"); make the client-hint brands
+    // agree, so the store treats Atlas as Chrome and enables "Add to Chrome".
+    try {
+      var ver = ((navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1]) || '131';
+      var brands = [{ brand: 'Google Chrome', version: ver }, { brand: 'Chromium', version: ver }, { brand: 'Not_A Brand', version: '24' }];
+      if (navigator.userAgentData) {
+        var real = navigator.userAgentData;
+        Object.defineProperty(navigator, 'userAgentData', { configurable: true, get: function () {
+          return { brands: brands, mobile: false, platform: real.platform || 'Windows',
+                   getHighEntropyValues: function (h) { return real.getHighEntropyValues(h).then(function (v) {
+                     v.brands = brands; v.fullVersionList = brands.map(function (b) { return { brand: b.brand, version: b.version + '.0.0.0' }; });
+                     return v; }); },
+                   toJSON: function () { return { brands: brands, mobile: false, platform: real.platform || 'Windows' }; } };
+        } });
+      }
+    } catch (e) {}
     var storeId = function () { var m = location.pathname.match(/\/([a-p]{32})(?:[\/?#]|$)/); return m ? m[1] : ''; };
     var isAdd = function (el) {
       var t = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).trim().toLowerCase();

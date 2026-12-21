@@ -46,6 +46,8 @@ signals:
 private:
     SiteStore() = default;
     void bump();
+    static QString boostsDir();                                   // %LOCALAPPDATA%/Atlas/Boosts
+    static void writeCssFile(const QString& host, const QString& css);
     QHash<QString, QString> m_css;
     QHash<QString, QStringList> m_hide;
     QHash<QString, double> m_zoom;

@@ -14,8 +14,12 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QVBoxLayout>
+#include <QPointer>
+#include <QDateTime>
 
 namespace sb {
+
+static qint64& g_accountPopClosedAtRef() { static qint64 t = 0; return t; }
 
 static QColor profileColor(const Profile& p) {
     if (p.color.isValid()) return p.color;
@@ -105,7 +109,10 @@ public:
         lay->addWidget(new Row(this, Row::Rename, cur, false));
         lay->addWidget(new Row(this, Row::Tint, cur, false));
         lay->addWidget(new Row(this, Row::Add, {}, false));
-        setFixedWidth(std::max(owner->width() + 4, 236));
+        // Never squeezed to the sidebar's width (52px rail, narrow sidebars): the visible card is at least 280px.
+        constexpr int kMinCard = 280, kShadowX = 14 + 14;
+        setMinimumWidth(kMinCard + kShadowX);
+        setFixedWidth(std::max(owner->width() + 4, kMinCard + kShadowX));
     }
 
     void showAbove(QWidget* bar) {
@@ -124,7 +131,7 @@ public:
     }
 
 protected:
-    void hideEvent(QHideEvent* e) override { Scrim::release(this); QWidget::hideEvent(e); }
+    void hideEvent(QHideEvent* e) override { Scrim::release(this); g_accountPopClosedAtRef() = QDateTime::currentMSecsSinceEpoch(); QWidget::hideEvent(e); }
     void closeEvent(QCloseEvent* e) override { Scrim::release(this); QWidget::closeEvent(e); }
 
 private:
@@ -173,7 +180,7 @@ private:
             if (m_kind == Tint) {
                 p.setFont(th->uiFont(12));
                 p.setPen(th->text2());
-                p.drawText(QRect(14, 0, 80, height()), Qt::AlignVCenter | Qt::AlignLeft, tr("Space tint"));
+                p.drawText(QRect(14, 0, labelWidth(), height()), Qt::AlignVCenter | Qt::AlignLeft, tr("Space tint"));
                 const auto tints = Theme::spaceTints();
                 const int cur = Theme::profileTintIndex(m_id);
                 for (int i = 0; i < tints.size(); ++i) {
@@ -198,12 +205,21 @@ private:
                 const bool add = m_kind == Add;
                 th->glyph(add ? Theme::Add : Theme::Text, 14, th->text2()).paint(&p, QRect(14, (height() - 14) / 2, 14, 14));
                 p.setPen(th->text2());
-                p.drawText(QRect(42, 0, width() - 52, height()), Qt::AlignVCenter | Qt::AlignLeft,
-                           add ? tr("Add Google Account / Profile") : tr("Rename Account…"));
+                const QRect tr2(42, 0, width() - 42 - 16, height());   // 16px right padding: never touches the edge
+                p.drawText(tr2, Qt::AlignVCenter | Qt::AlignLeft,
+                           QFontMetrics(f).elidedText(add ? tr("Add Google Account / Profile") : tr("Rename Account…"),
+                                                      Qt::ElideRight, tr2.width()));
             }
         }
     private:
-        QRectF swatch(int i) const { const int n = int(Theme::spaceTints().size()); return QRectF(width() - 14 - (n - i) * 24 + 4, (height() - 16) / 2.0, 16, 16); }
+        int labelWidth() const { return QFontMetrics(Theme::instance()->uiFont(12)).horizontalAdvance(tr("Space tint")) + 2; }
+        // Swatches start 12px after the "Space tint" label (never over it) and stay right-aligned when there is room.
+        QRectF swatch(int i) const {
+            const int n = int(Theme::spaceTints().size());
+            const int rightStart = width() - 14 - n * 24 + 4;
+            const int x0 = std::max(14 + labelWidth() + 12, rightStart);
+            return QRectF(x0 + i * 24, (height() - 16) / 2.0, 16, 16);
+        }
         int swatchAt(const QPoint& p) const {          // -2 = miss; clicking the selected swatch again resets to default (-1)
             for (int i = 0; i < Theme::spaceTints().size(); ++i)
                 if (swatch(i).adjusted(-4, -6, 4, 6).contains(p)) return i == Theme::profileTintIndex(m_id) ? -1 : i;
@@ -270,10 +286,17 @@ void AccountBar::mousePressEvent(QMouseEvent* e) {
     else openPopover();
 }
 
+static QPointer<QWidget> g_accountPop;
+
 void AccountBar::openPopover() {
+    // Toggle: a click on the avatar while the popover is open closes it (the popup's own outside-click close fires first,
+    // so a press right after it closed means "close", not "open again").
+    if (g_accountPop && g_accountPop->isVisible()) { g_accountPop->close(); return; }
+    if (QDateTime::currentMSecsSinceEpoch() - g_accountPopClosedAtRef() < 250) return;
     FloatCard::closeAllPopovers();                 // single instance: the profile switcher closes any other popover
     auto* pop = new AccountPopover(this);
-    pop->showAbove(this);
+    g_accountPop = pop;
+        pop->showAbove(this);
 }
 
 void AccountBar::switchToProfile(const QString& profileId) {

@@ -3,6 +3,8 @@
 #include <QWidget>
 #include <QDateTime>
 #include <QPointer>
+#include <QPixmap>
+#include <QIcon>
 
 class QStackedLayout;
 
@@ -57,7 +59,16 @@ public:
 
     void activate();                   // creates/resumes the page and marks it active
     void deactivate();
-    bool isSuspended() const { return m_view && m_view->isSuspended(); }
+    bool isSuspended() const { return m_sleeping || (m_view && m_view->isSuspended()); }
+
+    // ---- Smart tab sleeping: a background tab left alone releases its whole ICoreWebView2Controller (renderer and
+    // all) after saving URL, title, favicon, scroll position and a thumbnail. activate() rebuilds it on the same URL
+    // and scrolls back. Returns false when the tab can't sleep now (playing audio, downloading, private, no page).
+    bool sleep();
+    bool isSleeping() const { return m_sleeping; }
+    // Small page snapshot (440px wide JPEG, drawn at 220px) for hover previews and sleeping tabs.
+    QPixmap thumbnail() const { return m_thumb; }
+    void captureThumbnail();
     bool isPlayingAudio() const { return m_view && m_view->isPlayingAudio(); }
 
     bool isBlank() const { return !m_view && m_url.isEmpty(); }   // shows the start page, no renderer yet
@@ -81,6 +92,10 @@ private:
     QString m_title;
     QString m_customTitle;
     double m_scroll = 0;
+    bool m_sleeping = false;
+    double m_wakeScroll = -1;          // scroll fraction to restore once the rebuilt page has loaded
+    QPixmap m_thumb;
+    QIcon m_savedIcon;
     QPointer<WebView> m_view;
     QPointer<WebView> m_reader;
     QStackedLayout* m_stack = nullptr;

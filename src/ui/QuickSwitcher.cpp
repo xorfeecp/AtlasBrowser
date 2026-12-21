@@ -110,6 +110,8 @@ static QString sectionName(QuickEntry::Kind k) {
     case QuickEntry::History: return QObject::tr("History");
     case QuickEntry::Bookmark: return QObject::tr("Bookmarks");
     case QuickEntry::Cmd: return QObject::tr("Actions");
+    case QuickEntry::Space: return QObject::tr("Spaces");
+    case QuickEntry::Closed: return QObject::tr("Recently Closed");
     case QuickEntry::Go:
     case QuickEntry::Search:
     case QuickEntry::Suggestion: return QObject::tr("Search");

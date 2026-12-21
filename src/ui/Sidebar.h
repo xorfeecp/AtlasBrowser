@@ -47,6 +47,7 @@ signals:
     void tabDroppedOnGroup(const QString& tabId, const QString& groupId);  // empty = ungroup
     void pinDroppedOnFolder(const QString& pinId, const QString& folderId);
     void closeClicked(QTreeWidgetItem* item);
+    void muteClicked(QTreeWidgetItem* item);        // speaker icon on a tab that plays audio
     void tabDraggedOut(const QString& tabId);       // dropped outside the window: open it in a new window
 
 protected:
@@ -62,12 +63,13 @@ protected:
 private:
     void showPreview();
     void hidePreview();
+protected:
+    bool viewportEvent(QEvent* e) override;   // compact rail: plain tooltips for pins / folders / groups
 public:
     static inline bool s_previewsEnabled = true;  // off in Zen mode
 private:
     bool m_compact = false;
     QTimer* m_previewTimer = nullptr;      // 350ms hover -> tab preview card
-    QWidget* m_preview = nullptr;
     QPersistentModelIndex m_previewIdx;
 };
 
@@ -75,6 +77,8 @@ class Sidebar : public QWidget {
     Q_OBJECT
 public:
     enum class Mode { Expanded, Compact, Hidden };
+    static constexpr int kCompactWidth = 52;       // icons-only rail ("Optimized" / Compact sidebar style)
+    static constexpr int kExpandedDefault = 248;   // "Normal" / Expanded sidebar style
     explicit Sidebar(QWidget* parent = nullptr);
 
     void setMode(Mode m);
@@ -115,6 +119,7 @@ signals:
     void openFeedItem(qint64 itemId, const QString& url);
     void activateTab(const QString& tabId);
     void closeTab(const QString& tabId);
+    void muteTab(const QString& tabId);
     void tabContextMenu(const QString& tabId, const QPoint& globalPos);
     void pinTab(const QString& tabId, const QString& folderId);
     void moveTabToGroup(const QString& tabId, const QString& groupId);

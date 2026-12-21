@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QProcess>
 #include "ui/Popovers.h"
+#include "features/Extensions.h"
 #include "ui/Controls.h"
 #include "ui/Theme.h"
 #include "core/WebView.h"
@@ -543,7 +544,11 @@ void DownloadsPill::started(const QString& id, const QString& name, qint64 total
     auto* open = link(tr("Open"), "open");
     auto* folder = link(tr("Show in Folder"), "folder");
     auto* copy = link(tr("Copy Link"), "copy");
+    auto* cancel = link(tr("Cancel"), "cancel");
     al->addStretch(1);
+    connect(cancel, &QPushButton::clicked, this, [this, id, cancel] {
+        if (WebView::cancelDownload(id)) { cancel->setEnabled(false); cancel->setText(tr("Cancelling…")); }
+    });
     open->setEnabled(false);
     folder->setEnabled(false);
     copy->setEnabled(!src.isEmpty() && !src.startsWith("data:") && !src.startsWith("blob:"));
@@ -591,10 +596,11 @@ void DownloadsPill::finished(const QString& id, bool ok, const QString& path) {
     it->done = true;
     it->bar->setValue(ok ? 1000 : 0);
     it->bar->setVisible(!ok);
-    it->sub->setText(ok ? humanSize(it->total > 0 ? it->total : it->got) : tr("Failed"));
+    it->sub->setText(ok ? humanSize(it->total > 0 ? it->total : it->got) : tr("Cancelled or failed"));
     for (auto* b : it->actions->findChildren<QPushButton*>()) {
         const QString role = b->property("dlRole").toString();
         if (role == "open" || role == "folder") b->setEnabled(ok && !path.isEmpty());
+        if (role == "cancel") b->hide();
     }
     m_hideTimer.start();
     emitActivity();
@@ -740,10 +746,11 @@ void ExtensionsPopover::reload() {
             rl->addWidget(rm);
             const QString id = e.id;
             QObject::connect(sw, &QAbstractButton::toggled, self, [self, id](bool on) {
-                if (self && self->m_view) self->m_view->setExtensionEnabled(id, on);
+                if (self && self->m_view) Extensions::instance()->setEnabled(self->m_view->profileId(), id, on);
             });
             QObject::connect(rm, &QToolButton::clicked, self, [self, id] {
-                if (self && self->m_view) self->m_view->removeExtension(id, [self](bool) { if (self) self->reload(); });
+                if (self && self->m_view)
+                    Extensions::instance()->remove(self->m_view->profileId(), id, [self](bool) { if (self) self->reload(); });
             });
             ll->addWidget(row);
         }

@@ -119,10 +119,13 @@ These shortcuts work even while a web page has focus. They are routed through We
 | Ctrl+Shift+T | Reopen closed tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Most-recently-used tab switcher (hold Ctrl, tap Tab, release) |
 | Ctrl+PgDn / Ctrl+PgUp | Next / previous tab in list order |
-| Ctrl+S | Hide / show the sidebar (160 ms slide; hover the left edge for the floating drawer) |
+| Ctrl+S | Expanded (248 px) ↔ Compact (52 px icons-only) sidebar, 160 ms slide |
+| Ctrl+Alt+S | Hide / show the sidebar (hover the left edge for the floating drawer) |
+| Ctrl+M | Mute / unmute the tab (or click the speaker on a tab playing audio) |
+| Ctrl+/ | Keyboard shortcuts cheat sheet |
 | Ctrl+Shift+S | Tabs on the side ↔ tabs on top |
 | Ctrl+Shift+B | Bookmarks drawer (imported Firefox / Chrome bookmarks) |
-| Ctrl+Shift+V | Split View (toggle; drag a tab onto the page to add panes) |
+| Ctrl+Shift+V | Split View (toggle; drag a sidebar tab onto the left or right half of the page to add panes) |
 | Ctrl+Shift+E | Extensions |
 | Ctrl+J | Downloads |
 | Ctrl+Shift+R | Reader Mode |

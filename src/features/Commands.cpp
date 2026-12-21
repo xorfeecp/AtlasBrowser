@@ -22,6 +22,27 @@ void Commands::setShortcut(const QString& id, const QKeySequence& k) {
     for (auto& c : m_all) if (c.id == id) c.shortcut = k;
 }
 
+int fuzzyScore(const QString& hay, const QString& needle) {
+    if (needle.isEmpty()) return 1;
+    const QString h = hay.toLower(), n = needle.toLower();
+    if (h == n) return 100;
+    if (h.startsWith(n)) return 80;
+    const int at = int(h.indexOf(n));
+    if (at > 0) return (h[at - 1].isLetterOrNumber() ? 50 : 65);   // inside a word vs at a word start
+    // Subsequence ("spv" -> "SPlit View"): every letter in order; consecutive letters and word starts score higher.
+    int score = 0, i = 0, run = 0;
+    for (QChar c : n) {
+        if (c.isSpace()) continue;
+        const int f = int(h.indexOf(c, i));
+        if (f < 0) return 0;
+        const bool wordStart = f == 0 || !h[f - 1].isLetterOrNumber();
+        run = f == i ? run + 1 : 0;
+        score += 2 + (wordStart ? 4 : 0) + std::min(run, 3);
+        i = f + 1;
+    }
+    return std::clamp(10 + score - (int(h.size()) - int(n.size())) / 8, 5, 45);
+}
+
 static int score(const Command& c, const QString& q) {
     if (q.isEmpty()) return 1;
     int best = 0;
@@ -32,6 +53,7 @@ static int score(const Command& c, const QString& q) {
         else if (q.startsWith(n + ' ')) best = std::max(best, 90);   // "new space Work"
         else if (n.startsWith(q)) best = std::max(best, 70);
         else if (n.contains(q)) best = std::max(best, 40);
+        else if (q.size() >= 2) best = std::max(best, std::min(35, fuzzyScore(n, q)));   // typo-tolerant subsequence
     }
     return best;
 }
@@ -98,12 +120,35 @@ QList<QuickEntry> buildQuickEntries(const QString& raw, const QStringList& sugge
 
     const QString lower = text.toLower();
     if (includeTabs && tabs) {
-        int n = 0;
+        // Open tabs, fuzzy-ranked on title and address (best 6).
+        QList<QPair<int, OpenTabInfo>> ranked;
         for (const auto& t : tabs()) {
-            if (!lower.isEmpty() && !t.title.toLower().contains(lower) && !t.url.toLower().contains(lower)) continue;
+            const int sc = lower.isEmpty() ? 1 : std::max(fuzzyScore(t.title, lower), fuzzyScore(QUrl(t.url).host(), lower) - 5);
+            if (sc > 0) ranked.push_back({sc, t});
+        }
+        std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (int i = 0; i < ranked.size() && i < 6; ++i) {
+            const auto& t = ranked[i].second;
             out.push_back({QuickEntry::Tab, t.title, QObject::tr("Switch to tab"), t.id,
                            t.icon.isNull() ? FaviconCache::instance()->icon(QUrl(t.url)) : t.icon});
-            if (++n >= 6) break;
+        }
+    }
+    // Spaces: "work" -> Switch to the Work Space.
+    if (!lower.isEmpty() && includeTabs) {
+        auto* ws = Workspace::instance();
+        for (const auto& sp : ws->spaces())
+            if (sp.id != ws->currentSpaceId() && fuzzyScore(sp.name, lower) >= 50)
+                out.push_back({QuickEntry::Space, QObject::tr("Switch to %1").arg(sp.name), QObject::tr("Space"), sp.id,
+                               Theme::letterIcon(sp.name, sp.color, 16)});
+    }
+    // Recently closed tabs (Ctrl+Shift+T reopens the newest): the last three when empty, matches otherwise.
+    if (includeTabs && g_closedTabsProvider) {
+        int n = 0;
+        for (const auto& t : g_closedTabsProvider()) {
+            if (!lower.isEmpty() && fuzzyScore(t.title, lower) < 40 && fuzzyScore(t.url, lower) < 40) continue;
+            out.push_back({QuickEntry::Closed, t.title.isEmpty() ? t.url : t.title, QObject::tr("Reopen"), t.url,
+                           FaviconCache::instance()->icon(QUrl(t.url))});
+            if (++n >= (lower.isEmpty() ? 3 : 4)) break;
         }
     }
     if (!lower.isEmpty()) {

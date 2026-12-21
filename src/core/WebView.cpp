@@ -21,12 +21,33 @@
 #include <QGuiApplication>
 #include <QStyleHints>
 #include <QDebug>
+#include <QHash>
+#include <algorithm>
 
 namespace sb {
 
 using namespace com;
 
 std::function<bool(const QKeySequence&)> WebView::s_acceleratorHandler;
+
+// Downloads in flight, by the id handed to downloadStarted (so the Downloads popover can cancel them).
+static QHash<QString, ComPtr<ICoreWebView2DownloadOperation>>& liveDownloads() {
+    static QHash<QString, ComPtr<ICoreWebView2DownloadOperation>> h;
+    return h;
+}
+
+bool WebView::cancelDownload(const QString& id) {
+    auto it = liveDownloads().find(id);
+    if (it == liveDownloads().end() || !it.value()) return false;
+    return SUCCEEDED(it.value()->Cancel());   // StateChanged (interrupted) follows and reports it as failed
+}
+
+QString WebView::chromeUserAgent() {
+    QString major = Engine::instance()->runtimeVersion().section('.', 0, 0);
+    if (major.isEmpty() || major.toInt() < 100) major = QStringLiteral("131");
+    return QStringLiteral("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%1.0.0.0 "
+                          "Safari/537.36").arg(major);
+}
 
 static QString loadResource(const QString& path) {
     QFile f(path);
@@ -156,7 +177,12 @@ void WebView::onControllerCreated(ICoreWebView2Controller* ctl) {
         settings->put_IsWebMessageEnabled(TRUE);
         if (auto s3 = settings.as<ICoreWebView2Settings3>()) s3->put_AreBrowserAcceleratorKeysEnabled(TRUE);
         if (auto s6 = settings.as<ICoreWebView2Settings6>()) s6->put_IsSwipeNavigationEnabled(TRUE);
+        if (auto s2 = settings.as<ICoreWebView2Settings2>()) {
+            LPWSTR ua = nullptr;
+            if (SUCCEEDED(s2->get_UserAgent(&ua))) m_defaultUA = take(ua);
+        }
     }
+    if (m_url.isValid()) applyUserAgentFor(m_url);   // a tab created straight onto a Web Store page
 
     wireEvents();
     registerDocumentScripts();
@@ -192,8 +218,14 @@ void WebView::wireEvents() {
             if (!self) return S_OK;
             LPWSTR uri = nullptr;
             wv->get_Source(&uri);
+            const QUrl src(take(uri));
+            if (self->m_crashedUrl.isValid()) {
+                // The crash card is a NavigateToString page (about:blank / data:): the tab keeps its real address.
+                if (src.scheme() == "about" || src.scheme() == "data" || src.isEmpty()) return S_OK;
+                self->m_crashedUrl = QUrl();
+            }
             const QString oldHost = self->pageHost();
-            self->m_url = QUrl(take(uri));
+            self->m_url = src;
             emit self->urlChanged(self->m_url);
             if (self->pageHost() != oldHost) { self->m_forceFit = false; self->applyZoomPolicy(); }
             return S_OK;
@@ -212,6 +244,26 @@ void WebView::wireEvents() {
     m_core->add_NavigationStarting(cb<ICoreWebView2NavigationStartingEventHandler>(
         [self](ICoreWebView2* wv, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
             if (!self) return S_OK;
+            {
+                // Entering / leaving the Chrome Web Store flips the User-Agent. The new UA applies from the next
+                // request, so the first navigation across the boundary is cancelled and started again.
+                LPWSTR uri = nullptr;
+                args->get_Uri(&uri);
+                const QUrl u(take(uri));
+                const bool store = u.host().compare("chromewebstore.google.com", Qt::CaseInsensitive) == 0;
+                if (store != self->m_storeUA && (u.scheme() == "https" || u.scheme() == "http")) {
+                    self->applyUserAgentFor(u);
+                    BOOL redirected = FALSE;
+                    args->get_IsRedirected(&redirected);
+                    if (!redirected) {
+                        args->put_Cancel(TRUE);
+                        const std::wstring again = w(u.toString(QUrl::FullyEncoded));
+                        ComPtr<ICoreWebView2> core(wv);
+                        QTimer::singleShot(0, self.data(), [core, again] { core->Navigate(again.c_str()); });
+                        return S_OK;
+                    }
+                }
+            }
             // Tracker stripping: utm_*, fbclid, gclid, mc_eid ... are removed before the request leaves.
             if (Database::setting("privacy.stripTrackers", true).toBool()) {
                 LPWSTR uri = nullptr;
@@ -275,9 +327,13 @@ void WebView::wireEvents() {
             COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED;
             args->get_ProcessFailedKind(&kind);
             const bool browserGone = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
-            if (browserGone || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED ||
-                kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE)
-                QMetaObject::invokeMethod(self.data(), [self, browserGone] { if (self) self->recover(browserGone); }, Qt::QueuedConnection);
+            if (browserGone)
+                QMetaObject::invokeMethod(self.data(), [self] { if (self) self->recover(true); }, Qt::QueuedConnection);
+            else if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED ||
+                     kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE) {
+                const bool hung = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE;
+                QMetaObject::invokeMethod(self.data(), [self, hung] { if (self) self->showCrashCard(hung); }, Qt::QueuedConnection);
+            }
             return S_OK;
         }).get(), &tok);
 
@@ -297,7 +353,11 @@ void WebView::wireEvents() {
             LPWSTR json = nullptr;
             if (SUCCEEDED(args->get_WebMessageAsJson(&json))) {
                 const auto doc = QJsonDocument::fromJson(take(json).toUtf8());
-                if (doc.isObject()) emit self->webMessage(doc.object());
+                if (doc.isObject() && doc.object().value("type").toString() == "crash-reload") {
+                    const QUrl back = self->m_crashedUrl.isValid() ? self->m_crashedUrl : self->m_url;
+                    self->m_crashedUrl = QUrl();
+                    QTimer::singleShot(0, self.data(), [self, back] { if (self) self->navigate(back); });
+                } else if (doc.isObject()) emit self->webMessage(doc.object());
             }
             return S_OK;
         }).get(), &tok);
@@ -365,6 +425,8 @@ void WebView::wireEvents() {
                 INT64 total = 0;
                 op->get_TotalBytesToReceive(&total);
                 const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+                liveDownloads().insert(id, op);
+                ++self->m_activeDownloads;
                 emit self->downloadStarted(id, QFileInfo(file).fileName(), qint64(total), uri);
                 EventRegistrationToken t1{}, t2{};
                 op->add_BytesReceivedChanged(cb<ICoreWebView2BytesReceivedChangedEventHandler>(
@@ -382,6 +444,7 @@ void WebView::wireEvents() {
                         COREWEBVIEW2_DOWNLOAD_STATE st = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
                         o->get_State(&st);
                         if (st == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS) return S_OK;
+                        if (liveDownloads().remove(id)) self->m_activeDownloads = std::max(0, self->m_activeDownloads - 1);
                         LPWSTR rp = nullptr;
                         o->get_ResultFilePath(&rp);
                         emit self->downloadFinished(id, st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, take(rp));
@@ -584,6 +647,7 @@ void WebView::fitToWidth() {
 }
 
 double WebView::targetZoom() const {
+    if (m_opts.fixedZoom) return 1.0;
     const QString host = pageHost();
     if (ZoomPrefs::instance()->has(host)) return ZoomPrefs::instance()->get(host);
     if (m_forceFit || ZoomPrefs::autoFitEnabled()) return ZoomPrefs::fitFactor(width());
@@ -696,7 +760,30 @@ void WebView::addExtension(const QString& folder, std::function<void(bool, QStri
         }).get());
 }
 
+void WebView::installExtension(const QString& folder, std::function<void(bool, QString, QString)> done) {
+    if (!m_core) { m_pending.push_back([this, folder, done] { installExtension(folder, done); }); return; }
+    auto w13 = m_core.as<ICoreWebView2_13>();
+    ComPtr<ICoreWebView2Profile> profile;
+    if (w13) w13->get_Profile(profile.put());
+    auto p7 = profile.as<ICoreWebView2Profile7>();
+    if (!p7) { done(false, {}, tr("This WebView2 runtime does not support extensions.")); return; }
+    p7->AddBrowserExtension(w(folder).c_str(), cb<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler>(
+        [done](HRESULT hr, ICoreWebView2BrowserExtension* ext) -> HRESULT {
+            QString name, id;
+            if (ext) {
+                LPWSTR n = nullptr;
+                if (SUCCEEDED(ext->get_Name(&n))) name = take(n);
+                n = nullptr;
+                if (SUCCEEDED(ext->get_Id(&n))) id = take(n);
+            }
+            if (FAILED(hr)) done(false, {}, tr("WebView2 refused it (0x%1)").arg(quint32(hr), 8, 16, QChar('0')));
+            else done(true, id, name);
+            return S_OK;
+        }).get());
+}
+
 void WebView::listExtensions(std::function<void(bool, QList<ExtensionInfo>)> done) {
+    if (!m_core) { m_pending.push_back([this, done] { listExtensions(done); }); return; }
     auto w13 = m_core.as<ICoreWebView2_13>();
     ComPtr<ICoreWebView2Profile> profile;
     if (w13) w13->get_Profile(profile.put());
@@ -765,6 +852,74 @@ void WebView::removeExtension(const QString& id, std::function<void(bool)> done)
             return S_OK;
         }).get());
     }, done, m_core);
+}
+
+void WebView::applyUserAgentFor(const QUrl& url) {
+    const bool store = url.host().compare("chromewebstore.google.com", Qt::CaseInsensitive) == 0;
+    if (store == m_storeUA || !m_core) return;
+    ComPtr<ICoreWebView2Settings> settings;
+    m_core->get_Settings(settings.put());
+    auto s2 = settings.as<ICoreWebView2Settings2>();
+    if (!s2) return;
+    if (store) s2->put_UserAgent(w(chromeUserAgent()).c_str());
+    else s2->put_UserAgent(w(m_defaultUA).c_str());     // empty string = the runtime default again
+    m_storeUA = store;
+}
+
+void WebView::capturePreview(std::function<void(const QPixmap&)> done) {
+    if (!m_core) { done({}); return; }
+    ComPtr<IStream> stream;
+    if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, stream.put())) || !stream) { done({}); return; }
+    const HRESULT hr = m_core->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, stream.get(),
+        cb<ICoreWebView2CapturePreviewCompletedHandler>([stream, done](HRESULT res) -> HRESULT {
+            QPixmap pm;
+            if (SUCCEEDED(res)) {
+                STATSTG st{};
+                if (SUCCEEDED(stream->Stat(&st, STATFLAG_NONAME)) && st.cbSize.QuadPart > 0 && st.cbSize.QuadPart < (64ll << 20)) {
+                    LARGE_INTEGER zero{};
+                    stream->Seek(zero, STREAM_SEEK_SET, nullptr);
+                    QByteArray data(int(st.cbSize.QuadPart), Qt::Uninitialized);
+                    ULONG read = 0;
+                    if (SUCCEEDED(stream->Read(data.data(), ULONG(data.size()), &read))) {
+                        data.truncate(int(read));
+                        pm.loadFromData(data, "JPEG");
+                    }
+                }
+            }
+            done(pm);
+            return S_OK;
+        }).get());
+    if (FAILED(hr)) done({});
+}
+
+// "Aw, snap" in Atlas style: a calm card in place of the dead page. Reload brings the real URL back (the card itself is
+// a NavigateToString document, so the address bar and session keep the crashed page's address).
+void WebView::showCrashCard(bool unresponsive) {
+    if (!m_core) return;
+    if (!m_crashedUrl.isValid()) m_crashedUrl = m_url;
+    const QString host = m_crashedUrl.host().toHtmlEscaped();
+    const QString title = unresponsive ? tr("This page stopped responding") : tr("This page crashed");
+    const QString sub = unresponsive ? tr("%1 froze, so Atlas stopped it to keep the rest of the browser fast.").arg(host)
+                                     : tr("Something went wrong while showing %1. Your other tabs are fine.").arg(host);
+    const QString html = QStringLiteral(
+        "<!doctype html><html><head><meta charset='utf-8'><title>%1</title><style>"
+        "html,body{height:100%;margin:0;background:#F9FAFB;font-family:Inter,'Segoe UI',sans-serif;color:#111827}"
+        "body{display:flex;align-items:center;justify-content:center}"
+        ".c{background:#fff;border:1px solid #E5E7EB;border-radius:12px;padding:28px 32px;max-width:420px;"
+        "box-shadow:0 8px 24px rgba(15,23,42,.06);text-align:left}"
+        "h1{font-family:'Plus Jakarta Sans',Inter,'Segoe UI',sans-serif;font-size:19px;margin:0 0 8px}"
+        "p{font-size:13px;line-height:1.5;color:#4B5563;margin:0 0 18px}"
+        "button{font:600 13px Inter,'Segoe UI',sans-serif;background:#4F46E5;color:#fff;border:0;border-radius:8px;"
+        "padding:9px 18px;cursor:pointer}button:hover{background:#4338CA}"
+        ".i{width:36px;height:36px;border-radius:10px;background:#FEF2F2;display:flex;align-items:center;"
+        "justify-content:center;margin-bottom:14px;font-size:18px;color:#DC2626}</style></head><body>"
+        "<div class='c'><div class='i'>!</div><h1>%1</h1><p>%2</p>"
+        "<button id='r' autofocus>%3</button></div><script>document.getElementById('r').onclick=function(){"
+        "window.chrome&&chrome.webview&&chrome.webview.postMessage({type:'crash-reload'});};</script></body></html>")
+        .arg(title.toHtmlEscaped(), sub, tr("Reload page"));
+    m_loading = false;
+    emit loadingChanged(false);
+    m_core->NavigateToString(w(html).c_str());
 }
 
 // ------------------------------------------------------------------ geometry
@@ -842,6 +997,10 @@ QKeySequence WebView::keyFromVirtualKey(UINT vk) {
         case VK_ADD: key = Qt::Key_Plus; break;
         case VK_OEM_MINUS: case VK_SUBTRACT: key = Qt::Key_Minus; break;
         case VK_OEM_COMMA: key = Qt::Key_Comma; break;
+        case VK_OEM_2: case VK_DIVIDE: key = Qt::Key_Slash; break;     // Ctrl+/ keyboard shortcuts cheat sheet
+        case VK_OEM_PERIOD: key = Qt::Key_Period; break;
+        case VK_UP: key = Qt::Key_Up; break;
+        case VK_DOWN: key = Qt::Key_Down; break;
         case VK_ESCAPE: key = Qt::Key_Escape; break;
         case VK_RETURN: key = Qt::Key_Return; break;
         case VK_TAB: key = Qt::Key_Tab; break;
