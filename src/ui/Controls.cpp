@@ -102,14 +102,17 @@ void SegmentedControl::paintEvent(QPaintEvent*) {
 WindowControls::WindowControls(QWidget* window, QWidget* parent) : QWidget(parent), m_window(window) {
     auto* lay = new QHBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(4);
+    lay->setSpacing(0);
     auto mk = [this, lay](Theme::Glyph g, const char* name) {
         auto* b = new QToolButton(this);
-        b->setObjectName("Chrome");
+        b->setObjectName(qstrcmp(name, "close") == 0 ? "CaptionClose" : "Caption");
         b->setProperty("winBtn", name);
-        b->setIcon(Theme::instance()->glyph(g, 14));
-        b->setIconSize({14, 14});
-        b->setFixedSize(28, 28);
+        QIcon ic = Theme::instance()->glyph(g, 12);
+        if (qstrcmp(name, "close") == 0) ic.addPixmap(Theme::instance()->glyph(g, 12, Qt::white).pixmap(12, 12), QIcon::Active);
+        b->setIcon(ic);
+        b->setIconSize({12, 12});
+        b->setAutoRaise(true);
+        b->setFixedSize(46, 34);           // flush Windows caption buttons, full header height
         b->setFocusPolicy(Qt::NoFocus);
         lay->addWidget(b);
         return b;
@@ -117,7 +120,6 @@ WindowControls::WindowControls(QWidget* window, QWidget* parent) : QWidget(paren
     auto* min = mk(Theme::Minimize, "min");
     m_max = mk(Theme::Maximize, "max");
     auto* close = mk(Theme::Close, "close");
-    close->setObjectName("WinClose");
     connect(min, &QToolButton::clicked, m_window, [this] { m_window->showMinimized(); });
     connect(m_max, &QToolButton::clicked, m_window, [this] {
         if (m_window->isMaximized()) m_window->showNormal(); else m_window->showMaximized();
@@ -132,7 +134,7 @@ WindowControls::WindowControls(QWidget* window, QWidget* parent) : QWidget(paren
 }
 
 void WindowControls::sync() {
-    m_max->setIcon(Theme::instance()->glyph(m_window->isMaximized() ? Theme::Restore : Theme::Maximize, 14));
+    m_max->setIcon(Theme::instance()->glyph(m_window->isMaximized() ? Theme::Restore : Theme::Maximize, 12));
 }
 
 } // namespace sb

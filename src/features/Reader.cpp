@@ -25,14 +25,13 @@ QString Reader::wrap(const QString& title, const QString& site, const QString& b
     static const QString css = res(":/js/reader.css");
     static const QString bar = R"HTML(
 <div id="bar">
-  <span class="chip">Reader Mode</span><span class="sep"></span>
-  <button id="fm" title="Smaller text">A&#8722;</button><span class="lbl" id="fs">17</span><button id="fp" title="Larger text">A+</button>
+  <span class="chip"><svg viewBox="0 0 16 16"><path d="M8 4.6C6.6 3.4 4.6 3 2.2 3.2V12c2.4-.2 4.4.2 5.8 1.2 1.4-1 3.4-1.4 5.8-1.2V3.2C11.4 3 9.4 3.4 8 4.6zM8 4.6v8.6"/></svg>Reader Mode</span><span class="sep"></span>
+  <button id="fm" class="sq" title="Smaller text">A&#8722;</button><span class="lbl" id="fs">17</span><button id="fp" class="sq" title="Larger text">A+</button>
   <span class="sep"></span>
-  <button id="tw" class="tint" title="Light" style="background:#fff"></button><button id="tp" class="tint on" title="Sepia" style="background:#F1E6CF"></button><button id="tg" class="tint" title="Soft Gray" style="background:#D5D8DD"></button>
+  <button id="tw" class="tint" title="White" style="background:#FFFFFF"></button><button id="tp" class="tint on" title="Warm Sepia" style="background:#F6EFE2"></button><button id="tg" class="tint" title="Soft Gray" style="background:#F3F4F6"></button>
   <span class="sep"></span>
-  <button id="cp">Copy Markdown</button>
-  <span class="sep"></span>
-  <button id="cl" title="Close Reader Mode">Close Reader Mode (Esc)</button>
+  <button id="cp"><svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M3 10.5h-.5v-8h8V3"/></svg>Copy Markdown</button>
+  <button id="cl" title="Close Reader Mode">Close (Esc)</button>
 </div>
 <script>
 (function(){
@@ -73,7 +72,7 @@ QString Reader::wrap(const QString& title, const QString& site, const QString& b
     var text=('# '+(h?h.textContent:'')+'\n'+md(a)).replace(/\n{3,}/g,'\n\n').trim()+'\n';
     var ta=document.createElement('textarea'); ta.value=text; ta.style.cssText='position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
     try{document.execCommand('copy');}catch(e){} ta.remove();
-    var b=document.getElementById('cp'); b.textContent='Copied'; setTimeout(function(){b.textContent='Copy Markdown';},1400);
+    var b=document.getElementById('cp'); var o=b.innerHTML; b.textContent='Copied'; setTimeout(function(){b.innerHTML=o;},1400);
   };
 })();
 </script>)HTML";

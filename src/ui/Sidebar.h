@@ -69,6 +69,7 @@ public:
     void setNavState(bool canBack, bool canForward);
     void openAccountSwitcher();
     QPoint boostsAnchorGlobal() const;
+    void setHeaderMode(bool on);
     void setTopTabsMode(bool on);  // hides the tab list, keeps pins + spaces
 
     // Rebuild from Workspace + the current Space's open tabs.
@@ -119,6 +120,7 @@ private:
     QToolButton* m_forward = nullptr;
     QToolButton* m_boostBtn = nullptr;
     QWidget* m_railNav = nullptr;
+    bool m_headerMode = false;
     QToolButton* m_foldBtn = nullptr;
     QLabel* m_spaceDot = nullptr;
     QHBoxLayout* m_spaceLay = nullptr;

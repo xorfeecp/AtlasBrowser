@@ -420,7 +420,12 @@ void Sidebar::setNavState(bool canBack, bool canForward) {
 
 void Sidebar::setTopTabsMode(bool on) {
     m_topTabs = on;
-    m_navRow->setVisible(!on);
+    m_navRow->setVisible(!on && !m_headerMode);
+}
+
+void Sidebar::setHeaderMode(bool on) {
+    m_headerMode = on;
+    setMode(m_mode);
 }
 
 QPoint Sidebar::boostsAnchorGlobal() const {
@@ -435,7 +440,7 @@ void Sidebar::setExpandedWidth(int w) {
 void Sidebar::setMode(Mode m) {
     m_mode = m;
     const bool expanded = m == Mode::Expanded;
-    m_navRow->setVisible(!m_topTabs);     // compact keeps just the fold button so the strip can be expanded again
+    m_navRow->setVisible(!m_topTabs && !m_headerMode);   // header bar owns toggle/back/forward/reload when on
     for (auto* b : m_navRow->findChildren<QToolButton*>()) b->setVisible(expanded || b == m_foldBtn);
     if (auto* nl = qobject_cast<QHBoxLayout*>(m_navRow->layout())) nl->setAlignment(m_foldBtn, expanded ? Qt::Alignment() : Qt::AlignHCenter);
     m_spaceLabel->setVisible(expanded);
@@ -450,7 +455,7 @@ void Sidebar::setMode(Mode m) {
     m_tree->setCompact(!expanded);
     m_root->setContentsMargins(expanded ? 10 : 4, 0, expanded ? 10 : 4, 0);
     setFixedWidth(m == Mode::Compact ? 54 : m_expandedWidth);
-    if (m_railNav) m_railNav->setVisible(!expanded && m != Mode::Hidden && !m_topTabs);
+    if (m_railNav) m_railNav->setVisible(!expanded && m != Mode::Hidden && !m_topTabs && !m_headerMode);
     if (m_favs) m_favs->setRail(!expanded);
     if (m_account) m_account->update();
     setVisible(m != Mode::Hidden);

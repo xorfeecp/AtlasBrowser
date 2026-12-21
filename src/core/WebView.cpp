@@ -530,6 +530,77 @@ void WebView::addExtension(const QString& folder, std::function<void(bool, QStri
         }).get());
 }
 
+void WebView::listExtensions(std::function<void(bool, QList<ExtensionInfo>)> done) {
+    auto w13 = m_core.as<ICoreWebView2_13>();
+    ComPtr<ICoreWebView2Profile> profile;
+    if (w13) w13->get_Profile(profile.put());
+    auto p7 = profile.as<ICoreWebView2Profile7>();
+    if (!p7) { done(false, {}); return; }
+    p7->GetBrowserExtensions(cb<ICoreWebView2ProfileGetBrowserExtensionsCompletedHandler>(
+        [done](HRESULT hr, ICoreWebView2BrowserExtensionList* list) -> HRESULT {
+            QList<ExtensionInfo> out;
+            UINT n = 0;
+            if (SUCCEEDED(hr) && list) list->get_Count(&n);
+            for (UINT i = 0; i < n; ++i) {
+                ComPtr<ICoreWebView2BrowserExtension> e;
+                if (FAILED(list->GetValueAtIndex(i, e.put())) || !e) continue;
+                ExtensionInfo info;
+                LPWSTR s = nullptr;
+                if (SUCCEEDED(e->get_Id(&s))) info.id = take(s);
+                s = nullptr;
+                if (SUCCEEDED(e->get_Name(&s))) info.name = take(s);
+                BOOL en = TRUE;
+                e->get_IsEnabled(&en);
+                info.enabled = en;
+                out << info;
+            }
+            done(SUCCEEDED(hr), out);
+            return S_OK;
+        }).get());
+}
+
+// Finds the extension by id in this profile, then runs `act` on it.
+static void withExtension(WebView* v, const QString& id, std::function<void(ICoreWebView2BrowserExtension*)> act,
+                          std::function<void(bool)> fail, ComPtr<ICoreWebView2> core) {
+    Q_UNUSED(v);
+    auto w13 = core.as<ICoreWebView2_13>();
+    ComPtr<ICoreWebView2Profile> profile;
+    if (w13) w13->get_Profile(profile.put());
+    auto p7 = profile.as<ICoreWebView2Profile7>();
+    if (!p7) { if (fail) fail(false); return; }
+    p7->GetBrowserExtensions(cb<ICoreWebView2ProfileGetBrowserExtensionsCompletedHandler>(
+        [id, act, fail](HRESULT hr, ICoreWebView2BrowserExtensionList* list) -> HRESULT {
+            UINT n = 0;
+            if (SUCCEEDED(hr) && list) list->get_Count(&n);
+            for (UINT i = 0; i < n; ++i) {
+                ComPtr<ICoreWebView2BrowserExtension> e;
+                if (FAILED(list->GetValueAtIndex(i, e.put())) || !e) continue;
+                LPWSTR s = nullptr;
+                if (SUCCEEDED(e->get_Id(&s)) && take(s) == id) { act(e.get()); return S_OK; }
+            }
+            if (fail) fail(false);
+            return S_OK;
+        }).get());
+}
+
+void WebView::setExtensionEnabled(const QString& id, bool on, std::function<void(bool)> done) {
+    withExtension(this, id, [on, done](ICoreWebView2BrowserExtension* e) {
+        e->Enable(on ? TRUE : FALSE, cb<ICoreWebView2BrowserExtensionEnableCompletedHandler>([done](HRESULT hr) -> HRESULT {
+            if (done) done(SUCCEEDED(hr));
+            return S_OK;
+        }).get());
+    }, done, m_core);
+}
+
+void WebView::removeExtension(const QString& id, std::function<void(bool)> done) {
+    withExtension(this, id, [done](ICoreWebView2BrowserExtension* e) {
+        e->Remove(cb<ICoreWebView2BrowserExtensionRemoveCompletedHandler>([done](HRESULT hr) -> HRESULT {
+            if (done) done(SUCCEEDED(hr));
+            return S_OK;
+        }).get());
+    }, done, m_core);
+}
+
 // ------------------------------------------------------------------ geometry
 void WebView::updateBounds() {
     if (!m_controller) return;

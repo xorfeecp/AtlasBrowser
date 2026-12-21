@@ -361,3 +361,118 @@ void DownloadsPill::enterEvent(QEnterEvent*) { m_hideTimer.stop(); }
 void DownloadsPill::leaveEvent(QEvent*) { m_hideTimer.start(); }
 
 } // namespace sb
+
+
+namespace sb {
+
+ExtensionsPopover::ExtensionsPopover(QWidget* owner) : FloatCard(owner, 320) {
+    auto* th = Theme::instance();
+    auto* head = new QHBoxLayout;
+    auto* title = new QLabel(tr("Extensions"), this);
+    title->setFont(th->headerFont(14, QFont::DemiBold));
+    head->addWidget(title, 1);
+    auto* gear = new QToolButton(this);
+    gear->setObjectName("Chrome");
+    gear->setIcon(th->glyph(Theme::Settings, 14));
+    gear->setFixedSize(26, 26);
+    gear->setToolTip(tr("Settings › Extensions"));
+    connect(gear, &QToolButton::clicked, this, [this] { hide(); emit loadUnpacked(); });
+    head->addWidget(gear);
+    body()->addLayout(head);
+
+    m_list = new QWidget(this);
+    auto* ll = new QVBoxLayout(m_list);
+    ll->setContentsMargins(0, 4, 0, 4);
+    ll->setSpacing(2);
+    body()->addWidget(m_list);
+    m_empty = new QLabel(this);
+    m_empty->setWordWrap(true);
+    m_empty->setFont(th->uiFont(12));
+    m_empty->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
+    body()->addWidget(m_empty);
+
+    auto* line = new QFrame(this);
+    line->setFixedHeight(1);
+    line->setStyleSheet(QString("background:%1;").arg(th->hairline().name(QColor::HexArgb)));
+    body()->addWidget(line);
+    auto* load = new QPushButton(th->glyph(Theme::Add, 14, th->accent()), tr("  Load Unpacked Extension…"), this);
+    load->setObjectName("Flat");
+    load->setStyleSheet(QString("color:%1;").arg(th->accent().name()));
+    connect(load, &QPushButton::clicked, this, [this] { hide(); emit loadUnpacked(); });
+    body()->addWidget(load);
+    auto* store = new QPushButton(tr("Chrome Web Store / Manage Extensions"), this);
+    store->setObjectName("Flat");
+    store->setToolTip(tr("WebView2 can't install straight from the store: get the extension's unpacked folder, "
+                         "then use Load Unpacked."));
+    connect(store, &QPushButton::clicked, this, [this] { hide(); emit openUrl(QUrl("https://chromewebstore.google.com/category/extensions")); });
+    body()->addWidget(store);
+}
+
+void ExtensionsPopover::openFor(WebView* view, const QPoint& anchorTopRight) {
+    m_view = view;
+    m_anchor = anchorTopRight;
+    reload();
+}
+
+void ExtensionsPopover::reload() {
+    auto* th = Theme::instance();
+    auto* ll = static_cast<QVBoxLayout*>(m_list->layout());
+    while (auto* it = ll->takeAt(0)) { delete it->widget(); delete it; }
+    auto place = [this] {
+        adjustSize();
+        showAt(QPoint(m_anchor.x() - width() + 24, m_anchor.y() + 6));
+        raise();
+        activateWindow();
+    };
+    if (!m_view) {
+        m_empty->setText(tr("Open a page first: extensions belong to the profile of the current tab."));
+        m_empty->show();
+        place();
+        return;
+    }
+    m_empty->setText(tr("Loading…"));
+    m_empty->show();
+    place();
+    QPointer<ExtensionsPopover> self = this;
+    m_view->listExtensions([self, th, ll, place](bool ok, QList<WebView::ExtensionInfo> list) {
+        if (!self) return;
+        if (!ok) self->m_empty->setText(tr("This WebView2 runtime doesn't support extensions. Update Microsoft Edge WebView2."));
+        else if (list.isEmpty()) self->m_empty->setText(tr("No extensions in this profile yet."));
+        else self->m_empty->hide();
+        for (const auto& e : list) {
+            auto* row = new QWidget(self->m_list);
+            row->setFixedHeight(38);
+            auto* rl = new QHBoxLayout(row);
+            rl->setContentsMargins(4, 0, 0, 0);
+            rl->setSpacing(10);
+            auto* ic = new QLabel(row);
+            ic->setPixmap(Theme::letterIcon(e.name, QColor("#6366F1"), 20).pixmap(20, 20));
+            rl->addWidget(ic);
+            auto* name = new QLabel(e.name, row);
+            name->setFont(th->uiFont(13, QFont::Medium));
+            name->setToolTip(e.id);
+            rl->addWidget(name, 1);
+            auto* sw = new ToggleSwitch(row);
+            sw->setChecked(e.enabled);
+            sw->setToolTip(tr("Enable / disable"));
+            rl->addWidget(sw);
+            auto* rm = new QToolButton(row);
+            rm->setObjectName("Chrome");
+            rm->setIcon(th->glyph(Theme::Close, 12));
+            rm->setFixedSize(24, 24);
+            rm->setToolTip(tr("Remove from this profile"));
+            rl->addWidget(rm);
+            const QString id = e.id;
+            QObject::connect(sw, &QAbstractButton::toggled, self, [self, id](bool on) {
+                if (self && self->m_view) self->m_view->setExtensionEnabled(id, on);
+            });
+            QObject::connect(rm, &QToolButton::clicked, self, [self, id] {
+                if (self && self->m_view) self->m_view->removeExtension(id, [self](bool) { if (self) self->reload(); });
+            });
+            ll->addWidget(row);
+        }
+        place();
+    });
+}
+
+} // namespace sb

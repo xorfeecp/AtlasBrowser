@@ -190,30 +190,77 @@ void MainWindow::buildUi() {
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    // No title strip: the sidebar's first row and the page card start 8px from the top edge. The caption buttons
-    // (top-right) and the sidebar-expand button (top-left, only while the sidebar is hidden) float as small pills.
-    m_capPill = new CornerOverlay(this, Qt::TopRightCorner, {14, 12});
-    m_capPill->setBare(true);
-    m_winControls = new WindowControls(this, m_capPill);
-    m_capPill->layout()->setContentsMargins(0, 0, 0, 0);
-    m_capPill->layout()->addWidget(m_winControls);
-    m_expandPill = new CornerOverlay(this, Qt::TopLeftCorner, {12, 12});
-    auto* expand = new QToolButton(m_expandPill);
-    expand->setObjectName("Chrome");
-    expand->setIcon(Theme::instance()->glyph(Theme::Sidebar, 16));
-    expand->setIconSize({16, 16});
-    expand->setFixedSize(28, 28);
-    expand->setFocusPolicy(Qt::NoFocus);
-    expand->setToolTip(tr("Show sidebar (Ctrl+S)"));
-    connect(expand, &QToolButton::clicked, this, [this] { toggleSidebarFold(); });
-    m_expandPill->layout()->addWidget(expand);
+    // ONE 34px header bar above everything. The page is a native WebView2 child HWND, so nothing may float over it:
+    // caption buttons live in this bar, never on top of a site's own header.
+    m_header = new QWidget(this);
+    m_header->setObjectName("Header");
+    m_header->setAttribute(Qt::WA_StyledBackground);
+    m_header->setProperty("dragRegion", true);
+    m_header->setFixedHeight(kHeaderH);
+    m_header->setFocusPolicy(Qt::NoFocus);
+    auto* hl = new QHBoxLayout(m_header);
+    hl->setContentsMargins(8, 0, 0, 0);
+    hl->setSpacing(4);
+    auto hbtn = [this](Theme::Glyph g, const QString& tip) {
+        auto* b = new QToolButton(m_header);
+        b->setObjectName("Chrome");
+        b->setIcon(Theme::instance()->glyph(g, 16));
+        b->setIconSize({16, 16});
+        b->setToolTip(tip);
+        b->setAutoRaise(true);
+        b->setFixedSize(28, 28);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setProperty("glyph", int(g));
+        return b;
+    };
+    auto* hToggle = hbtn(Theme::Sidebar, tr("Toggle sidebar (Ctrl+S)"));
+    m_hBack = hbtn(Theme::Back, tr("Back (Alt+Left)"));
+    m_hForward = hbtn(Theme::Forward, tr("Forward (Alt+Right)"));
+    auto* hReload = hbtn(Theme::Refresh, tr("Reload (F5)"));
+    m_hBoosts = hbtn(Theme::Boost, tr("Site Boosts"));
+    for (auto* b : {hToggle, m_hBack, m_hForward, hReload, m_hBoosts}) hl->addWidget(b);
+    hl->addSpacing(6);
+    m_omniSlotHeader = new QHBoxLayout;
+    m_omniSlotHeader->setContentsMargins(0, 0, 0, 0);
+    hl->addLayout(m_omniSlotHeader);
+    hl->addStretch(1);                                   // blank middle = HTCAPTION drag zone (Aero Snap, double-click maximise)
+    m_headerMediaSlot = new QHBoxLayout;
+    m_headerMediaSlot->setContentsMargins(0, 0, 0, 0);
+    hl->addLayout(m_headerMediaSlot);
+    m_hExt = hbtn(Theme::Puzzle, tr("Extensions (Ctrl+Shift+E)"));
+    m_hSplit = hbtn(Theme::Split, tr("Split View (Ctrl+Shift+V)"));
+    hl->addWidget(m_hExt);
+    hl->addWidget(m_hSplit);
+    hl->addSpacing(6);
+    auto* div = new QFrame(m_header);
+    div->setObjectName("HeaderDivider");
+    div->setFixedSize(1, 18);
+    hl->addWidget(div);
+    hl->addSpacing(4);
+    m_winControls = new WindowControls(this, m_header);
+    hl->addWidget(m_winControls);
+    connect(hToggle, &QToolButton::clicked, this, [this] { toggleSidebarFold(); });
+    connect(m_hBack, &QToolButton::clicked, this, [this] { if (auto* v = activeView()) v->goBack(); });
+    connect(m_hForward, &QToolButton::clicked, this, [this] { if (auto* v = activeView()) v->goForward(); });
+    connect(hReload, &QToolButton::clicked, this, [this] { if (auto* v = activeView()) v->reload(); });
+    connect(m_hBoosts, &QToolButton::clicked, this, &MainWindow::openBoosts);
+    connect(m_hExt, &QToolButton::clicked, this, &MainWindow::toggleExtensions);
+    connect(m_hSplit, &QToolButton::clicked, this, [this] {
+        auto* sv = m_active ? splitFor(m_active->spaceId()) : nullptr;
+        if (sv && sv->contains(m_active)) unsplit(); else splitAdd();
+    });
+    connect(Theme::instance(), &Theme::changed, m_header, [this] {   // re-ink icons for the current theme
+        for (auto* b : m_header->findChildren<QToolButton*>())
+            if (b->property("glyph").isValid()) b->setIcon(Theme::instance()->glyph(Theme::Glyph(b->property("glyph").toInt()), 16));
+    });
+    root->addWidget(m_header);
 
     // ---- top bar (tabs-on-top layout)
     m_topBar = new QWidget(this);
     m_topBar->setObjectName("TopBar");
     m_topBar->setAttribute(Qt::WA_StyledBackground);
     auto* tb = new QVBoxLayout(m_topBar);
-    tb->setContentsMargins(8, 6, 14 + 3 * 28 + 2 * 4 + 8, 0);   // 114px: caption buttons + gap   // right gap: the caption pill floats over the corner
+    tb->setContentsMargins(8, 4, 8, 0);   // right gap: the caption pill floats over the corner
     m_topBar->setProperty("dragRegion", true);
     tb->setSpacing(2);
     auto* row1 = new QHBoxLayout;
@@ -239,7 +286,10 @@ void MainWindow::buildUi() {
     m_topSpaceBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     row1->addWidget(m_topSpaceBtn);
     row1->addWidget(mk(Theme::Settings, tr("Settings"), [this] { openSettings(); }));
-    tb->addLayout(row1);
+    auto* row1w = new QWidget(m_topBar);   // superseded by the header bar; kept (hidden) so its slots stay valid
+    row1w->setLayout(row1);
+    row1w->hide();
+    tb->addWidget(row1w);
     auto* row2 = new QHBoxLayout;
     row2->setSpacing(2);
     m_topPins = new QHBoxLayout;
@@ -337,8 +387,11 @@ void MainWindow::buildUi() {
         if (t->spaceId() != Workspace::instance()->currentSpaceId()) Workspace::instance()->setCurrentSpace(t->spaceId());
         activateTab(t);
     });
-    m_sidebar->omniboxSlot()->addWidget(m_omnibox);
+    m_omnibox->setFixedWidth(340);
+    m_omnibox->setPlaceholderText(tr("Search or type URL…  (Ctrl+K)"));
+    m_omniSlotHeader->addWidget(m_omnibox);
     m_sidebar->mediaSlot()->addWidget(m_media);
+    m_sidebar->setHeaderMode(true);          // nav buttons live in the header now
 
     // ---- toast
     m_toast = new QLabel(nullptr, Qt::ToolTip | Qt::FramelessWindowHint);
@@ -419,6 +472,7 @@ bool MainWindow::closeTransient() {
     if (m_palette && m_palette->isVisible()) { m_palette->hide(); closed = true; }
     if (m_find && m_find->isVisible()) { m_find->hide(); closed = true; }
     if (m_boosts && m_boosts->isVisible()) { m_boosts->hide(); closed = true; }
+    if (m_extPop && m_extPop->isVisible()) { m_extPop->hide(); closed = true; }
     if (m_peek) { m_peek->close(); closed = true; }
     if (!closed && m_active && m_active->readerShown()) { m_active->hideReader(); closed = true; }
     return closed;
@@ -478,6 +532,8 @@ void MainWindow::registerCommands() {
                    auto* sv = m_active ? splitFor(m_active->spaceId()) : nullptr;
                    if (sv && sv->contains(m_active)) unsplit(); else splitAdd();   // toggles
                }, {K(Qt::CTRL | Qt::ALT | Qt::Key_N)});
+    addCommand("extensions", tr("Extensions"), {"extensions", "extension", "addons", "plugins"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_E),
+               [this](const QString&) { toggleExtensions(); });
     addCommand("rail", tr("Icons-Only Sidebar"), {"rail", "icons only", "narrow sidebar", "compact sidebar"}, {},
                [this](const QString&) { setRail(!m_rail); });
     addCommand("unsplit", tr("Exit Split View"), {"unsplit", "close split"}, {}, [this](const QString&) { unsplit(); });
@@ -1031,6 +1087,7 @@ void MainWindow::rebuildChrome() {
 void MainWindow::updateNavState() {
     WebView* v = activeView();
     m_sidebar->setNavState(v && v->canGoBack(), v && v->canGoForward());
+    if (m_hBack) { m_hBack->setEnabled(v && v->canGoBack()); m_hForward->setEnabled(v && v->canGoForward()); }
 }
 
 // Ctrl+S cycles Full (240) -> Icon strip (52) -> Hidden (0, hover the left edge to peek) -> Full.
@@ -1062,8 +1119,7 @@ void MainWindow::applyShellLayout() {
     m_topBar->setVisible(!fs && m_topTabsMode);
     m_grip->setVisible(!fs && side);
     m_media->setCompact(m_topTabsMode);
-    m_capPill->setWanted(!fs);
-    m_expandPill->setWanted(!fs && m_drawer && !m_topTabsMode);
+    m_header->setVisible(!fs);
     if (!fs && m_drawer && !m_topTabsMode) m_drawerTimer.start(); else m_drawerTimer.stop();
     applySidebarWidth();
 }
@@ -1077,7 +1133,8 @@ void MainWindow::pollDrawer() {
     const QRect win(mapToGlobal(QPoint(0, 0)), size());
     if (!m_drawerHost || !m_drawerHost->isVisible()) {
         if (!isActiveWindow() || QApplication::activePopupWidget() || QApplication::mouseButtons() != Qt::NoButton) return;
-        const QRect edge(win.left(), win.top() + 8, 8, win.height() - 16);
+        const int hy = m_header && m_header->isVisible() ? m_header->height() : 0;
+        const QRect edge(win.left(), win.top() + hy + 4, 8, win.height() - hy - 12);
         if (edge.contains(c)) showFloatDrawer();
         return;
     }
@@ -1114,8 +1171,9 @@ void MainWindow::showFloatDrawer() {
     cl->addWidget(m_sidebar);
     m_sidebar->setAttribute(Qt::WA_StyledBackground, false);
     m_sidebar->show();
-    const QPoint topLeft = mapToGlobal(QPoint(0, 0));
-    const int h = height() - 16;
+    const int hy = m_header && m_header->isVisible() ? m_header->height() : 0;
+    const QPoint topLeft = mapToGlobal(QPoint(0, hy));
+    const int h = height() - hy - 16;
     m_drawerHost->setFixedHeight(h + 24);
     m_drawerHost->adjustSize();
     const int w = m_sidebar->width() + 32;
@@ -1163,10 +1221,7 @@ void MainWindow::applySidebarWidth() {
 }
 
 void MainWindow::syncOverlays() {
-    if (!m_capPill) return;
-    m_capPill->setWanted(m_capPill->wanted());
-    m_expandPill->setWanted(m_expandPill->wanted());
-    m_winControls->sync();
+    if (m_winControls) m_winControls->sync();
 }
 
 void MainWindow::setTopTabs(bool on) {
@@ -1175,15 +1230,12 @@ void MainWindow::setTopTabs(bool on) {
     m_topBar->setVisible(on);
     if (on) {
         if (m_drawer) { m_drawer = false; Database::setSetting("ui.sidebarMode", 0); }
-        m_topOmniSlot->addWidget(m_omnibox);
-        m_topMediaSlot->addWidget(m_media);
+        m_headerMediaSlot->addWidget(m_media);
     } else {
-        m_sidebar->omniboxSlot()->addWidget(m_omnibox);
         m_sidebar->mediaSlot()->addWidget(m_media);
     }
     m_sidebar->setTopTabsMode(on);
     applyShellLayout();
-    m_capPill->setWanted(m_capPill->wanted());
     m_media->setVisible(m_media->tab() != nullptr);
     scheduleRebuild();
 }
@@ -1326,6 +1378,25 @@ void MainWindow::openFind() {
     m_find->openFor(v, contentGlobalRect());
 }
 
+void MainWindow::toggleExtensions() {
+    if (m_extPop && m_extPop->isVisible()) { m_extPop->hide(); return; }
+    if (!m_extPop) {
+        m_extPop = new ExtensionsPopover(this);
+        connect(m_extPop, &ExtensionsPopover::openUrl, this, [this](const QUrl& u) { newTab(u, true); });
+        connect(m_extPop, &ExtensionsPopover::loadUnpacked, this, [this] {
+            const QString dir = QFileDialog::getExistingDirectory(this, tr("Load unpacked extension (folder with manifest.json)"));
+            if (dir.isEmpty()) return;
+            WebView* v = activeView();
+            if (!v) { toast(tr("Open a tab in the profile you want the extension in")); return; }
+            v->addExtension(dir, [this](bool ok, const QString& name) {
+                toast(ok ? tr("Extension \"%1\" added to this profile").arg(name) : tr("Couldn't load that extension: %1").arg(name));
+                if (ok && m_extPop && m_extPop->isVisible()) toggleExtensions(), toggleExtensions();
+            });
+        });
+    }
+    m_extPop->openFor(activeView(), m_hExt->mapToGlobal(QPoint(m_hExt->width(), m_hExt->height())));
+}
+
 void MainWindow::openBoosts() {
     WebView* v = activeView();
     if (!v || !m_active) return;
@@ -1338,9 +1409,7 @@ void MainWindow::openBoosts() {
         connect(m_boosts, &BoostsPopover::manageRequested, this, [this] { openSettings(); });
     }
     const QString host = SiteStore::hostKey(m_active->url());
-    QPoint anchor = m_sidebar->isVisible() && !m_drawer && !m_topTabsMode ? m_sidebar->boostsAnchorGlobal() : QPoint();
-    if (anchor.isNull()) anchor = m_omnibox->isVisible() ? m_omnibox->mapToGlobal(QPoint(0, m_omnibox->height()))
-                                                         : mapToGlobal(QPoint(60, 44));
+    const QPoint anchor = m_hBoosts->mapToGlobal(QPoint(0, m_hBoosts->height()));   // openFor() adds the 6px gap
     m_boosts->openFor(host, m_active->readerShown(), anchor);
 }
 
@@ -1714,13 +1783,13 @@ void MainWindow::toast(const QString& text) {
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
     applySidebarWidth();
-    if (m_capPill) { m_capPill->reposition(); m_expandPill->reposition(); }
+    syncOverlays();
 }
 
 bool MainWindow::eventFilter(QObject* o, QEvent* e) {
     if (o == this) {
         switch (e->type()) {
-        case QEvent::Move: if (m_capPill) { m_capPill->reposition(); m_expandPill->reposition(); } break;
+        case QEvent::Move: break;
         case QEvent::Show: case QEvent::Hide: syncOverlays(); break;
         default: break;
         }
@@ -1786,7 +1855,9 @@ bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* res
             const QPoint p = mapFromGlobal(QPoint(int(GET_X_LPARAM(msg->lParam) / dpr), int(GET_Y_LPARAM(msg->lParam) / dpr)));
             if (!isMaximized() && !isFullScreen()) {
                 const int b = 8;          // resize band on all 4 edges + 4 corners
-                const bool l = p.x() < b, r = p.x() >= width() - b, t = p.y() < b, bo = p.y() >= height() - b;
+                const bool overCaption = m_winControls && p.x() >= m_winControls->mapTo(this, QPoint(0, 0)).x();
+                const bool l = p.x() < b, r = p.x() >= width() - b, bo = p.y() >= height() - b;
+                const bool t = p.y() < (overCaption && !r ? 3 : b);    // keep the close/max buttons clickable to the top edge
                 if (t && l) { *result = HTTOPLEFT; return true; }
                 if (t && r) { *result = HTTOPRIGHT; return true; }
                 if (bo && l) { *result = HTBOTTOMLEFT; return true; }
@@ -1796,7 +1867,7 @@ bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* res
                 if (t) { *result = HTTOP; return true; }
                 if (bo) { *result = HTBOTTOM; return true; }
             }
-            if (p.y() < 44) {          // top row: blank parts of the sidebar header / window frame drag the window
+            if (m_header && m_header->isVisible() && p.y() < m_header->height()) {   // blank header = caption
                 QWidget* w = childAt(p);
                 if (!w || w->property("dragRegion").toBool()) { *result = HTCAPTION; return true; }
             }

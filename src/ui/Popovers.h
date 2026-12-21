@@ -74,6 +74,23 @@ private:
     void applyFlags();
 };
 
+// Ctrl+Shift+E / header puzzle button: extensions installed in the current profile.
+class ExtensionsPopover : public FloatCard {
+    Q_OBJECT
+public:
+    explicit ExtensionsPopover(QWidget* owner);
+    void openFor(WebView* view, const QPoint& anchorTopRightGlobal);
+signals:
+    void openUrl(const QUrl& url);
+    void loadUnpacked();
+private:
+    void reload();
+    QPointer<WebView> m_view;
+    QWidget* m_list = nullptr;
+    QLabel* m_empty = nullptr;
+    QPoint m_anchor;
+};
+
 // Download progress list, floating at the top-right of the page.
 class DownloadsPill : public FloatCard {
     Q_OBJECT

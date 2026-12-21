@@ -76,6 +76,11 @@ public:
     // Browser-level profile helpers (ICoreWebView2Profile)
     void clearCache(std::function<void(bool)> done = {});
     void addExtension(const QString& folder, std::function<void(bool, QString)> done);
+    struct ExtensionInfo { QString id, name; bool enabled = true; };
+    // Extensions installed in this tab's profile (ICoreWebView2Profile7). ok=false: runtime too old.
+    void listExtensions(std::function<void(bool ok, QList<ExtensionInfo>)> done);
+    void setExtensionEnabled(const QString& id, bool on, std::function<void(bool)> done = {});
+    void removeExtension(const QString& id, std::function<void(bool)> done = {});
 
     // Global shortcut router: WebView2 swallows keys while focused, so every
     // view forwards key chords here first (set once by MainWindow).

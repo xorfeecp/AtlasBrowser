@@ -134,8 +134,8 @@ void Theme::drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color
         break;
     case Add: line(8, 3, 8, 13); line(3, 8, 13, 8); break;
     case Close: line(4, 4, 12, 12); line(12, 4, 4, 12); break;
-    case Minimize: line(3.5, 8, 12.5, 8); break;
-    case Maximize: p.drawRoundedRect(QRectF(3.5, 3.5, 9, 9), 1.5, 1.5); break;
+    case Minimize: pen.setWidthF(1.25); p.setPen(pen); line(3.5, 8, 12.5, 8); break;
+    case Maximize: pen.setWidthF(1.25); p.setPen(pen); p.drawRoundedRect(QRectF(3.5, 3.5, 9, 9), 1.2, 1.2); break;
     case Restore:
         p.drawRoundedRect(QRectF(3.5, 5.5, 7, 7), 1.5, 1.5);
         poly({{6, 5.5}, {6, 3.5}, {12.5, 3.5}, {12.5, 10}, {10.5, 10}});
@@ -163,11 +163,16 @@ void Theme::drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color
         p.drawEllipse(QRectF(5.6, 2.5, 4.8, 11)); break;
     case ChevronDown: poly({{4, 6}, {8, 10}, {12, 6}}); break;
     case ChevronRight: poly({{6, 4}, {10, 8}, {6, 12}}); break;
-    case Sidebar: p.drawRoundedRect(QRectF(2.5, 3, 11, 10), 2, 2); line(6.5, 3, 6.5, 13); break;
+    case Sidebar: p.drawRoundedRect(QRectF(2.25, 2.75, 11.5, 10.5), 2, 2); line(6.25, 2.75, 6.25, 13.25); break;   // panel-left
     case Lock: p.drawRoundedRect(QRectF(3.5, 7, 9, 6), 1.8, 1.8);
         p.drawArc(QRectF(5, 2.8, 6, 6.4), 0, 180 * 16); break;
-    case Reading: p.drawRoundedRect(QRectF(2.5, 3, 11, 10), 1.5, 1.5); line(8, 3.5, 8, 12.5);
-        line(4.2, 6, 6.5, 6); line(4.2, 8.2, 6.5, 8.2); line(9.5, 6, 11.8, 6); line(9.5, 8.2, 11.8, 8.2); break;
+    case Reading: {   // book-open
+        QPainterPath b;
+        b.moveTo(8, 4.6); b.cubicTo(6.6, 3.4, 4.6, 3, 2.2, 3.2); b.lineTo(2.2, 12); b.cubicTo(4.6, 11.8, 6.6, 12.2, 8, 13.2);
+        b.cubicTo(9.4, 12.2, 11.4, 11.8, 13.8, 12); b.lineTo(13.8, 3.2); b.cubicTo(11.4, 3, 9.4, 3.4, 8, 4.6); b.closeSubpath();
+        p.drawPath(b); line(8, 4.6, 8, 13.2);
+        break;
+    }
     case Camera: p.drawRoundedRect(QRectF(2.5, 4.5, 11, 8), 2, 2); p.drawEllipse(QRectF(5.8, 6.3, 4.4, 4.4)); break;
     case Shield: poly({{8, 2.5}, {13, 4.3}, {12.6, 9}, {8, 13.5}, {3.4, 9}, {3, 4.3}, {8, 2.5}}); break;
     case Eye: p.drawEllipse(QRectF(2, 4.5, 12, 7)); p.drawEllipse(QRectF(6.3, 6.3, 3.4, 3.4)); break;
@@ -177,7 +182,24 @@ void Theme::drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color
     case Star: poly({{8, 2.5}, {9.8, 6.2}, {13.8, 6.6}, {10.8, 9.3}, {11.7, 13.3}, {8, 11.2}, {4.3, 13.3}, {5.2, 9.3},
                      {2.2, 6.6}, {6.2, 6.2}, {8, 2.5}}); break;
     case Download: line(8, 2.5, 8, 10); poly({{4.8, 7}, {8, 10.2}, {11.2, 7}}); line(3, 13, 13, 13); break;
-    case Boost: poly({{9, 2}, {4, 9}, {7.6, 9}, {7, 14}, {12, 6.6}, {8.4, 6.6}, {9, 2}}); break;
+    case Boost:     // sliders-horizontal
+        line(2.5, 4.5, 13.5, 4.5); line(2.5, 8, 13.5, 8); line(2.5, 11.5, 13.5, 11.5);
+        p.setBrush(Qt::white);
+        p.drawEllipse(QPointF(10.2, 4.5), 1.6, 1.6); p.drawEllipse(QPointF(5.6, 8), 1.6, 1.6); p.drawEllipse(QPointF(9, 11.5), 1.6, 1.6);
+        break;
+    case Puzzle: {  // lucide "puzzle"
+        QPainterPath z;
+        z.moveTo(3, 6); z.lineTo(5.6, 6); z.cubicTo(5.6, 3.2, 9.4, 3.2, 9.4, 6); z.lineTo(12, 6); z.lineTo(12, 8.4);
+        z.cubicTo(14.8, 8.4, 14.8, 12.2, 12, 12.2); z.lineTo(12, 13.5); z.lineTo(3, 13.5); z.lineTo(3, 11.4);
+        z.cubicTo(5.6, 11.4, 5.6, 8, 3, 8); z.closeSubpath();
+        p.drawPath(z);
+        break;
+    }
+    case Moon: { QPainterPath m; m.moveTo(12.8, 9.6); m.arcTo(QRectF(2.5, 2.5, 11, 11), -30, 300); m.cubicTo(5, 8, 8, 12.4, 12.8, 9.6); p.drawPath(m); break; }
+    case Capture:
+        poly({{2.5, 5.5}, {2.5, 2.5}, {5.5, 2.5}}); poly({{10.5, 2.5}, {13.5, 2.5}, {13.5, 5.5}});
+        poly({{13.5, 10.5}, {13.5, 13.5}, {10.5, 13.5}}); poly({{5.5, 13.5}, {2.5, 13.5}, {2.5, 10.5}});
+        p.drawEllipse(QRectF(5.5, 5.5, 5, 5)); break;
     case Zap: p.drawEllipse(QRectF(2.5, 2.5, 11, 11)); line(8, 1.5, 8, 4); line(8, 12, 8, 14.5); line(1.5, 8, 4, 8); line(12, 8, 14.5, 8); break;
     case Home: poly({{2.5, 8}, {8, 3}, {13.5, 8}}); poly({{4, 7}, {4, 13}, {12, 13}, {12, 7}}); break;
     case Copy: p.drawRoundedRect(QRectF(5.5, 5.5, 8, 8), 1.6, 1.6); poly({{3, 10.5}, {2.5, 10.5}, {2.5, 2.5}, {10.5, 2.5}, {10.5, 3}}); break;
@@ -189,15 +211,26 @@ void Theme::drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color
     p.restore();
 }
 
+// 2x supersampled backing pixmap, drawn with antialiasing; 1.5px round-capped strokes on a 16px grid.
 QIcon Theme::glyph(Glyph g, int px, QColor color) const {
-    if (!color.isValid()) color = text();
-    const qreal dpr = 2.0;
-    QPixmap pm(int(px * dpr), int(px * dpr));
-    pm.setDevicePixelRatio(dpr);
-    pm.fill(Qt::transparent);
-    QPainter p(&pm);
-    drawGlyph(p, g, QRectF(0, 0, px, px), color);
-    return QIcon(pm);
+    const bool themed = !color.isValid();
+    if (themed) color = m_dark ? QColor("#D1D5DB") : QColor("#374151");     // slate ink
+    auto render = [&](const QColor& c) {
+        const qreal dpr = 2.0;
+        QPixmap pm(int(px * dpr), int(px * dpr));
+        pm.setDevicePixelRatio(dpr);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        drawGlyph(p, g, QRectF(0, 0, px, px), c);
+        return pm;
+    };
+    QIcon icon(render(color));
+    if (themed) {
+        icon.addPixmap(render(m_dark ? QColor("#6B7280") : QColor("#9CA3AF")), QIcon::Disabled);
+        icon.addPixmap(render(m_dark ? QColor("#F9FAFB") : QColor("#111827")), QIcon::Active);
+    }
+    return icon;
 }
 
 QIcon Theme::feedIcon(int px) {
@@ -273,10 +306,18 @@ QToolButton#WinClose:hover { background: #FEE2E2; color: #DC2626; }
 QToolButton#WinClose:pressed { background: #FECACA; }
 
 /* omnibox / pills */
-QLineEdit#Omnibox { background: %FILL%; color: %TEXT%; border: 1px solid transparent; border-radius: 10px;
-  padding: 0 8px; min-height: 32px; selection-background-color: %ACCENT%; selection-color: white; }
-QLineEdit#Omnibox:hover { background: %FILLHOVER%; }
-QLineEdit#Omnibox:focus { background: %SURFACE%; border: 1.5px solid %ACCENT%; }
+QLineEdit#Omnibox { background: %SURFACE%; color: %TEXT%; border: 1px solid %HAIR%; border-radius: 8px;
+  padding: 0 6px 0 8px; min-height: 26px; max-height: 26px; selection-background-color: #DBEAFE; selection-color: #1E3A8A; }
+QLineEdit#Omnibox:hover { border: 1px solid #D1D5DB; }
+QLineEdit#Omnibox:focus { background: %SURFACE%; border: 1px solid #93C5FD; }
+#Header { background: %CANVAS%; border-bottom: 1px solid %HAIR%; }
+QFrame#HeaderDivider { background: %HAIR%; border: none; }
+QToolButton#Caption { border: none; border-radius: 0; background: transparent; }
+QToolButton#Caption:hover { background: %FILLHOVER%; }
+QToolButton#Caption:pressed { background: #D1D5DB; }
+QToolButton#CaptionClose { border: none; border-radius: 0; background: transparent; }
+QToolButton#CaptionClose:hover { background: #E81123; }
+QToolButton#CaptionClose:pressed { background: #F1707A; }
 QPushButton#Flat { text-align: left; border: none; border-radius: 8px; padding: 7px 10px; color: %TEXT2%; background: transparent; }
 QPushButton#Flat:hover { background: %FILL%; color: %TEXT%; }
 QFrame#Card { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: 14px; }

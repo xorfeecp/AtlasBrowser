@@ -164,8 +164,17 @@ private:
     QPointer<QWidget> m_dropZone;
 
     QWidget* m_grip = nullptr;
-    CornerOverlay* m_capPill = nullptr;
-    CornerOverlay* m_expandPill = nullptr;
+    static constexpr int kHeaderH = 34;
+    QWidget* m_header = nullptr;
+    QHBoxLayout* m_omniSlotHeader = nullptr;
+    QHBoxLayout* m_headerMediaSlot = nullptr;
+    QToolButton* m_hBack = nullptr;
+    QToolButton* m_hForward = nullptr;
+    QToolButton* m_hBoosts = nullptr;
+    QToolButton* m_hExt = nullptr;
+    QToolButton* m_hSplit = nullptr;
+    class ExtensionsPopover* m_extPop = nullptr;
+    void toggleExtensions();
     int m_customSidebar = 0;
     bool m_pageFullscreen = false;
     WindowControls* m_winControls = nullptr;
