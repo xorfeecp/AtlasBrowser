@@ -20,7 +20,7 @@ jobs:
       - name: Configure and build
         shell: cmd
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSB_COMMIT=%GITHUB_SHA%
           cmake --build build
       - name: Bundle Qt
         shell: pwsh
@@ -43,4 +43,5 @@ jobs:
         with:
           tag_name: latest
           name: Latest build
+          body: "Built from commit ${{ github.sha }}"
           files: out/SearchBrowser-Setup.exe

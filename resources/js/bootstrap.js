@@ -65,6 +65,90 @@
     document.addEventListener('loadedmetadata', report, true);
   }
 
+  // ---- Lazy background tabs: middle-click / Ctrl+click opens the link unloaded (0 MB until shown)
+  function bgLink(e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || !/^https?:/i.test(a.href) || a.hasAttribute('download')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    post({ type: 'open-bg', url: a.href });
+  }
+  document.addEventListener('auxclick', function (e) { if (e.button === 1) bgLink(e); }, true);
+  document.addEventListener('click', function (e) {
+    if (e.button === 0 && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) bgLink(e);
+  }, true);
+
+  // ---- Scroll progress for the active tab card -----------------------------
+  if (isTop) {
+    var scrollTimer = 0, lastP = -1;
+    var sendScroll = function () {
+      scrollTimer = 0;
+      var d = document.documentElement, max = Math.max(1, (d.scrollHeight || 0) - window.innerHeight);
+      var p = Math.max(0, Math.min(1, (window.scrollY || d.scrollTop || 0) / max));
+      if ((d.scrollHeight || 0) <= window.innerHeight + 4) p = 0;
+      p = Math.round(p * 100) / 100;
+      if (p !== lastP) { lastP = p; post({ type: 'scroll', p: p }); }
+    };
+    window.addEventListener('scroll', function () { if (!scrollTimer) scrollTimer = setTimeout(sendScroll, 120); }, { passive: true });
+    window.addEventListener('load', sendScroll);
+  }
+
+  // ---- Password vault: announce login forms, offer to save on submit -------
+  if (isTop) {
+    var pwField = function () {
+      var list = document.querySelectorAll('input[type="password"]');
+      for (var i = 0; i < list.length; i++) if (list[i].offsetParent !== null) return list[i];
+      return null;
+    };
+    var userFieldFor = function (pw) {
+      var scope = pw.form || document;
+      var inputs = scope.querySelectorAll('input[type="email"],input[type="text"],input[autocomplete="username"],input:not([type])');
+      var best = null;
+      for (var i = 0; i < inputs.length; i++) {
+        var el = inputs[i];
+        if (el.offsetParent === null) continue;
+        if (el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) best = el;
+      }
+      return best;
+    };
+    var announced = false;
+    var announce = function () {
+      if (announced || !pwField()) return;
+      announced = true;
+      post({ type: 'pw-form' });
+    };
+    document.addEventListener('DOMContentLoaded', announce);
+    window.addEventListener('load', function () { announce(); setTimeout(announce, 1500); });
+    var capture = function () {
+      var pw = pwField();
+      if (!pw || !pw.value) return;
+      var u = userFieldFor(pw);
+      post({ type: 'pw-submit', user: u ? u.value : '', pass: pw.value });
+    };
+    document.addEventListener('submit', capture, true);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target && e.target.type === 'password') capture();
+    }, true);
+    document.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('button,input[type="submit"]') : null;
+      if (b && pwField()) setTimeout(capture, 0);
+    }, true);
+    window.__sbFill = function (user, pass) {
+      var pw = pwField();
+      if (!pw) return false;
+      var set = function (el, v) {
+        var d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+        d.set.call(el, v);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      var u = userFieldFor(pw);
+      if (u && user) set(u, user);
+      set(pw, pass);
+      return true;
+    };
+  }
+
   // ---- Reading mode: announce a site's own Markdown, if it links one -----
   if (isTop) {
     document.addEventListener('DOMContentLoaded', function () {

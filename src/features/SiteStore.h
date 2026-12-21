@@ -24,6 +24,7 @@ public:
     void addHideRule(const QString& host, const QString& selector);
     bool undoLastHideRule(const QString& host);
     void clearHideRules(const QString& host);
+    bool removeHideRule(const QString& host, const QString& selector);   // one rule (Hidden Elements manager)
 
     // Site Boosts presets: bit0 hide Shorts & distractions, bit1 clean font, bit2 force light, bit3 force dark.
     enum Boost { HideDistractions = 1, CleanFont = 2, ForceLight = 4, ForceDark = 8 };

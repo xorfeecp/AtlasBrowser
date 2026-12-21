@@ -44,12 +44,16 @@ int main(int argc, char* argv[]) {
     Search::instance()->load();
     AdBlocker::instance()->start();
 
+    // --private: Guest / InPrivate window (in-memory, nothing saved).  --window: an extra window (torn-off tab).
+    const QStringList flags = app.arguments().mid(1);
+    MainWindow::s_privateWindow = flags.contains("--private");
+    MainWindow::s_ephemeral = MainWindow::s_privateWindow || flags.contains("--window");
+
     MainWindow w;
     w.show();
 
     // Opened as the default browser / with a URL argument
-    const QStringList args = app.arguments().mid(1);
-    for (const QString& a : args) {
+    for (const QString& a : flags) {
         if (a.startsWith('-')) continue;
         const QUrl u = QUrl::fromUserInput(a);
         if (u.isValid()) w.openUrl(u, true);

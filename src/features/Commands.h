@@ -15,7 +15,8 @@ struct Command {
     QString id;
     QString title;
     QStringList aliases;     // "split", "split view", ...
-    QKeySequence shortcut;
+    QKeySequence shortcut;           // current (after Settings › Keyboard Shortcuts overrides)
+    QKeySequence defaultShortcut;    // as shipped
     std::function<void(const QString& arg)> run;   // arg = text after the command words
 };
 
@@ -26,6 +27,7 @@ public:
     const QList<Command>& all() const { return m_all; }
     QList<Command> match(const QString& text, int limit = 8) const;
     bool run(const QString& text);   // "dark mode", "new space Work", ...
+    void setShortcut(const QString& id, const QKeySequence& k);
 private:
     QList<Command> m_all;
 };

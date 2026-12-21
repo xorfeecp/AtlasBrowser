@@ -255,6 +255,7 @@ void Workspace::removePin(const QString& id) {
     m_pins.erase(std::remove_if(m_pins.begin(), m_pins.end(), [&](auto& x) { return x.id == id; }), m_pins.end());
     Database::exec("DELETE FROM pins WHERE id=?", {id});
     emit pinsChanged(p.spaceId);
+    if (!p.id.isEmpty()) emit pinRemoved(p);
 }
 
 PinFolder Workspace::addFolder(const QString& spaceId, const QString& name, const QString& parentId,

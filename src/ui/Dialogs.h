@@ -63,6 +63,8 @@ private:
     QWidget* privacyPage();
     QWidget* profilesPage();
     QWidget* importPage();
+    QWidget* appearancePage();
+    QWidget* shortcutsPage();
 
     QTimer m_applyTimer;
     bool m_loading = true;

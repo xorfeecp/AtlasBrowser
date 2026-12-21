@@ -36,6 +36,13 @@
 #include <QPushButton>
 #include "ui/SplitView.h"
 #include "ui/Theme.h"
+#include "ui/Flagship.h"
+#include "features/CleanUrl.h"
+#include "features/Vault.h"
+#include "features/Updater.h"
+#include <QPixmapCache>
+#include <QProcess>
+#include <QPlainTextEdit>
 
 #include <QAction>
 #include <QApplication>
@@ -77,6 +84,11 @@
 #include <QVBoxLayout>
 
 namespace sb {
+
+static QString jsStr(const QString& s) {
+    const QByteArray a = QJsonDocument(QJsonArray{s}).toJson(QJsonDocument::Compact);
+    return QString::fromUtf8(a.mid(1, a.size() - 2));
+}
 
 static QString resText(const QString& p) {
     QFile f(p);
@@ -145,6 +157,11 @@ MainWindow::MainWindow() {
     // Crash restore: snapshot the open tabs every 45s (and on close), so a crash or power loss loses little.
     m_sessionTimer.start(45 * 1000);
     connect(&m_sessionTimer, &QTimer::timeout, this, [this] { if (!m_restoring) saveSession(); });
+    m_ramTimer.setInterval(5000);                         // Zen RAM badge refresh
+    connect(&m_ramTimer, &QTimer::timeout, this, &MainWindow::updateRamBadge);
+    m_ctrlTimer.setInterval(50);                          // Ctrl held 300 ms -> number badges
+    connect(&m_ctrlTimer, &QTimer::timeout, this, &MainWindow::pollCtrl);
+    m_ctrlTimer.start();
     m_fsTimer.setInterval(80);
     connect(&m_fsTimer, &QTimer::timeout, this, &MainWindow::pollFullscreenPill);
 
@@ -161,6 +178,11 @@ MainWindow::MainWindow() {
         scheduleRebuild();
     });
     connect(ws, &Workspace::currentSpaceChanged, this, &MainWindow::switchSpace);
+    connect(ws, &Workspace::pinRemoved, this, [this](const Pin& p) {      // Ctrl+Z restores an accidental unpin
+        if (m_undoing) return;
+        m_undo.push_back({1, {}, {}, p, QDateTime::currentMSecsSinceEpoch()});
+        while (m_undo.size() > 30) m_undo.removeFirst();
+    });
     connect(FaviconCache::instance(), &FaviconCache::updated, this, &MainWindow::scheduleRebuild);
     connect(SiteStore::instance(), &SiteStore::stylesChanged, this, [this] {
         for (auto* t : m_tabs) if (t->view()) t->view()->refreshSiteStyles();
@@ -172,10 +194,18 @@ MainWindow::MainWindow() {
 
     m_feeds = new LiveFolderWorker(this);
     m_feeds->start();
+    m_updater = new Updater(this);
+    connect(m_updater, &Updater::updateAvailable, this, [this](const QString& sha, const QUrl& url) {
+        m_updateUrl = url;
+        m_sidebar->setUpdateAvailable(sha);
+    });
+    connect(m_sidebar, &Sidebar::updateClicked, this, [this] { if (m_updateUrl.isValid()) newTab(m_updateUrl, true); });
+    if (!s_ephemeral) m_updater->start();
+    if (s_privateWindow) setWindowTitle(tr("Private — Search"));
 
     Theme::instance()->setAccent(ws->currentSpace().color);
     applyProfileTint();
-    restoreSession();
+    if (!s_ephemeral) restoreSession();
     setTopTabs(Database::setting("ui.topTabs", false).toBool());
     if (Database::setting("ui.sidebarMode", 0).toInt() == 2) setSidebarDrawer(true);
     m_rail = Database::setting("ui.sidebarRail", false).toBool();   // hidden; the old icon-strip mode is gone
@@ -188,7 +218,8 @@ MainWindow::MainWindow() {
     showCurrent();
 
     // First run: welcome card with one-click Firefox / Chrome import.
-    if (!Database::setting("onboard.done", false).toBool()) {
+    if (!s_ephemeral && Database::setting("ui.mode").toString() == "zen") QTimer::singleShot(0, this, [this] { setZenMode(true); });
+    if (!s_ephemeral && !Database::setting("onboard.done", false).toBool()) {
         Database::setSetting("onboard.done", true);
         QTimer::singleShot(500, this, [this] { openWelcome(); });
     }
@@ -240,9 +271,66 @@ void MainWindow::buildUi() {
     m_omniSlotHeader->setContentsMargins(0, 0, 0, 0);
     hl->addLayout(m_omniSlotHeader);
     hl->addStretch(1);                                   // blank middle = HTCAPTION drag zone (Aero Snap, double-click maximise)
+    // Zen strip (28px): only a centred domain pill and the live RAM badge between the drag zones.
+    m_zenCenter = new QWidget(m_header);
+    m_zenCenter->setProperty("dragRegion", true);
+    {
+        auto* zl = new QHBoxLayout(m_zenCenter);
+        zl->setContentsMargins(0, 0, 0, 0);
+        zl->setSpacing(6);
+        zl->addStretch(1);
+        auto* th = Theme::instance();
+        m_zenDomain = new QPushButton(m_zenCenter);
+        m_zenDomain->setObjectName("ZenDomain");
+        m_zenDomain->setCursor(Qt::PointingHandCursor);
+        m_zenDomain->setFocusPolicy(Qt::NoFocus);
+        m_zenDomain->setFont(th->uiFont(12, QFont::Medium));
+        m_zenDomain->setToolTip(tr("Search or type a URL (Ctrl+K)"));
+        m_zenDomain->setStyleSheet("QPushButton#ZenDomain{background:#F3F4F6;color:#374151;border:1px solid #E5E7EB;"
+                                   "border-radius:10px;padding:1px 14px;min-width:160px;}"
+                                   "QPushButton#ZenDomain:hover{background:#E5E7EB;}");
+        m_ramBadge = new QPushButton(m_zenCenter);
+        m_ramBadge->setObjectName("RamBadge");
+        m_ramBadge->setCursor(Qt::PointingHandCursor);
+        m_ramBadge->setFocusPolicy(Qt::NoFocus);
+        m_ramBadge->setFont(th->uiFont(11, QFont::DemiBold));
+        m_ramBadge->setIcon(th->glyph(Theme::Leaf, 12, QColor("#047857")));
+        m_ramBadge->setToolTip(tr("Ultra-Low RAM Minimalistic Mode · click to return to Normal (Ctrl+Shift+M)"));
+        m_ramBadge->setStyleSheet("QPushButton#RamBadge{background:#ECFDF5;color:#047857;border:1px solid #D1FAE5;"
+                                  "border-radius:10px;padding:1px 10px;}QPushButton#RamBadge:hover{background:#D1FAE5;}");
+        zl->addWidget(m_zenDomain);
+        zl->addWidget(m_ramBadge);
+        zl->addStretch(1);
+        connect(m_zenDomain, &QPushButton::clicked, this, [this] {
+            m_palette->open(m_active && !m_active->url().isEmpty() ? m_active->url().toString() : QString());
+        });
+        connect(m_ramBadge, &QPushButton::clicked, this, [this] { setZenMode(false); });
+    }
+    m_zenCenter->hide();
+    hl->addWidget(m_zenCenter, 100);
     m_headerMediaSlot = new QHBoxLayout;
     m_headerMediaSlot->setContentsMargins(0, 0, 0, 0);
     hl->addLayout(m_headerMediaSlot);
+    m_modePill = new QPushButton(Theme::instance()->glyph(Theme::Leaf, 14, QColor("#047857")), tr(" Zen"), m_header);
+    m_modePill->setObjectName("ModePill");
+    m_modePill->setCursor(Qt::PointingHandCursor);
+    m_modePill->setFocusPolicy(Qt::NoFocus);
+    m_modePill->setFont(Theme::instance()->uiFont(12, QFont::Medium));
+    m_modePill->setToolTip(tr("Switch to Ultra-Low RAM Minimalistic Mode (Ctrl+Shift+M)"));
+    m_modePill->setStyleSheet("QPushButton#ModePill{background:#FFFFFF;color:#374151;border:1px solid #E5E7EB;"
+                              "border-radius:12px;padding:3px 10px;}QPushButton#ModePill:hover{background:#F3F4F6;}");
+    connect(m_modePill, &QPushButton::clicked, this, [this] { setZenMode(!m_zen); });
+    hl->addWidget(m_modePill);
+    hl->addSpacing(4);
+    QWidget* privateTag = nullptr;
+    if (s_privateWindow) {
+        auto* pt = new QLabel(tr("Private"), m_header);
+        pt->setFont(Theme::instance()->uiFont(12, QFont::DemiBold));
+        pt->setStyleSheet("QLabel{background:#111827;color:white;border-radius:11px;padding:2px 10px;}");
+        hl->addWidget(pt);
+        hl->addSpacing(4);
+        privateTag = pt;
+    }
     m_hExt = hbtn(Theme::Puzzle, tr("Extensions (Ctrl+Shift+E)"));
     m_hDownloads = hbtn(Theme::Download, tr("Downloads"));
     m_hSplit = hbtn(Theme::Split, tr("Split View (Ctrl+Shift+V)"));
@@ -257,6 +345,8 @@ void MainWindow::buildUi() {
     hl->addSpacing(4);
     m_winControls = new WindowControls(this, m_header);
     hl->addWidget(m_winControls);
+    m_normalOnly = {hToggle, m_hBack, m_hForward, m_hReload, m_hBoosts, m_hBookmarks, m_modePill, m_hExt, m_hDownloads, m_hSplit, div};
+    Q_UNUSED(privateTag);
     connect(hToggle, &QToolButton::clicked, this, [this] { toggleSidebarFold(); });
     connect(m_hBack, &QToolButton::clicked, this, [this] { if (auto* v = activeView()) v->goBack(); });
     connect(m_hForward, &QToolButton::clicked, this, [this] { if (auto* v = activeView()) v->goForward(); });
@@ -413,6 +503,21 @@ void MainWindow::buildUi() {
     m_omnibox->setFixedWidth(340);
     m_omnibox->setPlaceholderText(tr("Search or type URL…  (Ctrl+K)"));
     m_omniSlotHeader->addWidget(m_omnibox);
+    m_zoomBadge = new QToolButton(m_header);
+    m_zoomBadge->setObjectName("ZoomBadge");
+    m_zoomBadge->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_zoomBadge->setCursor(Qt::PointingHandCursor);
+    m_zoomBadge->setFocusPolicy(Qt::NoFocus);
+    m_zoomBadge->setFont(Theme::instance()->uiFont(11, QFont::DemiBold));
+    m_zoomBadge->setToolTip(tr("Page zoom · click to reset to 100% (Ctrl+0)"));
+    m_zoomBadge->setStyleSheet("QToolButton#ZoomBadge{background:#EEF2FF;color:#4338CA;border:1px solid #E0E7FF;"
+                               "border-radius:9px;padding:1px 8px;margin-left:4px;}QToolButton#ZoomBadge:hover{background:#E0E7FF;}");
+    m_zoomBadge->hide();
+    connect(m_zoomBadge, &QToolButton::clicked, this, [this] { zoomStep(0); });
+    m_omniSlotHeader->addWidget(m_zoomBadge);
+    m_normalOnly << m_omnibox;
+    connect(m_omnibox, &Omnibox::copyCleanClicked, this, &MainWindow::copyCleanLink);
+    connect(m_omnibox, &Omnibox::qrClicked, this, &MainWindow::showQr);
     m_sidebar->mediaSlot()->addWidget(m_media);
     m_sidebar->setHeaderMode(true);          // nav buttons live in the header now
 
@@ -472,21 +577,61 @@ void MainWindow::buildUi() {
     connect(s, &Sidebar::tabDragStarted, this, &MainWindow::showSplitDropZone);
     connect(s, &Sidebar::tabDragFinished, this, [this] { if (m_dropZone) m_dropZone->hide(); });
     connect(s, &Sidebar::bookmarksToggled, this, [this] { scheduleRebuild(); });
+    connect(s, &Sidebar::renameTab, this, [this](const QString& id, const QString& title) {
+        if (auto* t = tabById(id)) {
+            t->setCustomTitle(title);
+            if (!t->isPrivate() && !s_ephemeral) Database::setSetting("tabTitle." + id, title);
+            if (t == m_active) setWindowTitle(t->title() + " — Search");
+        }
+    });
+    connect(s, &Sidebar::scrollTopRequested, this, [this](const QString& id) {
+        auto* t = tabById(id);
+        WebView* v = t ? t->view() : nullptr;
+        if (v) v->executeScript("window.scrollTo({top:0,behavior:'smooth'})");
+    });
+    connect(s, &Sidebar::tabDraggedOut, this, [this](const QString& id) {     // tear-off: the tab opens in a new window
+        auto* t = tabById(id);
+        if (!t || t->url().isEmpty()) return;
+        openNewWindow({t->isPrivate() ? "--private" : "--window", t->url().toString(QUrl::FullyEncoded)});
+        closeTab(t);
+    });
 }
 
 // ============================================================== commands
 void MainWindow::addCommand(const QString& id, const QString& title, const QStringList& aliases,
                             const QKeySequence& key, std::function<void(const QString&)> fn,
                             const QList<QKeySequence>& extraKeys) {
-    Commands::instance()->add({id, title, aliases, key, fn});
-    if (key.isEmpty()) return;
-    auto* a = new QAction(title, this);
-    QList<QKeySequence> keys{key};
+    QList<QKeySequence> keys;
+    if (!key.isEmpty()) keys << key;
     keys += extraKeys;
-    a->setShortcuts(keys);
+    m_defaultKeys.insert(id, keys);
+    Commands::instance()->add({id, title, aliases, key, key, fn});
+    // Every command gets an action, so Settings › Keyboard Shortcuts can bind keys to any of them.
+    auto* a = new QAction(title, this);
     a->setShortcutContext(Qt::WindowShortcut);
     connect(a, &QAction::triggered, this, [fn] { fn(QString()); });
     addAction(a);
+    m_actionsById.insert(id, a);
+    const auto eff = effectiveKeys(id);
+    a->setShortcuts(eff);
+    if (eff.value(0) != key) Commands::instance()->setShortcut(id, eff.value(0));
+}
+
+// Settings › Keyboard Shortcuts stores "keys.<id>" (portable text, "none" = unbound); empty = the shipped keys.
+QList<QKeySequence> MainWindow::effectiveKeys(const QString& id) const {
+    const QString ov = Database::setting("keys." + id).toString().trimmed();
+    if (ov.isEmpty()) return m_defaultKeys.value(id);
+    if (ov == "none") return {};
+    const QKeySequence k(ov, QKeySequence::PortableText);
+    return k.isEmpty() ? m_defaultKeys.value(id) : QList<QKeySequence>{k};
+}
+
+void MainWindow::applyShortcutOverrides() {
+    for (auto it = m_actionsById.cbegin(); it != m_actionsById.cend(); ++it) {
+        const auto keys = effectiveKeys(it.key());
+        it.value()->setShortcuts(keys);
+        Commands::instance()->setShortcut(it.key(), keys.value(0));
+    }
 }
 
 // Escape closes whatever transient surface is open (palette, find, boosts, peek). Returns false when nothing was open,
@@ -505,6 +650,15 @@ bool MainWindow::closeTransient() {
 }
 
 void MainWindow::gotoSlot(int n) {
+    if (n == 9) { newTab(); m_omnibox->focusAndSelect(); return; }      // 9 = "+ New Tab" (matches the Ctrl-hold badge)
+    QList<SlotTarget> visible;
+    for (const auto& t : m_sidebar->slotTargets()) if (t.kind != SlotTarget::NewTab) visible << t;
+    if (!visible.isEmpty()) {                                           // sidebar shown: follow what is on screen
+        if (n - 1 >= visible.size()) return;
+        const SlotTarget& t = visible[n - 1];
+        if (t.kind == SlotTarget::Favorite) openPin(t.id, false); else activateTab(tabById(t.id));
+        return;
+    }
     auto* ws = Workspace::instance();
     QList<QPair<QString, bool>> entries;     // (id, isPin)
     QSet<QString> favIds;
@@ -528,6 +682,10 @@ bool MainWindow::routeShortcut(const QKeySequence& k) {
     if (!isActiveWindow() && !(m_pip && m_pip->isActiveWindow())) return false;
     // Esc: close the open popover / palette first; with nothing open it leaves fullscreen (F11 or page fullscreen).
     if (k == QKeySequence(Qt::Key_Escape)) return closeTransient() || exitFullscreenIfAny();
+    if (!k.isEmpty() && (k[0].keyboardModifiers() & Qt::ControlModifier)) m_ctrlUsed = true;          // a chord, not a Ctrl-hold
+    if (m_badges && m_badges->isVisible()) m_badges->hide();
+    // Ctrl+Z undoes a zap / unpin from the last 20 s; otherwise it stays the page's own undo.
+    if (k == QKeySequence(Qt::CTRL | Qt::Key_Z) && undoLast(true)) return true;
     for (QAction* a : actions())
         if (a->isEnabled() && a->shortcuts().contains(k)) { a->trigger(); return true; }
     return false;
@@ -597,7 +755,7 @@ void MainWindow::registerCommands() {
     addCommand("hide", tr("Zap Element"), {"zap", "hide", "hide anything", "zap element"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_H),
                [this](const QString&) { startHidePicker(); });
     addCommand("boosts", tr("Site Boosts"), {"boosts", "site boosts", "site settings"}, {}, [this](const QString&) { openBoosts(); });
-    addCommand("restore-hidden", tr("Restore Hidden Elements"), {"unhide", "restore hidden"},
+    addCommand("restore-hidden", tr("Hidden Elements Manager"), {"unhide", "restore hidden", "hidden elements", "hidden"},
                K(Qt::CTRL | Qt::SHIFT | Qt::Key_U), [this](const QString&) { restoreHidden(); });
     addCommand("site-css", tr("Edit Style for This Site"), {"css", "style", "custom css"}, {},
                [this](const QString&) { editSiteCss(); });
@@ -607,7 +765,7 @@ void MainWindow::registerCommands() {
                    if (arg.startsWith("reg")) { capture("region"); return; }
                    if (arg.startsWith("vis")) { capture("visible"); return; }
                    QMenu m;
-                   m.addAction(tr("Visible Area"), [this] { capture("visible"); }, {K(Qt::CTRL | Qt::SHIFT | Qt::Key_C)});;
+                   m.addAction(tr("Visible Area"), [this] { capture("visible"); });
                    m.addAction(tr("Select Region"), [this] { capture("region"); });
                    m.addAction(tr("Full Page"), [this] { capture("full"); });
                    m.exec(QCursor::pos());
@@ -617,8 +775,11 @@ void MainWindow::registerCommands() {
     addCommand("capture-region", tr("Capture Region"), {"capture region"}, {}, [this](const QString&) { capture("region"); });
     addCommand("pip", tr("Picture in Picture"), {"pip", "picture in picture", "pop out video"},
                K(Qt::CTRL | Qt::SHIFT | Qt::Key_P), [this](const QString&) { togglePip(); });
-    addCommand("private", tr("New Private Tab"), {"private", "incognito", "inprivate"},
-               K(Qt::CTRL | Qt::SHIFT | Qt::Key_N), [this](const QString&) { newTab({}, true, true); m_omnibox->focusAndSelect(); });
+    addCommand("private", tr("New Private Window"), {"private window", "incognito", "inprivate", "guest", "guest window"},
+               K(Qt::CTRL | Qt::SHIFT | Qt::Key_N), [this](const QString&) { openNewWindow({"--private"}); });
+    addCommand("private-tab", tr("New Private Tab"), {"private tab", "private"}, {},
+               [this](const QString&) { newTab({}, true, true); m_omnibox->focusAndSelect(); });
+    addCommand("new-window", tr("New Window"), {"new window", "window"}, {}, [this](const QString&) { openNewWindow({"--window"}); });
     addCommand("zoom-in", tr("Zoom In"), {"zoom in"}, K(Qt::CTRL | Qt::Key_Equal), [this](const QString&) { zoomStep(1); },
                {K(Qt::CTRL | Qt::Key_Plus), K(Qt::CTRL | Qt::SHIFT | Qt::Key_Equal)});
     addCommand("zoom-out", tr("Zoom Out"), {"zoom out"}, K(Qt::CTRL | Qt::Key_Minus), [this](const QString&) { zoomStep(-1); });
@@ -636,7 +797,7 @@ void MainWindow::registerCommands() {
                [this](const QString&) { mruStep(-1); }, {K(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab)});
     addCommand("tab-right", tr("Next Tab in List"), {"tab right"}, K(Qt::CTRL | Qt::Key_PageDown), [this](const QString&) { cycleTab(1); });
     addCommand("tab-left", tr("Previous Tab in List"), {"tab left"}, K(Qt::CTRL | Qt::Key_PageUp), [this](const QString&) { cycleTab(-1); });
-    // Ctrl+1..8 jump to pinned favourite / tab 1..8 (favourites first, then the open tabs); Ctrl+9 = last tab.
+    // Ctrl+1..8 jump to favourite / tab 1..8 in sidebar order (hold Ctrl to see the badges); Ctrl+9 = New Tab.
     for (int i = 1; i <= 9; ++i)
         addCommand(QString("goto-%1").arg(i), tr("Go to Tab %1").arg(i), {QString("tab %1").arg(i)},
                    K(QKeyCombination(Qt::CTRL, Qt::Key(Qt::Key_0 + i))), [this, i](const QString&) { gotoSlot(i); });
@@ -732,7 +893,34 @@ void MainWindow::registerCommands() {
         if (m_active && m_active->pinId().isEmpty()) m_active->setGroupId(g.id);
     });
     addCommand("devtools", tr("Developer Tools"), {"devtools", "inspect"}, K(Qt::Key_F12),
-               [this](const QString&) { if (auto* v = activeView()) v->openDevTools(); });
+               [this](const QString&) { if (auto* v = activeView()) v->openDevTools(); }, {K(Qt::CTRL | Qt::SHIFT | Qt::Key_I)});
+    addCommand("view-source", tr("View Page Source"), {"view source", "source"}, K(Qt::CTRL | Qt::Key_U), [this](const QString&) {
+        WebView* v = activeView();
+        if (!v || v->url().isEmpty() || v->url().scheme() == "view-source") return;
+        newTab(QUrl("view-source:" + v->url().toString(QUrl::FullyEncoded)), true);
+    });
+    // ---- flagship layer
+    addCommand("mode-toggle", tr("Switch to Minimalistic / Normal Mode"),
+               {"zen", "zen mode", "minimal", "minimalistic", "minimalistic mode", "normal mode", "low ram", "ultra low ram", "mode"},
+               K(Qt::CTRL | Qt::SHIFT | Qt::Key_M), [this](const QString&) { setZenMode(!m_zen); });
+    addCommand("ai-panel", tr("AI Side Panel"), {"ai", "chatgpt", "claude", "gemini", "assistant", "ai panel"},
+               K(Qt::CTRL | Qt::Key_E), [this](const QString&) { toggleAiPanel(); });
+    addCommand("undo", tr("Undo Last Zap / Unpin"), {"undo", "undo zap", "undo unpin"}, {},
+               [this](const QString&) { if (!undoLast(false)) toast(tr("Nothing to undo")); });
+    addCommand("copy-clean", tr("Copy Clean Link"), {"copy clean link", "clean link", "copy link"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
+               [this](const QString&) { copyCleanLink(); });
+    addCommand("qr", tr("QR Code for This Page"), {"qr", "qr code", "send to phone"}, {}, [this](const QString&) { showQr(); });
+    addCommand("check-updates", tr("Check for Updates"), {"update", "updates", "check for updates"}, {}, [this](const QString&) {
+        if (Updater::buildCommit().isEmpty()) { toast(tr("This is a local build · updates come from the GitHub release")); return; }
+        m_updater->checkNow();
+        toast(tr("Checking GitHub for a newer build…"));
+    });
+    for (int i = 1; i <= 5; ++i)      // Alt+1..5: Spaces (each Space carries its own profile / Google account)
+        addCommand(QString("alt-space-%1").arg(i), tr("Switch to Space / Profile %1").arg(i), {QString("profile %1").arg(i)},
+                   K(QKeyCombination(Qt::AltModifier, Qt::Key(Qt::Key_0 + i))), [i](const QString&) {
+                       const auto spaces = Workspace::instance()->spaces();
+                       if (i <= spaces.size()) Workspace::instance()->setCurrentSpace(spaces[i - 1].id);
+                   });
     addCommand("settings", tr("Settings"), {"settings", "preferences", "options"}, K(Qt::CTRL | Qt::Key_Comma),
                [this](const QString&) { openSettings(); });
     addCommand("adblock-site", tr("Toggle Ad Blocking on This Site"), {"adblock", "block ads"}, {}, [this](const QString&) {
@@ -782,9 +970,13 @@ WebView* MainWindow::activeView() const {
 }
 
 BrowserTab* MainWindow::newTab(const QUrl& url, bool activate, bool inPrivate) {
-    const Space s = Workspace::instance()->currentSpace();
-    auto* t = new BrowserTab(s.id, s.profileId, url, inPrivate, m_stack);
+    Space s = Workspace::instance()->currentSpace();
+    bool routed = false;
+    if (!url.isEmpty() && !m_restoring && !s_privateWindow)          // Space routing rules: "github.com -> Work"
+        if (const QString sid = routedSpace(url); !sid.isEmpty() && sid != s.id) { s = Workspace::instance()->space(sid); routed = true; }
+    auto* t = new BrowserTab(s.id, s.profileId, url, inPrivate || s_privateWindow, m_stack);
     addTab(t, activate);
+    if (routed && !activate) toast(tr("Opened in %1").arg(s.name));
     return t;
 }
 
@@ -845,7 +1037,15 @@ void MainWindow::wireView(BrowserTab* t, WebView* v) {
         if (v == activeView() || (m_active && v == m_active->view())) showLinkPill(text);
     });
     connect(v, &WebView::iconChanged, this, [tp](const QIcon& ic) { if (tp) FaviconCache::instance()->store(tp->url(), ic); });
+    connect(v, &WebView::zoomChanged, this, [this, v] { if (v == activeView()) updateZoomBadge(); });
+    connect(v, &WebView::notificationBlocked, this, [this, v] {
+        static QSet<QString> told;
+        const QString h = v->url().host();
+        if (v == activeView() && !told.contains(h)) { told.insert(h); toast(tr("Blocked a notification request from %1").arg(h)); }
+    });
+    if (m_zen && t != m_active) v->setMemoryTargetLow(true);
     connect(v, &WebView::navigationCompleted, this, [this, tp](bool ok) {
+        if (tp && tp == m_active) updateZoomBadge();
         if (!tp || !ok) return;
         if (!tp->isPrivate()) Search::instance()->recordVisit(tp->url(), tp->title());
         m_markdownHints.remove(tp);
@@ -891,7 +1091,14 @@ void MainWindow::handleNewWindow(BrowserTab* source, const QUrl& url,
     }
     args->put_Handled(TRUE);
     const bool background = QApplication::keyboardModifiers() & Qt::ControlModifier;
-    const Space s = Workspace::instance()->space(source->spaceId());
+    Space s = Workspace::instance()->space(source->spaceId());
+    if (!source->isPrivate())
+        if (const QString sid = routedSpace(url); !sid.isEmpty() && sid != s.id) {
+            s = Workspace::instance()->space(sid);
+            auto* rt = new BrowserTab(s.id, s.profileId, url, false, m_stack);
+            addTab(rt, !background);
+            return;
+        }
     auto* t = new BrowserTab(s.id, source->profileId(), url, source->isPrivate(), m_stack);
     t->setGroupId(source->groupId());
     addTab(t, !background);
@@ -908,6 +1115,10 @@ void MainWindow::activateTab(BrowserTab* t) {
     if (m_pip && m_pip->tab() == t) m_pip->close();      // coming back: the floating video docks into its tab again
     BrowserTab* prev = m_active;
     touchMru(t);
+    if (m_zen) {
+        if (t->view()) t->view()->setMemoryTargetLow(false);
+        if (prev && prev != t) scheduleZenSuspend(prev);   // Zen: the tab you leave is suspended 3 s later
+    }
     if (m_linkPill) m_linkPill->hide();
     m_active = t;
     m_activeBySpace[t->spaceId()] = t->id();
@@ -944,7 +1155,8 @@ void MainWindow::activateTab(BrowserTab* t) {
     }
     m_omnibox->setCurrentUrl(t->url());
     setWindowTitle(t->title() + " — Search");
-    if (t->url().isEmpty()) m_omnibox->focusAndSelect();
+    updateZoomBadge();
+    if (t->url().isEmpty()) { if (m_zen) m_palette->open(); else m_omnibox->focusAndSelect(); }
     else if (t->view()) t->view()->focusPage();
     updateNavState();
     scheduleRebuild();
@@ -964,6 +1176,7 @@ void MainWindow::closeTab(BrowserTab* t) {
     m_tabs.removeAll(t);
     m_markdownHints.remove(t);
     m_pageLang.remove(t);
+    if (!t->customTitle().isEmpty() && !s_ephemeral) Database::setSetting("tabTitle." + t->id(), QString());
     if (m_media->tab() == t) m_media->setTab(nullptr);
     const bool wasActive = t == m_active;
     m_stack->removeWidget(t);
@@ -1074,9 +1287,28 @@ void MainWindow::handleWebMessage(BrowserTab* tab, const QJsonObject& msg) {
                                  st.value("playing").toBool(), st.value("canNext").toBool());
         }
     } else if (type == "hide-pick") {
-        SiteStore::instance()->addHideRule(SiteStore::hostKey(tab->url()), msg.value("selector").toString());
+        const QString host = SiteStore::hostKey(tab->url()), sel = msg.value("selector").toString();
+        SiteStore::instance()->addHideRule(host, sel);
+        m_undo.push_back({0, host, sel, {}, QDateTime::currentMSecsSinceEpoch()});
+        while (m_undo.size() > 30) m_undo.removeFirst();
     } else if (type == "hide-undo") {
-        SiteStore::instance()->undoLastHideRule(SiteStore::hostKey(tab->url()));
+        const QString host = SiteStore::hostKey(tab->url());
+        SiteStore::instance()->undoLastHideRule(host);
+        for (int i = int(m_undo.size()) - 1; i >= 0; --i) if (m_undo[i].kind == 0 && m_undo[i].host == host) { m_undo.removeAt(i); break; }
+    } else if (type == "scroll") {
+        const double p = std::clamp(msg.value("p").toDouble(), 0.0, 1.0);
+        tab->setScrollProgress(p);
+        m_sidebar->setTabProgress(tab->id(), p);
+    } else if (type == "open-bg") {            // middle-click / Ctrl+click: lazy background tab, no renderer until shown
+        const QUrl u(msg.value("url").toString());
+        if (u.isValid() && u.scheme().startsWith("http")) {
+            if (tab->isPrivate()) { auto* t = new BrowserTab(tab->spaceId(), tab->profileId(), u, true, m_stack); addTab(t, false); }
+            else { auto* t = newTab(u, false); if (t->spaceId() == tab->spaceId()) t->setGroupId(tab->groupId()); }
+        }
+    } else if (type == "pw-form") {
+        if (tab == m_active) offerFill(tab);
+    } else if (type == "pw-submit") {
+        offerSave(tab, msg.value("user").toString(), msg.value("pass").toString());
     } else if (type == "hide-done") {
         const int n = SiteStore::instance()->hideRules(SiteStore::hostKey(tab->url())).size();
         if (n) toast(tr("%n element(s) hidden on this site · Ctrl+Shift+U restores", nullptr, n));
@@ -1124,6 +1356,11 @@ void MainWindow::scheduleRebuild() { m_rebuildTimer.start(); }
 void MainWindow::rebuildChrome() {
     const auto tabs = currentTabs();
     m_sidebar->rebuild(tabs, m_active);
+    if (m_zen && m_zenDomain) {
+        QString host = m_active ? m_active->url().host() : QString();
+        if (host.startsWith("www.")) host = host.mid(4);
+        m_zenDomain->setText(host.isEmpty() ? (m_active ? m_active->title() : tr("Search or type URL")) : host);
+    }
 
     if (m_topTabsMode) {
         QSignalBlocker b(m_topTabs);
@@ -1230,10 +1467,18 @@ void MainWindow::applyShellLayout() {
     const bool fs = m_pageFullscreen || m_userFullscreen || isFullScreen();
     const bool side = !m_topTabsMode && !m_drawer;
     int l = 0, t = 8, r = 8, b = 8;                      // 8px outer padding; the sidebar supplies the left side
+    const bool edge = Database::setting("ui.edgeToEdge", false).toBool();   // Settings › Appearance: Card vs Edge-to-Edge
     if (fs) l = t = r = b = 0;
+    else if (edge) { l = 0; t = 0; r = 0; b = 0; }
     else if (m_topTabsMode) { l = 8; t = 4; }
     else if (m_drawer) l = 8;
     m_hbox->setContentsMargins(l, t, r, b);
+    if (m_contentFrame->property("edge").toBool() != (edge || fs)) {
+        m_contentFrame->setProperty("edge", edge || fs);
+        m_contentFrame->style()->unpolish(m_contentFrame);
+        m_contentFrame->style()->polish(m_contentFrame);
+    }
+    if (m_ai) m_ai->setVisible(!fs && !m_zen && m_ai->property("open").toBool());
     m_sidebar->setVisible(!fs && side);
     m_sidebar->setMode(m_rail && side ? Sidebar::Mode::Compact : Sidebar::Mode::Expanded);
     m_topBar->setVisible(!fs && m_topTabsMode);
@@ -1546,13 +1791,30 @@ void MainWindow::startHidePicker() {
     v->focusPage();
 }
 
+// Ctrl+Shift+U: Hidden Elements manager popover (per-row restore with hover preview, Undo Last, Restore All).
 void MainWindow::restoreHidden() {
-    if (!m_active) return;
-    const QString host = SiteStore::hostKey(m_active->url());
-    const int n = SiteStore::instance()->hideRules(host).size();
-    SiteStore::instance()->clearHideRules(host);
-    if (auto* v = activeView()) v->reload();
-    toast(n ? tr("Restored %n hidden element(s)", nullptr, n) : tr("Nothing was hidden on this site"));
+    WebView* v = activeView();
+    if (!m_active || !v || v->pageHost().isEmpty()) { toast(tr("Open a website first")); return; }
+    if (!m_hiddenPop) {
+        m_hiddenPop = new HiddenElementsPopover(this);
+        connect(m_hiddenPop, &HiddenElementsPopover::restoreOne, this, [this](const QString& host, const QString& sel) {
+            SiteStore::instance()->removeHideRule(host, sel);
+            toast(tr("Element restored"));
+        });
+        connect(m_hiddenPop, &HiddenElementsPopover::restoreAll, this, [this](const QString& host) {
+            const int n = int(SiteStore::instance()->hideRules(host).size());
+            SiteStore::instance()->clearHideRules(host);
+            toast(tr("Restored %n hidden element(s)", nullptr, n));
+        });
+        connect(m_hiddenPop, &HiddenElementsPopover::undoLast, this, [this](const QString& host) {
+            for (int i = int(m_undo.size()) - 1; i >= 0; --i) if (m_undo[i].kind == 0 && m_undo[i].host == host) { m_undo.removeAt(i); break; }
+            if (SiteStore::instance()->undoLastHideRule(host)) toast(tr("Restored the last hidden element"));
+        });
+    }
+    if (m_hiddenPop->isVisible()) { m_hiddenPop->hide(); return; }
+    if (m_hiddenPop->justClosed()) return;
+    const QRect r = contentGlobalRect();
+    m_hiddenPop->openFor(v, v->pageHost(), QPoint(r.right() - 12, r.top() + 6));
 }
 
 void MainWindow::editSiteCss() {
@@ -1775,9 +2037,13 @@ void MainWindow::openSettings() {
                 runFirefoxImport(FirefoxImporter::detect(), o, card);
             });
     d.exec();
-    if (const bool top = Database::setting("ui.topTabs", false).toBool(); top != m_topTabsMode) setTopTabs(top);
+    applyShortcutOverrides();
+    applyShellLayout();
+    if (const bool top = Database::setting("ui.topTabs", false).toBool(); top != m_topTabsMode && !m_zen) setTopTabs(top);
     if (const bool rail = Database::setting("ui.sidebarRail", false).toBool(); rail != m_rail) setRail(rail);
-    m_feeds->start();
+    if (!m_zen) m_feeds->start();
+    if (auto* st = qobject_cast<StartPage*>(m_empty)) st->update();
+    for (auto* t : m_tabs) t->update();
     scheduleRebuild();
 }
 
@@ -1804,6 +2070,7 @@ void MainWindow::suspendTick() {
 
 // ============================================================ session
 void MainWindow::saveSession() {
+    if (s_ephemeral) return;           // extra / private windows never overwrite the main window's session
     Database::transaction();
     Database::exec("DELETE FROM open_tabs");
     int pos = 0;
@@ -1831,6 +2098,7 @@ void MainWindow::restoreSession() {
         t->setRestoredState(QUrl(q.value(3).toString()), q.value(4).toString());
         t->setKeepAwake(q.value(5).toBool());
         t->setPinId(q.value(7).toString());
+        if (const QString ct = Database::setting("tabTitle." + t->id()).toString(); !ct.isEmpty()) t->setCustomTitle(ct);
         addTab(t, false);           // lazy: no WebView until it's shown
         if (q.value(6).toBool()) m_activeBySpace[s.id] = t->id();
     }
@@ -2105,10 +2373,58 @@ void MainWindow::registerDefaultBrowser() {
 }
 
 void MainWindow::openWelcome() {
-    CustomModalDialog d(this, tr("Welcome to Search"), tr("A calm, minimal browser. Bring your bookmarks, tabs and sign-ins over in one click."));
-    d.setCardWidth(440);
+    CustomModalDialog d(this, tr("Welcome to Search"), tr("A calm, minimal browser. Pick how it should feel, then bring your bookmarks, tabs and sign-ins over in one click."));
+    d.setCardWidth(460);
     QString choice;
     auto* th = Theme::instance();
+    // ---- two-card mode picker: Normal vs Ultra-Low RAM Minimalistic (Zen)
+    bool zenPick = m_zen;
+    QList<QPushButton*> pair;            // outlives the block: the card buttons' click handlers use it during exec()
+    {
+        auto* cards = new QHBoxLayout;
+        cards->setSpacing(10);
+        auto card = [&](Theme::Glyph g, const QString& title, const QString& sub, bool zen) {
+            auto* b = new QPushButton(&d);
+            b->setObjectName("ModeCard");
+            b->setCheckable(true);
+            b->setChecked(zen == zenPick);
+            b->setCursor(Qt::PointingHandCursor);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setMinimumHeight(92);
+            auto* l = new QVBoxLayout(b);
+            l->setContentsMargins(14, 12, 14, 12);
+            l->setSpacing(4);
+            auto* ic = new QLabel(b);
+            ic->setPixmap(th->glyph(g, 18, zen ? QColor("#047857") : th->accent()).pixmap(18, 18));
+            ic->setAttribute(Qt::WA_TransparentForMouseEvents);
+            auto* t = new QLabel(title, b);
+            t->setFont(th->headerFont(13, QFont::DemiBold));
+            t->setAttribute(Qt::WA_TransparentForMouseEvents);
+            auto* s2 = new QLabel(sub, b);
+            s2->setWordWrap(true);
+            s2->setFont(th->uiFont(11));
+            s2->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
+            s2->setAttribute(Qt::WA_TransparentForMouseEvents);
+            l->addWidget(ic);
+            l->addWidget(t);
+            l->addWidget(s2);
+            l->addStretch(1);
+            b->setStyleSheet(QString("QPushButton#ModeCard{background:%1;border:1px solid %2;border-radius:12px;text-align:left;}"
+                                     "QPushButton#ModeCard:hover{background:%3;}"
+                                     "QPushButton#ModeCard:checked{border:1.5px solid %4;background:#F5F7FF;}")
+                                 .arg(th->surface().name(), th->hairline().name(QColor::HexArgb), th->hover().name(QColor::HexArgb),
+                                      th->accent().name()));
+            connect(b, &QPushButton::clicked, &d, [&pair, &zenPick, b, zen] {
+                zenPick = zen;
+                for (auto* x : pair) x->setChecked(x == b);
+            });
+            pair << b;
+            cards->addWidget(b, 1);
+        };
+        card(Theme::Sidebar, tr("Normal Mode"), tr("Sidebar, favourites, split view, AI panel and every tool."), false);
+        card(Theme::Leaf, tr("Minimalistic Mode"), tr("Ultra-low RAM: a 28px strip, sleeping tabs, nothing in the background."), true);
+        d.body()->addLayout(cards);
+    }
     auto row = [&](Theme::Glyph g, const QString& title, const QString& sub, const QString& id, bool enabled) {
         auto* b = new QPushButton(&d);
         b->setObjectName("WelcomeRow");
@@ -2150,6 +2466,8 @@ void MainWindow::openWelcome() {
     row(Theme::Globe, tr("Make Search your default browser"), tr("Opens Windows Settings › Default apps"), "default", true);
     d.setButtons(tr("Start Browsing"), false, false);
     d.exec();
+    if (zenPick != m_zen) setZenMode(zenPick);
+    QTimer::singleShot(choice.isEmpty() ? 300 : 1500, this, &MainWindow::showModeTip);
     if (choice == "firefox") openFirefoxOnboarding();
     else if (choice == "chrome") runImport("chrome");
     else if (choice == "default") registerDefaultBrowser();
@@ -2173,6 +2491,15 @@ void MainWindow::resizeEvent(QResizeEvent* e) {
 }
 
 bool MainWindow::eventFilter(QObject* o, QEvent* e) {
+    if (e->type() == QEvent::KeyPress) {
+        auto* ke = static_cast<QKeyEvent*>(e);
+        if (ke->modifiers() & Qt::ControlModifier && ke->key() != Qt::Key_Control) m_ctrlUsed = true;
+        // Ctrl+Z with Qt focus (not in a text field) undoes the last zap / unpin.
+        if (ke->key() == Qt::Key_Z && ke->modifiers() == Qt::ControlModifier && !qobject_cast<QLineEdit*>(o)
+            && !qobject_cast<QPlainTextEdit*>(o) && !QApplication::activeModalWidget()) {
+            if (auto* w = qobject_cast<QWidget*>(o); w && w->window() == this && undoLast(true)) return true;
+        }
+    }
     // Esc with Qt focus (not inside a text field) leaves fullscreen when nothing else is open.
     if (e->type() == QEvent::KeyPress && (m_userFullscreen || m_pageFullscreen)
         && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape && !qobject_cast<QLineEdit*>(o)

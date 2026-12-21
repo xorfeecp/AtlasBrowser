@@ -76,6 +76,7 @@ signals:
     void spacesChanged();
     void currentSpaceChanged(const QString& id);
     void pinsChanged(const QString& spaceId);
+    void pinRemoved(const sb::Pin& pin);        // for Ctrl+Z (undo an accidental unpin)
     void groupsChanged(const QString& spaceId);
     void feedChanged(const QString& folderId);
 

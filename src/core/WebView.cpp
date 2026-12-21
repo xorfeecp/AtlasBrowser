@@ -6,6 +6,8 @@
 #include "core/AdBlocker.h"
 #include "features/SiteStore.h"
 #include "features/FaviconCache.h"
+#include "features/CleanUrl.h"
+#include "storage/Database.h"
 #include <QFile>
 #include <QPointer>
 #include <QPixmap>
@@ -100,6 +102,7 @@ void WebView::onControllerCreated(ICoreWebView2Controller* ctl) {
 
     wireEvents();
     registerDocumentScripts();
+    if (m_lowMemory) setMemoryTargetLow(true);
     updateBounds();
     m_controller->put_IsVisible(isVisible() && m_visible ? TRUE : FALSE);
 
@@ -145,8 +148,21 @@ void WebView::wireEvents() {
         }).get(), &tok);
 
     m_core->add_NavigationStarting(cb<ICoreWebView2NavigationStartingEventHandler>(
-        [self](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*) -> HRESULT {
+        [self](ICoreWebView2* wv, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
             if (!self) return S_OK;
+            // Tracker stripping: utm_*, fbclid, gclid, mc_eid ... are removed before the request leaves.
+            if (Database::setting("privacy.stripTrackers", true).toBool()) {
+                LPWSTR uri = nullptr;
+                args->get_Uri(&uri);
+                const QUrl u(take(uri));
+                if (hasTrackers(u)) {
+                    args->put_Cancel(TRUE);
+                    const std::wstring clean = w(stripTrackers(u).toString(QUrl::FullyEncoded));
+                    ComPtr<ICoreWebView2> core(wv);
+                    QTimer::singleShot(0, self.data(), [core, clean] { core->Navigate(clean.c_str()); });
+                    return S_OK;
+                }
+            }
             self->m_loading = true;
             self->m_blocked = 0;
             emit self->blockedCountChanged(0);
@@ -165,6 +181,19 @@ void WebView::wireEvents() {
             // Per-site remembered zoom
             const double z = SiteStore::instance()->zoom(self->pageHost());
             if (!qFuzzyCompare(z, self->zoom())) self->m_controller->put_ZoomFactor(z);
+            return S_OK;
+        }).get(), &tok);
+
+    // Notification prompts: denied automatically unless the user turned that off (Settings › Privacy).
+    m_core->add_PermissionRequested(cb<ICoreWebView2PermissionRequestedEventHandler>(
+        [self](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) -> HRESULT {
+            if (!self) return S_OK;
+            COREWEBVIEW2_PERMISSION_KIND kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+            args->get_PermissionKind(&kind);
+            if (kind == COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS && Database::setting("privacy.blockNotifications", true).toBool()) {
+                args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+                emit self->notificationBlocked();
+            }
             return S_OK;
         }).get(), &tok);
 
@@ -496,6 +525,12 @@ void WebView::trySuspend() {
             }
             return S_OK;
         }).get());
+}
+
+void WebView::setMemoryTargetLow(bool low) {
+    m_lowMemory = low;
+    if (auto w19 = m_core.as<ICoreWebView2_19>())
+        w19->put_MemoryUsageTargetLevel(low ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
 }
 
 void WebView::resume() {

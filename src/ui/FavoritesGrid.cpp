@@ -150,6 +150,13 @@ void FavoritesGrid::layoutTiles() {
     }
 }
 
+QList<QPair<QString, QRect>> FavoritesGrid::tileRects() const {
+    QList<QPair<QString, QRect>> out;
+    for (auto* t : m_tiles)
+        if (t->isVisible()) out.push_back({t->item().id, QRect(t->mapToGlobal(QPoint(0, 0)), t->size())});
+    return out;
+}
+
 int FavoritesGrid::indexAt(const QPoint& p) const {
     // Insertion index = nearest tile centre (works across rows and for the short last row).
     int best = int(m_tiles.size());

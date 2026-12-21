@@ -17,6 +17,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
+# Commit the build came from (CI passes -DSB_COMMIT=<sha>); the update notifier compares it with the latest release.
+set(SB_COMMIT "" CACHE STRING "Source commit of this build")
+
 option(SB_WEBVIEW2_STATIC_LOADER "MSVC only: link WebView2LoaderStatic.lib instead of shipping WebView2Loader.dll" OFF)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Network Sql)
@@ -44,11 +47,12 @@ endif()
 target_compile_definitions(SearchBrowser PRIVATE
   UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
   QT_NO_KEYWORDS_FOR_SIGNALS_ONLY
-  SB_VERSION="${PROJECT_VERSION}")
+  SB_VERSION="${PROJECT_VERSION}"
+  SB_COMMIT="${SB_COMMIT}")
 
 target_link_libraries(SearchBrowser PRIVATE
   Qt6::Widgets Qt6::Network Qt6::Sql
-  dwmapi ole32 oleaut32 shlwapi shell32 uuid version advapi32)
+  dwmapi ole32 oleaut32 shlwapi shell32 uuid version advapi32 crypt32 psapi)
 
 if(SB_WEBVIEW2_STATIC_LOADER AND MSVC)
   target_compile_definitions(SearchBrowser PRIVATE SB_WEBVIEW2_STATIC=1)

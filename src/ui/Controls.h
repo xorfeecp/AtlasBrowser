@@ -51,6 +51,7 @@ class WindowControls : public QWidget {
 public:
     explicit WindowControls(QWidget* window, QWidget* parent = nullptr);
     void sync();   // update the maximise/restore glyph
+    void setButtonHeight(int h);   // 34px normally, 28px in the Zen strip
 private:
     QWidget* m_window;
     QToolButton* m_max;

@@ -27,6 +27,9 @@
 #include <QSet>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QLineEdit>
+#include <QKeyEvent>
+#include <memory>
 
 namespace sb {
 
@@ -88,6 +91,17 @@ public:
                 p->fillPath(path.translated(0, 0.5), QColor(17, 19, 24, 16));
             }
             p->fillPath(path, active ? th->selected() : th->hover());
+            const double prog = idx.data(RoleProgress).toDouble();
+            if (active && prog > 0.005 && !compact) {      // scroll progress: soft accent fill from the left
+                p->save();
+                p->setClipPath(path);
+                QColor a = th->accent();
+                a.setAlpha(th->dark() ? 46 : 22);
+                p->fillRect(QRectF(r.left(), r.top(), r.width() * std::min(1.0, prog), r.height()), a);
+                a.setAlpha(150);
+                p->fillRect(QRectF(r.left(), r.bottom() - 1.5, r.width() * std::min(1.0, prog), 2), a);
+                p->restore();
+            }
             if (active) { p->setPen(QPen(th->hairline(), 1)); p->drawPath(path); }
         }
 
@@ -243,7 +257,7 @@ SidebarTree::SidebarTree(QWidget* parent) : QTreeWidget(parent) {
 }
 
 void SidebarTree::showPreview() {
-    if (!m_previewIdx.isValid() || !underMouse() || QApplication::activePopupWidget() || QApplication::mouseButtons()) return;
+    if (!s_previewsEnabled || !m_previewIdx.isValid() || !underMouse() || QApplication::activePopupWidget() || QApplication::mouseButtons()) return;
     if (!m_preview) m_preview = new TabPreviewCard;
     QStringList state;
     if (m_previewIdx.data(RolePlaying).toBool()) state << (m_previewIdx.data(RoleMuted).toBool() ? tr("Muted") : tr("Playing audio"));
@@ -326,8 +340,11 @@ void SidebarTree::startDrag(Qt::DropActions) {
     drag->setMimeData(mime);
     drag->setPixmap(item->icon(0).pixmap(24, 24));
     if (kind == KindTab) emit tabDragStarted(item->data(0, RoleId).toString());
-    drag->exec(Qt::MoveAction);
+    const Qt::DropAction act = drag->exec(Qt::MoveAction);
     if (kind == KindTab) emit tabDragFinished();
+    // Dropped outside every window of the app: tear the tab off into a new window.
+    if (kind == KindTab && act == Qt::IgnoreAction && !QApplication::topLevelAt(QCursor::pos()))
+        emit tabDraggedOut(item->data(0, RoleId).toString());
 }
 
 void SidebarTree::dragEnterEvent(QDragEnterEvent* e) {
@@ -458,6 +475,10 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     });
     connect(m_tree, &SidebarTree::tabDragStarted, this, &Sidebar::tabDragStarted);
     connect(m_tree, &SidebarTree::tabDragFinished, this, &Sidebar::tabDragFinished);
+    connect(m_tree, &SidebarTree::tabDraggedOut, this, &Sidebar::tabDraggedOut);
+    connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* it) {
+        if (it && it->data(0, RoleKind).toInt() == KindTab) startRename(it->data(0, RoleId).toString());
+    });
     connect(m_tree, &QTreeWidget::itemExpanded, this, [](QTreeWidgetItem* it) {
         if (it->data(0, RoleKind).toInt() == KindFolder) {
             PinFolder f = Workspace::instance()->folder(it->data(0, RoleId).toString());
@@ -504,6 +525,17 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_dots->setSpacing(6);
     sb->addLayout(m_dots);
     m_spaceBar->hide();   // Spaces stay reachable from the palette; the footer is now the account / profile switcher
+    m_updatePill = new QPushButton(Theme::instance()->glyph(Theme::Download, 14, QColor("#4F46E5")), tr("  Update Ready"), this);
+    m_updatePill->setObjectName("UpdatePill");
+    m_updatePill->setCursor(Qt::PointingHandCursor);
+    m_updatePill->setFocusPolicy(Qt::NoFocus);
+    m_updatePill->setFont(Theme::instance()->uiFont(12, QFont::Medium));
+    m_updatePill->setStyleSheet("QPushButton#UpdatePill{background:#EEF2FF;color:#4338CA;border:1px solid #E0E7FF;"
+                                "border-radius:14px;padding:5px 12px;text-align:left;margin:0 10px;}"
+                                "QPushButton#UpdatePill:hover{background:#E0E7FF;}");
+    m_updatePill->hide();
+    connect(m_updatePill, &QPushButton::clicked, this, &Sidebar::updateClicked);
+    m_root->addWidget(m_updatePill);
     m_account = new AccountBar(this);
     m_root->addSpacing(2);
     m_root->addWidget(m_account);
@@ -514,6 +546,89 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     connect(Workspace::instance(), &Workspace::currentSpaceChanged, this, &Sidebar::buildSpaces);
     connect(Theme::instance(), &Theme::changed, this, &Sidebar::buildSpaces);
     buildSpaces();
+}
+
+void Sidebar::setTabProgress(const QString& tabId, double prog) {
+    QTreeWidgetItemIterator it(m_tree);
+    while (*it) {
+        if ((*it)->data(0, RoleKind).toInt() == KindTab && (*it)->data(0, RoleId).toString() == tabId) {
+            (*it)->setData(0, RoleProgress, prog);
+            return;
+        }
+        ++it;
+    }
+}
+
+QList<SlotTarget> Sidebar::slotTargets() const {
+    QList<SlotTarget> out;
+    if (!isVisible()) return out;
+    if (m_favs && m_favs->isVisible())
+        for (const auto& [id, rect] : m_favs->tileRects()) out.push_back({SlotTarget::Favorite, id, rect});
+    QTreeWidgetItemIterator it(m_tree);
+    const QRect vp(m_tree->viewport()->mapToGlobal(QPoint(0, 0)), m_tree->viewport()->size());
+    while (*it) {
+        QTreeWidgetItem* item = *it;
+        ++it;
+        const int kind = item->data(0, RoleKind).toInt();
+        if (kind != KindTab && kind != KindNewTab) continue;
+        bool hidden = false;
+        for (auto* p = item->parent(); p; p = p->parent()) if (!p->isExpanded()) hidden = true;
+        if (hidden || item->isHidden()) continue;
+        const QRect r = m_tree->visualItemRect(item);
+        if (r.isEmpty()) continue;
+        const QRect g(m_tree->viewport()->mapToGlobal(r.topLeft()), r.size());
+        if (!vp.intersects(g)) continue;
+        out.push_back({kind == KindTab ? SlotTarget::Tab : SlotTarget::NewTab,
+                       kind == KindTab ? item->data(0, RoleId).toString() : QString(), g});
+    }
+    return out;
+}
+
+void Sidebar::setUpdateAvailable(const QString& version) {
+    if (!m_updatePill) return;
+    m_updatePill->setVisible(!version.isEmpty());
+    m_updatePill->setToolTip(version.isEmpty() ? QString() : tr("A new build is ready: %1 · click to download").arg(version));
+}
+
+// Double-click a tab: inline rename editor over the row (Enter saves, Esc cancels, empty restores the page title).
+void Sidebar::startRename(const QString& tabId) {
+    QTreeWidgetItem* target = nullptr;
+    QTreeWidgetItemIterator it(m_tree);
+    while (*it) {
+        if ((*it)->data(0, RoleKind).toInt() == KindTab && (*it)->data(0, RoleId).toString() == tabId) { target = *it; break; }
+        ++it;
+    }
+    if (!target) return;
+    if (m_renameEdit) m_renameEdit->deleteLater();
+    auto* th = Theme::instance();
+    auto* e = new QLineEdit(m_tree->viewport());
+    m_renameEdit = e;
+    e->setText(target->text(0));
+    e->setFont(th->uiFont(13, QFont::DemiBold));
+    e->setStyleSheet(QString("QLineEdit{background:%1;border:1px solid %2;border-radius:8px;padding:0 8px 0 32px;}")
+                         .arg(th->surface().name(), th->accent().name()));
+    e->setGeometry(m_tree->visualItemRect(target).adjusted(2, 1, -2, -1));
+    e->selectAll();
+    e->show();
+    e->setFocus();
+    auto done = std::make_shared<bool>(false);
+    connect(e, &QLineEdit::returnPressed, this, [this, e, tabId, done] {
+        if (*done) return;
+        *done = true;
+        emit renameTab(tabId, e->text().trimmed());
+        e->deleteLater();
+    });
+    connect(e, &QLineEdit::editingFinished, this, [e, done] { if (!*done) { *done = true; e->deleteLater(); } });
+    e->installEventFilter(this);
+}
+
+bool Sidebar::eventFilter(QObject* o, QEvent* e) {
+    if (o == m_renameEdit && e->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+        m_renameEdit->deleteLater();      // cancel: editingFinished only closes the editor, it never renames
+        return true;
+    }
+    if (o == m_renameEdit && e->type() == QEvent::FocusOut) m_renameEdit->deleteLater();   // clicked elsewhere: cancel
+    return QWidget::eventFilter(o, e);
 }
 
 void Sidebar::openAccountSwitcher() { if (m_account) m_account->openPopover(); }
@@ -777,7 +892,8 @@ void Sidebar::rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active) {
             ti->setData(0, RolePlaying, t->isPlayingAudio());
             ti->setData(0, RoleMuted, t->view() && t->view()->isMuted());
             ti->setData(0, RoleSuspended, t->isSuspended() || (!t->view() && !t->isBlank()));
-            ti->setData(0, RoleUrl, t->url().toDisplayString());   // shown by the hover preview card (no plain tooltip)
+            ti->setData(0, RoleUrl, t->url().toDisplayString());
+            ti->setData(0, RoleProgress, t->scrollProgress());   // shown by the hover preview card (no plain tooltip)
             ti->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
         }
         for (const auto& g : ws->groups(spaceId)) groupItems.value(g.id)->setExpanded(!g.collapsed);
@@ -795,7 +911,10 @@ void Sidebar::onItemClicked(QTreeWidgetItem* item, int) {
     const bool newTab = QApplication::keyboardModifiers() & Qt::ControlModifier;
     switch (kind) {
     case KindPin: emit openPin(item->data(0, RoleId).toString(), newTab); break;
-    case KindTab: emit activateTab(item->data(0, RoleId).toString()); break;
+    case KindTab:
+        if (item->data(0, RoleActive).toBool()) emit scrollTopRequested(item->data(0, RoleId).toString());   // already active: back to top
+        else emit activateTab(item->data(0, RoleId).toString());
+        break;
     case KindNewTab: emit Sidebar::newTab(); break;
     case KindFeedItem:
         emit openFeedItem(item->data(0, RoleId).toLongLong(), item->data(0, Qt::UserRole + 50).toString());

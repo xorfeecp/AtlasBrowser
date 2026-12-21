@@ -1,4 +1,7 @@
 #include "core/Engine.h"
+#include <QSet>
+#include <windows.h>
+#include <psapi.h>
 #include <QDir>
 #include <QStandardPaths>
 #include <QCoreApplication>
@@ -118,7 +121,9 @@ void Engine::withEnvironment(const QString& profileId, EnvCallback callback) {
     st.creating = true;
 
     // Lean defaults: no background networking chatter, overlay scrollbars.
-    QString args = "--disable-background-networking --enable-features=OverlayScrollbar,msOverlayScrollbarWinStyle";
+    // WindowsScrollingPersonality + smooth scrolling: wheel / touchpad scrolling animates like Edge's Fluent scroller.
+    QString args = "--disable-background-networking --enable-smooth-scrolling "
+                   "--enable-features=OverlayScrollbar,msOverlayScrollbarWinStyle,WindowsScrollingPersonality";
     if (!m_extraArgs.isEmpty()) args += ' ' + m_extraArgs;
 
     auto opts = ComPtr<ICoreWebView2EnvironmentOptions>::attach(new EnvOptions(w(args), m_extensions));
@@ -145,6 +150,34 @@ void Engine::withEnvironment(const QString& profileId, EnvCallback callback) {
         st.creating = false;
         st.waiting.clear();
     }
+}
+
+quint64 Engine::memoryUsageBytes() const {
+    QSet<DWORD> pids{GetCurrentProcessId()};
+    for (auto it = m_envs.cbegin(); it != m_envs.cend(); ++it) {
+        auto env8 = it->env.as<ICoreWebView2Environment8>();
+        if (!env8) continue;
+        ComPtr<ICoreWebView2ProcessInfoCollection> list;
+        if (FAILED(env8->GetProcessInfos(list.put())) || !list) continue;
+        UINT32 n = 0;
+        list->get_Count(&n);
+        for (UINT32 i = 0; i < n; ++i) {
+            ComPtr<ICoreWebView2ProcessInfo> info;
+            INT32 pid = 0;
+            if (SUCCEEDED(list->GetValueAtIndex(i, info.put())) && info && SUCCEEDED(info->get_ProcessId(&pid)) && pid > 0)
+                pids.insert(DWORD(pid));
+        }
+    }
+    quint64 total = 0;
+    for (DWORD pid : pids) {
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!h) continue;
+        PROCESS_MEMORY_COUNTERS_EX pmc{};
+        pmc.cb = sizeof pmc;
+        if (GetProcessMemoryInfo(h, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc)) total += pmc.PrivateUsage;
+        CloseHandle(h);
+    }
+    return total;
 }
 
 } // namespace sb

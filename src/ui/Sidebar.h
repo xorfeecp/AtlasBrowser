@@ -21,7 +21,14 @@ class AccountBar;
 enum ItemKind { KindSection = 1, KindFolder, KindPin, KindFeedItem, KindGroup, KindTab, KindNewTab };
 enum ItemRole {
     RoleKind = Qt::UserRole + 1, RoleId, RoleBadge, RolePlaying, RoleColor, RoleSuspended,
-    RoleUnread, RoleActive, RoleMuted
+    RoleUnread, RoleActive, RoleMuted, RoleProgress = Qt::UserRole + 52
+};
+
+// One Ctrl-hold badge target: favourite tile, tab row or the "+ New Tab" row, in visual order.
+struct SlotTarget {
+    enum Kind { Favorite, Tab, NewTab } kind;
+    QString id;
+    QRect global;
 };
 
 // Tree with drag support: tabs can be dragged onto Pins/folders (to pin),
@@ -40,6 +47,7 @@ signals:
     void tabDroppedOnGroup(const QString& tabId, const QString& groupId);  // empty = ungroup
     void pinDroppedOnFolder(const QString& pinId, const QString& folderId);
     void closeClicked(QTreeWidgetItem* item);
+    void tabDraggedOut(const QString& tabId);       // dropped outside the window: open it in a new window
 
 protected:
     void startDrag(Qt::DropActions) override;
@@ -54,6 +62,9 @@ protected:
 private:
     void showPreview();
     void hidePreview();
+public:
+    static inline bool s_previewsEnabled = true;  // off in Zen mode
+private:
     bool m_compact = false;
     QTimer* m_previewTimer = nullptr;      // 350ms hover -> tab preview card
     QWidget* m_preview = nullptr;
@@ -81,6 +92,13 @@ public:
     // Collapsible Bookmarks drawer under the favourites (Ctrl+Shift+B / header bookmark button).
     void setBookmarksOpen(bool open);
     bool bookmarksOpen() const { return m_bookmarksOpen; }
+
+    // Scroll progress of a tab (0..1): repaints just that row's fill.
+    void setTabProgress(const QString& tabId, double p);
+    // Visual order of favourites, tab rows and "+ New Tab" (global rects), for Ctrl-hold badges and Ctrl+1..9.
+    QList<SlotTarget> slotTargets() const;
+    void setUpdateAvailable(const QString& version);  // shows the "Update Ready" pill in the footer (empty = hide)
+    void startRename(const QString& tabId);
 
     // Rebuild from Workspace + the current Space's open tabs.
     void rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active);
@@ -111,6 +129,13 @@ signals:
     void favoriteToTab(const QString& pinId);
     void tabToFavorite(const QString& tabId);
     void bookmarksToggled(bool open);
+    void renameTab(const QString& tabId, const QString& title);
+    void scrollTopRequested(const QString& tabId);     // click on the tab that is already active
+    void tabDraggedOut(const QString& tabId);
+    void updateClicked();
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     void buildFavorites(const QString& spaceId, const QList<BrowserTab*>& tabs);
@@ -148,6 +173,8 @@ private:
     QHBoxLayout* m_dots = nullptr;
     QStringList m_expandedState;
     bool m_bookmarksOpen = true;
+    QPushButton* m_updatePill = nullptr;
+    QPointer<QWidget> m_renameEdit;
 
 };
 

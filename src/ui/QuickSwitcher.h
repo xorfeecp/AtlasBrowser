@@ -6,6 +6,8 @@
 #include <QTimer>
 #include <QWidget>
 
+class QLabel;
+
 namespace sb {
 
 // Results list shared by the omnibox popup and the Ctrl+K quick switcher.
@@ -24,6 +26,27 @@ private:
     bool m_sections = false;
 };
 
+// Tab-to-Search: typing a site keyword (youtube, amazon, github, wikipedia, reddit, google) and pressing Tab turns the
+// field into a scoped "Search YouTube:" pill. Backspace on an empty field (or Esc) leaves the scope.
+class TabToSearch : public QObject {
+    Q_OBJECT
+public:
+    explicit TabToSearch(QLineEdit* edit);
+    bool active() const { return !m_name.isEmpty(); }
+    QString name() const { return m_name; }
+    QUrl url(const QString& query) const;
+    void clear();
+    static bool lookup(const QString& keyword, QString* name, QString* tpl);
+signals:
+    void scopeChanged(bool active);
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override;
+private:
+    QLineEdit* m_edit;
+    QLabel* m_pill = nullptr;
+    QString m_name, m_tpl, m_placeholder;
+};
+
 // The address field. Lives in the sidebar (side-tabs mode) or the top bar.
 class Omnibox : public QLineEdit {
     Q_OBJECT
@@ -38,6 +61,8 @@ signals:
     void boostClicked();
     void readerClicked();
     void paletteRequested();     // a click on the idle domain pill opens the Ctrl+K palette
+    void copyCleanClicked();     // Copy Clean Link (Ctrl+Shift+C)
+    void qrClicked();            // QR code popover for the current page
 
 protected:
     void keyPressEvent(QKeyEvent*) override;
@@ -59,6 +84,9 @@ private:
     QAction* m_lock = nullptr;
     QAction* m_boost = nullptr;
     QAction* m_reader = nullptr;
+    QAction* m_copy = nullptr;
+    QAction* m_qr = nullptr;
+    TabToSearch* m_scope = nullptr;
 };
 
 // Centered Ctrl+K modal.
@@ -87,6 +115,7 @@ private:
     QTimer m_debounce;
     QStringList m_suggestions;
     OpenTabsProvider m_tabs;
+    TabToSearch* m_scope = nullptr;
 };
 
 } // namespace sb

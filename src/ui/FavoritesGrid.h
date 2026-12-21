@@ -24,6 +24,8 @@ public:
     void setItems(const QList<FavItem>& items);
     void setRail(bool on) { if (m_rail != on) { m_rail = on; setItems(m_items); } }
     int heightForCount() const { return m_geom.totalHeight(); }
+    // (favourite id, tile rect in global coordinates) in grid order: used by the Ctrl-hold number badges.
+    QList<QPair<QString, QRect>> tileRects() const;
 
 signals:
     void openRequested(const QString& id, bool newTab);

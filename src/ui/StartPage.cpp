@@ -299,6 +299,14 @@ void StartPage::paintEvent(QPaintEvent*) {
         const QPixmap s = m_wallPix.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
         p.drawPixmap((width() - s.width()) / 2, (height() - s.height()) / 2, s);
         p.fillRect(r, QColor(255, 255, 255, 70));
+    } else if (key.startsWith("grad:")) {             // Settings › Appearance: two-colour pastel gradient
+        const QStringList c = key.mid(5).split(',');
+        if (c.size() == 2 && QColor::isValidColorName(c[0]) && QColor::isValidColorName(c[1])) {
+            QLinearGradient g(r.topLeft(), r.bottomRight());
+            g.setColorAt(0, QColor(c[0]));
+            g.setColorAt(1, QColor(c[1]));
+            p.fillRect(r, g);
+        }
     } else if (key == "dawn") {
         blob({r.width() * 0.15, r.height() * 0.85}, R * 0.6, QColor(253, 222, 206, 200));
         blob({r.width() * 0.85, r.height() * 0.2}, R * 0.55, QColor(226, 214, 246, 200));

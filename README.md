@@ -125,7 +125,19 @@ These shortcuts work even while a web page has focus. They are routed through We
 | Ctrl+J | Downloads |
 | Ctrl+Shift+R | Reader Mode |
 | Ctrl+Shift+H | Zap Element (in picker: Ctrl+Z undo, Esc done) |
-| Ctrl+Shift+U | Restore zapped elements on this site |
+| Ctrl+Shift+U | Hidden Elements manager: hover a row to preview, Restore one, Undo Last, Restore All |
+| Ctrl+Z | Undo the last zap or accidental unpin (within 20 s; otherwise the page's own undo) |
+| Ctrl+Shift+M | Normal ↔ Ultra-Low RAM Minimalistic (Zen) Mode |
+| Ctrl+E | AI side panel (ChatGPT / Claude / Gemini, 320–520 px) |
+| Ctrl+Shift+C | Copy Clean Link (strips utm_*, si, fbclid, gclid) |
+| Ctrl+Shift+N | New Private (Guest) window, in memory |
+| Ctrl+Shift+I / F12 | DevTools |
+| Ctrl+U | View page source |
+| Hold Ctrl | Number badges on favourites / tabs (1–8) and "+ New Tab" (9) |
+| Alt+1…5 | Switch Space / profile |
+| Type `youtube` + Tab | Tab-to-Search pill in Ctrl+K / Ctrl+L (youtube, amazon, github, wikipedia, reddit, google) |
+| Double-click a tab | Rename it inline · click the active tab to scroll back to the top |
+| Middle-click / Ctrl+click a link | Open it as a lazy background tab (0 MB until you open it) |
 | Ctrl+Shift+Y | Capture (visible / region / full page) |
 | Ctrl+Shift+P | Picture-in-Picture |
 | Ctrl+M | Mute / unmute tab |
@@ -135,9 +147,9 @@ These shortcuts work even while a web page has focus. They are routed through We
 | Hold or right-click ← / → | Back / forward history list |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom (remembered per site) |
 | Ctrl+D | Pin tab |
-| Ctrl+1…9 | Go to favourite / tab 1…9 |
+| Ctrl+1…8 | Go to favourite / tab 1…8 (sidebar order) |
+| Ctrl+9 | New Tab |
 | Ctrl+Alt+1…9 | Switch Space |
-| F12 | DevTools |
 | Ctrl+, | Settings |
 
 **Address bar commands.** Type `>` followed by a command, for example:
@@ -185,6 +197,15 @@ These shortcuts work even while a web page has focus. They are routed through We
 | Arc importer | Reads `StorableSidebar.json` (found automatically under `%LOCALAPPDATA%\Packages\TheBrowserCompany.Arc_*`). Imports spaces, colours, profiles, pinned tabs, folders and favourites; `StorableArchive.json` → bookmarks | Arc's format is undocumented, so unusual items are flattened into folders |
 | Other importers | Chrome / Edge / Brave bookmarks + history; Firefox `places.sqlite` (each read from a copy, so the other browser can stay open) | |
 | One-click Firefox import | See section 7 below | |
+| Normal / Minimalistic (Zen) Mode | Ctrl+Shift+M, the header "Zen" pill or the palette. Zen: 0 px sidebar, 28 px strip with a centred domain pill and a live RAM badge ("Zen • 58 MB": own process + every WebView2 process via `ICoreWebView2Environment8::GetProcessInfos` + `GetProcessMemoryInfo`, every 5 s; click it to go back), 8 px left-edge frosted drawer. Background tabs `TrySuspend` on entry and 3 s after you leave them, `ICoreWebView2_19::MemoryUsageTargetLevel = LOW`, AI panel unloaded, RSS polling and hover previews off, `QPixmapCache::clear()` + `SetProcessWorkingSetSize(-1, -1)` | First run offers a Normal / Zen picker, then a one-time tip pill |
+| AI side panel | Ctrl+E: a right-hand WebView (same profile as the Space) with ChatGPT / Claude / Gemini pills, Open in Full Tab, drag the left edge for 320–520 px | Sign in once per profile |
+| Privacy | Notification permission requests are denied (`PermissionRequested`, toggle in Settings › Privacy); `utm_*`, `fbclid`, `gclid`, `mc_eid`… are stripped in `NavigationStarting` | |
+| Password vault | Per profile, encrypted with Windows DPAPI (`CryptProtectData`) in the browser database. Save / autofill pills on sign-in pages; CSV import (Chrome, Edge, Firefox, Bitwarden) and Firefox import | Fills the top-level page only (not cross-origin iframes) |
+| Space routing | Settings › Spaces & Profiles: `github.com -> Work` per line; matching links open in that Space | |
+| Appearance | Card (12 px) or Edge-to-Edge page frame; New Tab gradient presets (Sunset Blush, Morning Mist, Soft Sage, Lavender Dream, Pure Minimalist) or two hex colours | |
+| Keyboard Shortcuts | Settings › Keyboard Shortcuts: keycap table, click to record, reset per row or Reset All Defaults | |
+| Windows | Ctrl+Shift+N opens a Private (Guest) window process (`--private`); drag a tab out of the window to open it in a new window (`--window`). Neither saves the session | |
+| Update notifier | Checks the GitHub `latest` release (its notes carry the source commit) and shows "Update Ready" in the sidebar footer | Only in CI builds (`SB_COMMIT`) |
 | Mica | `DWMWA_SYSTEMBACKDROP_TYPE` + translucent sidebar. **Off by default**: turn it on in Settings → General | If the page area renders black with Mica on, turn it back off (a Qt translucency + native child window quirk on some GPUs) |
 
 ---
@@ -210,7 +231,7 @@ Shown on first run (if Firefox is detected) and available any time via `> import
 | Bookmarks & toolbar pins | `places.sqlite` → `moz_bookmarks` ⋈ `moz_places` | Bookmarks saved; `toolbar_____` items become Pinned Favorites |
 | History | `places.sqlite` → `moz_places` where `visit_count > 0` | Feeds history + omnibox autocomplete |
 | Active website sessions (cookies) | `cookies.sqlite` → `moz_cookies` | Injected into the Space's WebView2 profile via `ICoreWebView2CookieManager` (`CreateCookie` + `AddOrUpdateCookie`), cookies primed **before** the tabs load so sign-ins carry over |
-| Saved passwords & logins | `logins.json`, decrypted through Firefox's **NSS** (`nss3.dll`) | Written to Windows Credential Manager (`CredWriteW`, generic credentials) |
+| Saved passwords & logins | `logins.json`, decrypted through Firefox's **NSS** (`nss3.dll`) | Saved in the browser's DPAPI vault for the Space's profile (autofill), and to Windows Credential Manager |
 
 ### Why NSS for passwords, not a hand-rolled `key4.db` decryptor
 

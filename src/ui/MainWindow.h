@@ -2,6 +2,7 @@
 #include "core/ComUtil.h"
 #include "ui/Sidebar.h"
 #include "features/FirefoxImporter.h"
+#include "model/Workspace.h"
 #include <QHash>
 #include <QJsonObject>
 #include <QPointer>
@@ -15,6 +16,8 @@ class QHBoxLayout;
 class QLabel;
 class QToolButton;
 class QVariantAnimation;
+class QPushButton;
+class QAction;
 
 namespace sb {
 
@@ -34,12 +37,25 @@ class DownloadsPill;
 class WindowControls;
 class CornerOverlay;
 struct QuickEntry;
+class AiPanel;
+class HiddenElementsPopover;
+class CtrlBadges;
+class QrPopover;
+class ActionPill;
+class Updater;
 
 class MainWindow : public QWidget {
     Q_OBJECT
 public:
     MainWindow();
     ~MainWindow() override;
+
+    // Set by main() before the window is built: --private (Guest / InPrivate window, nothing saved) and
+    // --window (an extra window, e.g. a torn-off tab: no session restore / save, no welcome).
+    static inline bool s_privateWindow = false;
+    static inline bool s_ephemeral = false;
+    void setZenMode(bool on);
+    bool zenMode() const { return m_zen; }
 
     BrowserTab* newTab(const QUrl& url = {}, bool activate = true, bool inPrivate = false);
     void openUrl(const QUrl& url, bool inNewTab);
@@ -236,6 +252,63 @@ private:
     void showFloatDrawer();
     void hideFloatDrawer();
     QTimer m_toastTimer;
+
+    // ---- Normal / Ultra-Low RAM Minimalistic (Zen) mode, Ctrl+Shift+M
+    bool m_zen = false;
+    bool m_preZenDrawer = false, m_preZenTopTabs = false;
+    QPushButton* m_modePill = nullptr;       // header toggle pill
+    QWidget* m_zenCenter = nullptr;          // Zen strip: centred domain pill + RAM badge
+    QPushButton* m_zenDomain = nullptr;
+    QPushButton* m_ramBadge = nullptr;
+    QList<QWidget*> m_normalOnly;            // header widgets hidden in the Zen strip
+    QTimer m_ramTimer;
+    void updateRamBadge();
+    void zenSqueeze();                       // suspend background tabs, LOW memory target, trim caches + working set
+    void scheduleZenSuspend(BrowserTab* left);
+    void showModeTip();
+
+    // ---- AI side panel (Ctrl+E)
+    AiPanel* m_ai = nullptr;
+    void toggleAiPanel();
+
+    // ---- Hidden Elements manager (Ctrl+Shift+U) + Ctrl+Z undo of zaps / unpins
+    HiddenElementsPopover* m_hiddenPop = nullptr;
+    struct UndoItem { int kind = 0; QString host, selector; Pin pin; qint64 at = 0; };   // kind 0 = zap, 1 = unpin
+    QList<UndoItem> m_undo;
+    bool m_undoing = false;
+    bool undoLast(bool onlyRecent);
+
+    // ---- Ctrl held 300 ms: number badges on favourites / tabs
+    QTimer m_ctrlTimer;
+    qint64 m_ctrlSince = 0;
+    bool m_ctrlUsed = false;
+    CtrlBadges* m_badges = nullptr;
+    void pollCtrl();
+
+    // ---- Space routing rules ("github.com -> Work")
+    QString routedSpace(const QUrl& url) const;
+
+    // ---- Copy Clean Link, QR, zoom badge
+    QrPopover* m_qr = nullptr;
+    QToolButton* m_zoomBadge = nullptr;
+    void copyCleanLink();
+    void showQr();
+    void updateZoomBadge();
+
+    // ---- password vault pills
+    ActionPill* m_pwPill = nullptr;
+    QString m_lastPwOffer;
+    void offerFill(BrowserTab* tab);
+    void offerSave(BrowserTab* tab, const QString& user, const QString& pass);
+
+    // ---- windows, updates, shortcuts
+    void openNewWindow(const QStringList& args);
+    Updater* m_updater = nullptr;
+    QUrl m_updateUrl;
+    QHash<QString, QAction*> m_actionsById;
+    QHash<QString, QList<QKeySequence>> m_defaultKeys;
+    QList<QKeySequence> effectiveKeys(const QString& id) const;
+    void applyShortcutOverrides();
 };
 
 } // namespace sb

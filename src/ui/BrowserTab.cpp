@@ -46,6 +46,7 @@ void BrowserTab::init() {
 QUrl BrowserTab::url() const { return m_view && !m_view->url().isEmpty() ? m_view->url() : m_url; }
 
 QString BrowserTab::title() const {
+    if (!m_customTitle.isEmpty()) return m_customTitle;
     if (m_view && !m_view->title().isEmpty()) return m_view->title();
     if (!m_title.isEmpty()) return m_title;
     const QUrl u = url();

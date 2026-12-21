@@ -13,6 +13,7 @@
 #include <QScreen>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
+#include <QLabel>
 
 namespace sb {
 
@@ -151,6 +152,87 @@ void QuickList::step(int delta) {
     setCurrentRow(r);
 }
 
+// -------------------------------------------------------------- TabToSearch
+struct ScopedEngine { const char* key; const char* name; const char* tpl; };
+static const ScopedEngine kScoped[] = {
+    {"youtube", "YouTube", "https://www.youtube.com/results?search_query=%s"},
+    {"amazon", "Amazon", "https://www.amazon.com/s?k=%s"},
+    {"github", "GitHub", "https://github.com/search?q=%s&type=repositories"},
+    {"wikipedia", "Wikipedia", "https://en.wikipedia.org/wiki/Special:Search?search=%s"},
+    {"reddit", "Reddit", "https://www.reddit.com/search/?q=%s"},
+    {"google", "Google", "https://www.google.com/search?q=%s"},
+};
+
+bool TabToSearch::lookup(const QString& keyword, QString* name, QString* tpl) {
+    const QString k = keyword.trimmed().toLower();
+    if (k.size() < 2 || k.contains(' ')) return false;
+    const ScopedEngine* hit = nullptr;
+    int hits = 0;
+    for (const auto& e : kScoped) {
+        if (k == QLatin1String(e.key)) { hit = &e; hits = 1; break; }
+        if (QString::fromLatin1(e.key).startsWith(k)) { hit = &e; ++hits; }   // "yout" + Tab also works
+    }
+    if (hits != 1 || !hit) return false;
+    if (name) *name = QString::fromLatin1(hit->name);
+    if (tpl) *tpl = QString::fromLatin1(hit->tpl);
+    return true;
+}
+
+TabToSearch::TabToSearch(QLineEdit* edit) : QObject(edit), m_edit(edit) {
+    edit->installEventFilter(this);   // installed last, so it sees Tab before the palette's own filter
+}
+
+QUrl TabToSearch::url(const QString& query) const {
+    QString t = m_tpl;
+    return QUrl(t.replace("%s", QString::fromUtf8(QUrl::toPercentEncoding(query.trimmed()))));
+}
+
+void TabToSearch::clear() {
+    if (m_name.isEmpty()) return;
+    m_name.clear();
+    m_tpl.clear();
+    if (m_pill) m_pill->hide();
+    m_edit->setTextMargins(0, 0, 0, 0);
+    m_edit->setPlaceholderText(m_placeholder);
+    emit scopeChanged(false);
+}
+
+bool TabToSearch::eventFilter(QObject* o, QEvent* e) {
+    if (o != m_edit) return false;
+    if (e->type() == QEvent::FocusOut && active() && m_edit->text().isEmpty()) { clear(); return false; }
+    if (e->type() != QEvent::KeyPress) return false;
+    auto* k = static_cast<QKeyEvent*>(e);
+    if (!active() && k->key() == Qt::Key_Tab && k->modifiers() == Qt::NoModifier) {
+        QString name, tpl;
+        if (!lookup(m_edit->text(), &name, &tpl)) return false;
+        m_name = name;
+        m_tpl = tpl;
+        auto* th = Theme::instance();
+        if (!m_pill) {
+            m_pill = new QLabel(m_edit);
+            m_pill->setAttribute(Qt::WA_TransparentForMouseEvents);
+            m_pill->setStyleSheet(QString("QLabel{background:#EEF2FF;color:#4338CA;border:1px solid #E0E7FF;"
+                                          "border-radius:8px;padding:1px 8px;}"));
+        }
+        m_pill->setFont(th->uiFont(12, QFont::DemiBold));
+        m_pill->setText(tr("Search %1:").arg(name));
+        m_pill->adjustSize();
+        m_edit->setTextMargins(0, 0, 0, 0);
+        m_edit->clear();
+        const int x0 = std::max(6, int(m_edit->inputMethodQuery(Qt::ImCursorRectangle).toRectF().left()));
+        m_pill->move(x0, (m_edit->height() - m_pill->height()) / 2);
+        m_pill->show();
+        m_edit->setTextMargins(m_pill->width() + 6, 0, 0, 0);
+        m_placeholder = m_edit->placeholderText();
+        m_edit->setPlaceholderText(tr("Type to search %1").arg(name));
+        emit scopeChanged(true);
+        return true;
+    }
+    if (active() && k->key() == Qt::Key_Backspace && m_edit->text().isEmpty()) { clear(); return true; }
+    if (active() && k->key() == Qt::Key_Escape && m_edit->text().isEmpty()) { clear(); return true; }
+    return false;
+}
+
 // ------------------------------------------------------------------ Omnibox
 Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
     setObjectName("Omnibox");
@@ -166,6 +248,14 @@ Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
     m_boost->setToolTip(tr("Site Boosts (Ctrl+Shift+H)"));
     m_reader = addAction(th->glyph(Theme::Reading, 14, th->muted()), QLineEdit::TrailingPosition);
     m_reader->setToolTip(tr("Reader Mode (Ctrl+Shift+R)"));
+    m_copy = addAction(th->glyph(Theme::Link, 14, th->muted()), QLineEdit::TrailingPosition);
+    m_copy->setToolTip(tr("Copy Clean Link (Ctrl+Shift+C)"));
+    m_qr = addAction(th->glyph(Theme::Qr, 14, th->muted()), QLineEdit::TrailingPosition);
+    m_qr->setToolTip(tr("QR Code for this page"));
+    connect(m_copy, &QAction::triggered, this, &Omnibox::copyCleanClicked);
+    connect(m_qr, &QAction::triggered, this, &Omnibox::qrClicked);
+    m_scope = new TabToSearch(this);
+    connect(m_scope, &TabToSearch::scopeChanged, this, [this] { m_popupWin->hide(); });
     connect(m_boost, &QAction::triggered, this, &Omnibox::boostClicked);
     connect(m_reader, &QAction::triggered, this, &Omnibox::readerClicked);
     connect(m_lock, &QAction::triggered, this, &Omnibox::boostClicked);
@@ -173,6 +263,8 @@ Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
         auto* t = Theme::instance();
         m_boost->setIcon(t->glyph(Theme::Boost, 14, t->muted()));
         m_reader->setIcon(t->glyph(Theme::Reading, 14, t->muted()));
+        m_copy->setIcon(t->glyph(Theme::Link, 14, t->muted()));
+        m_qr->setIcon(t->glyph(Theme::Qr, 14, t->muted()));
         m_lock->setIcon(t->glyph(m_url.scheme() == "https" ? Theme::Lock : Theme::Globe, 14, t->muted()));
     });
 
@@ -207,6 +299,8 @@ void Omnibox::setCurrentUrl(const QUrl& url) {
     m_lock->setVisible(!url.isEmpty());
     m_boost->setVisible(url.scheme().startsWith("http"));
     m_reader->setVisible(url.scheme().startsWith("http"));
+    m_copy->setVisible(url.scheme().startsWith("http"));
+    m_qr->setVisible(url.scheme().startsWith("http"));
     if (!hasFocus()) {
         // Idle: show just the domain; focusing reveals the full address for editing.
         QString shown;
@@ -243,6 +337,7 @@ void Omnibox::focusInEvent(QFocusEvent* e) {
 
 void Omnibox::focusOutEvent(QFocusEvent* e) {
     QLineEdit::focusOutEvent(e);
+    m_scope->clear();
     m_popupWin->hide();
     setCurrentUrl(m_url);
 }
@@ -260,7 +355,7 @@ void Omnibox::positionPopup() {
 }
 
 void Omnibox::refresh() {
-    if (text().trimmed().isEmpty()) { m_popupWin->hide(); return; }
+    if (text().trimmed().isEmpty() || m_scope->active()) { m_popupWin->hide(); return; }
     m_list->setEntries(buildQuickEntries(text(), m_suggestions, m_tabs, true));
     if (!m_list->count()) { m_popupWin->hide(); return; }
     positionPopup();
@@ -269,6 +364,15 @@ void Omnibox::refresh() {
 }
 
 void Omnibox::activate(bool newTab) {
+    if (m_scope->active()) {                       // "Search YouTube: lofi" -> the site's own search page
+        if (text().trimmed().isEmpty()) return;
+        const QuickEntry se{QuickEntry::Go, text().trimmed(), {}, m_scope->url(text()).toString(), {}};
+        m_scope->clear();
+        m_popupWin->hide();
+        emit entryActivated(se, newTab);
+        clearFocus();
+        return;
+    }
     QuickEntry e = m_popupWin->isVisible() && m_list->currentRow() >= 0 ? m_list->entry(m_list->currentRow())
                                                                         : QuickEntry{};
     if (e.title.isEmpty()) {
@@ -341,6 +445,8 @@ CommandPalette::CommandPalette(QWidget* owner)
         refresh();
     });
     connect(m_edit, &QLineEdit::textEdited, this, [this] { m_suggestions.clear(); refresh(); m_debounce.start(); });
+    m_scope = new TabToSearch(m_edit);
+    connect(m_scope, &TabToSearch::scopeChanged, this, [this] { refresh(); });
 }
 
 void CommandPalette::showEvent(QShowEvent* e) {
@@ -353,6 +459,7 @@ void CommandPalette::hideEvent(QHideEvent* e) {
 }
 
 void CommandPalette::open(const QString& initial) {
+    if (m_scope) m_scope->clear();
     const QRect g = m_owner->window()->frameGeometry();
     m_edit->setText(initial);
     m_suggestions.clear();
@@ -366,6 +473,15 @@ void CommandPalette::open(const QString& initial) {
 }
 
 void CommandPalette::refresh() {
+    if (m_scope && m_scope->active()) {
+        const QString q = m_edit->text().trimmed();
+        QList<QuickEntry> one;
+        if (!q.isEmpty()) one << QuickEntry{QuickEntry::Go, tr("Search %1 for \"%2\"").arg(m_scope->name(), q), {}, m_scope->url(q).toString(),
+                                            Theme::instance()->glyph(Theme::Search, 16)};
+        m_list->setEntries(one);
+        fitToContent();
+        return;
+    }
     m_list->setEntries(buildQuickEntries(m_edit->text(), m_suggestions, m_tabs, true));
     fitToContent();
 }
@@ -397,6 +513,14 @@ bool CommandPalette::eventFilter(QObject* o, QEvent* e) {
         case Qt::Key_Tab: m_list->step(1); return true;
         case Qt::Key_Return:
         case Qt::Key_Enter: {
+            if (m_scope && m_scope->active()) {
+                if (m_edit->text().trimmed().isEmpty()) return true;
+                const QuickEntry se{QuickEntry::Go, m_edit->text().trimmed(), {}, m_scope->url(m_edit->text()).toString(), {}};
+                m_scope->clear();
+                hide();
+                emit entryActivated(se, k->modifiers() & Qt::AltModifier);
+                return true;
+            }
             QuickEntry entry = m_list->entry(m_list->currentRow());
             if (entry.title.isEmpty()) {
                 const auto r = Search::instance()->resolve(m_edit->text());

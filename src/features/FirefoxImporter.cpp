@@ -1,4 +1,6 @@
 #include "features/FirefoxImporter.h"
+#include "features/Vault.h"
+#include "model/Workspace.h"
 #include "features/Lz4.h"
 #include "core/WebView.h"
 #include "core/ComUtil.h"
@@ -381,7 +383,7 @@ ImportReport FirefoxImporter::run(const Detection& det, const Options& opts, con
         }
     }
 
-    // 4. Saved logins via NSS -> Windows Credential Manager
+    // 4. Saved logins via NSS -> the browser's DPAPI vault for this Space's profile (and Windows Credential Manager)
     if (opts.logins) {
         step(QObject::tr("Saved passwords…"), 80);
         bool locked = false;
@@ -391,7 +393,9 @@ ImportReport FirefoxImporter::run(const Detection& det, const Options& opts, con
         } else if (logins.isEmpty() && det.logins > 0 && firefoxInstallDir().isEmpty()) {
             rep.error = QObject::tr("Passwords were skipped: Firefox (nss3.dll) isn't installed to decrypt them.");
         } else {
-            rep.logins = saveLoginsToCredentialManager(logins);
+            const QString profile = Workspace::instance()->space(spaceId).profileId;
+            rep.logins = Vault::importLogins(logins, profile.isEmpty() ? Workspace::instance()->currentSpace().profileId : profile);
+            saveLoginsToCredentialManager(logins);
         }
     }
 

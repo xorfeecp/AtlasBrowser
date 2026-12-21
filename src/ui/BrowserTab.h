@@ -43,6 +43,12 @@ public:
     QString title() const;
     QIcon icon() const;
     void setRestoredState(const QUrl& url, const QString& title) { m_url = url; m_title = title; }
+    // Double-click rename in the sidebar: a custom title replaces the page title until cleared (empty).
+    QString customTitle() const { return m_customTitle; }
+    void setCustomTitle(const QString& t) { m_customTitle = t; emit changed(); }
+    // 0..1, reported by bootstrap.js while the page scrolls (drawn as a fill in the active tab card).
+    double scrollProgress() const { return m_scroll; }
+    void setScrollProgress(double p) { m_scroll = p; }
 
     WebView* view() const { return m_view; }
     WebView* ensureView();
@@ -73,6 +79,8 @@ private:
     QDateTime m_lastActive;
     QUrl m_url;
     QString m_title;
+    QString m_customTitle;
+    double m_scroll = 0;
     QPointer<WebView> m_view;
     QPointer<WebView> m_reader;
     QStackedLayout* m_stack = nullptr;

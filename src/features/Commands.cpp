@@ -13,7 +13,14 @@ Commands* Commands::instance() {
     return c;
 }
 
-void Commands::add(Command c) { m_all.push_back(std::move(c)); }
+void Commands::add(Command c) {
+    if (c.defaultShortcut.isEmpty()) c.defaultShortcut = c.shortcut;
+    m_all.push_back(std::move(c));
+}
+
+void Commands::setShortcut(const QString& id, const QKeySequence& k) {
+    for (auto& c : m_all) if (c.id == id) c.shortcut = k;
+}
 
 static int score(const Command& c, const QString& q) {
     if (q.isEmpty()) return 1;

@@ -137,4 +137,8 @@ void WindowControls::sync() {
     m_max->setIcon(Theme::instance()->glyph(m_window->isMaximized() ? Theme::Restore : Theme::Maximize, 12));
 }
 
+void WindowControls::setButtonHeight(int h) {
+    for (auto* b : findChildren<QToolButton*>()) b->setFixedSize(46, h);
+}
+
 } // namespace sb

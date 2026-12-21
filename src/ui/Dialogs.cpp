@@ -38,6 +38,14 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QToolButton>
+#include <QKeySequenceEdit>
+#include <QGridLayout>
+#include <memory>
+#include <QRegularExpressionValidator>
+#include <QPainter>
+#include <QPainterPath>
+#include "features/Commands.h"
+#include "features/Vault.h"
 #include <QVBoxLayout>
 
 namespace sb {
@@ -210,6 +218,49 @@ private:
     int m_count = 0;
 };
 
+// Keyboard shortcut drawn as keycaps: [Ctrl] + [Shift] + [M]. Click to record a new one.
+class Keycaps : public QWidget {
+public:
+    std::function<void()> onClick;
+    explicit Keycaps(QWidget* parent = nullptr) : QWidget(parent) { setCursor(Qt::PointingHandCursor); setFixedHeight(26); }
+    void setSequence(const QKeySequence& k) {
+        m_parts = k.isEmpty() ? QStringList{QObject::tr("Not set")} : k.toString(QKeySequence::NativeText).split('+', Qt::SkipEmptyParts);
+        if (!k.isEmpty() && k.toString(QKeySequence::NativeText).endsWith("++")) m_parts << "+";
+        m_empty = k.isEmpty();
+        QFont f = Theme::instance()->uiFont(11, QFont::DemiBold);
+        int w = 0;
+        for (const auto& p : m_parts) w += QFontMetrics(f).horizontalAdvance(p) + 16 + 6;
+        setFixedWidth(std::max(40, w));
+        update();
+    }
+protected:
+    void mousePressEvent(QMouseEvent*) override { if (onClick) onClick(); }
+    void paintEvent(QPaintEvent*) override {
+        auto* th = Theme::instance();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QFont f = th->uiFont(11, QFont::DemiBold);
+        p.setFont(f);
+        int x = 0;
+        for (const auto& part : m_parts) {
+            const int w = QFontMetrics(f).horizontalAdvance(part) + 16;
+            const QRectF r(x + 0.5, 1.5, w - 1, height() - 5);
+            QPainterPath path;
+            path.addRoundedRect(r, 6, 6);
+            if (!m_empty) p.fillPath(path.translated(0, 1.5), QColor("#E5E7EB"));       // keycap lip
+            p.fillPath(path, m_empty ? th->canvas() : th->surface());
+            p.setPen(QPen(th->hairline(), 1));
+            p.drawPath(path);
+            p.setPen(m_empty ? th->muted() : th->text());
+            p.drawText(r, Qt::AlignCenter, part);
+            x += w + 6;
+        }
+    }
+private:
+    QStringList m_parts;
+    bool m_empty = false;
+};
+
 QLabel* pageTitle(const QString& text, QWidget* parent) {
     auto* l = new QLabel(text, parent);
     l->setFont(Theme::instance()->headerFont(20, QFont::DemiBold));
@@ -265,6 +316,8 @@ SettingsDialog::SettingsDialog(QWidget* parent)
         {tr("Search"), Theme::Search, searchPage()},
         {tr("Privacy"), Theme::Shield, privacyPage()},
         {tr("Spaces & Profiles"), Theme::Folder, profilesPage()},
+        {tr("Appearance"), Theme::Star, appearancePage()},
+        {tr("Keyboard Shortcuts"), Theme::Keyboard, shortcutsPage()},
         {tr("Import Data"), Theme::Download, importPage()},
     };
     auto* group = new QButtonGroup(this);
@@ -400,6 +453,10 @@ QWidget* SettingsDialog::generalPage() {
             def->setText(tr("Open Default Apps"));
         });
         sys->row(tr("Default browser"), tr("Registers Search for links and .html files, then opens Windows Settings."), def);
+        auto* upd = new ToggleSwitch;
+        upd->setChecked(Database::setting("updates.check", true).toBool());
+        connect(upd, &QAbstractButton::toggled, this, [](bool on) { Database::setSetting("updates.check", on); });
+        sys->row(tr("Update notifier"), tr("Shows an “Update Ready” pill in the sidebar footer when GitHub has a newer build."), upd);
         v->addWidget(sys);
 
         auto* tr_ = new CardBox;
@@ -459,7 +516,55 @@ QWidget* SettingsDialog::privacyPage() {
         });
         connect(ab, &AdBlocker::listsUpdated, update, [update](int) { update->setText(tr("Updated")); });
         card->row(tr("Refresh filter lists"), {}, update);
+        auto* notif = new ToggleSwitch;
+        notif->setChecked(Database::setting("privacy.blockNotifications", true).toBool());
+        connect(notif, &QAbstractButton::toggled, this, [](bool on) { Database::setSetting("privacy.blockNotifications", on); });
+        card->row(tr("Block notification requests"), tr("Sites can't ask to send notifications; the request is denied automatically."), notif);
+        auto* strip = new ToggleSwitch;
+        strip->setChecked(Database::setting("privacy.stripTrackers", true).toBool());
+        connect(strip, &QAbstractButton::toggled, this, [](bool on) { Database::setSetting("privacy.stripTrackers", on); });
+        card->row(tr("Strip tracking parameters"), tr("Removes utm_*, fbclid, gclid and mc_eid from links before they load."), strip);
         v->addWidget(card);
+
+        // ---- password vault (per profile, DPAPI-encrypted)
+        auto* pw = new CardBox;
+        const QString profile = Workspace::instance()->currentSpace().profileId;
+        auto* countLbl = new QLabel;
+        countLbl->setFont(Theme::instance()->uiFont(12));
+        countLbl->setStyleSheet(QString("color:%1;").arg(Theme::instance()->muted().name()));
+        auto refreshCount = [countLbl, profile] {
+            countLbl->setText(tr("%n saved", nullptr, Vault::count(profile)));
+        };
+        refreshCount();
+        pw->row(tr("Saved passwords"), tr("Encrypted with Windows DPAPI for this profile (%1). Autofill and save prompts appear on sign-in pages.")
+                                           .arg(Workspace::instance()->currentSpace().name), countLbl);
+        auto* offer = new ToggleSwitch;
+        offer->setChecked(Database::setting("vault.offer", true).toBool());
+        connect(offer, &QAbstractButton::toggled, this, [](bool on) { Database::setSetting("vault.offer", on); });
+        pw->row(tr("Offer to save passwords"), {}, offer);
+        auto* btns = new QWidget;
+        auto* bl = new QHBoxLayout(btns);
+        bl->setContentsMargins(0, 0, 0, 0);
+        auto* imp = new QPushButton(tr("Import CSV…"));
+        auto* clr = new QPushButton(tr("Clear Vault"));
+        bl->addWidget(imp);
+        bl->addWidget(clr);
+        connect(imp, &QPushButton::clicked, this, [this, profile, refreshCount] {
+            const QString f = QFileDialog::getOpenFileName(this, tr("Import passwords (CSV from Chrome, Edge, Firefox or Bitwarden)"),
+                                                           QString(), tr("CSV files (*.csv)"), nullptr, QFileDialog::DontUseNativeDialog);
+            if (f.isEmpty()) return;
+            QString err;
+            const int n = Vault::importCsv(f, profile, &err);
+            CustomModalDialog::info(this, tr("Import Passwords"), n ? tr("Imported %n password(s) into the vault.", nullptr, n) : err);
+            refreshCount();
+        });
+        connect(clr, &QPushButton::clicked, this, [this, profile, refreshCount] {
+            if (!CustomModalDialog::question(this, tr("Clear Vault"), tr("Delete every saved password for this profile?"), tr("Delete"), true)) return;
+            Vault::clear(profile);
+            refreshCount();
+        });
+        pw->row(tr("Import or clear"), tr("Firefox passwords are imported from Settings › Import Data."), btns);
+        v->addWidget(pw);
 
         auto* eng = new CardBox;
         m_browserArgs = new QLineEdit(Database::setting("engine.args").toString());
@@ -542,6 +647,21 @@ QWidget* SettingsDialog::profilesPage() {
             if (!dir.isEmpty()) emit loadExtensionRequested(dir);
         });
         v->addWidget(card);
+
+        auto* routing = new CardBox;
+        auto* rules = new QPlainTextEdit(Database::setting("routing.rules").toString());
+        rules->setPlaceholderText("github.com -> Work\nyoutube.com -> Personal\nmail.google.com -> Work");
+        rules->setFixedHeight(96);
+        QFont mono("Cascadia Mono");
+        mono.setStyleHint(QFont::Monospace);
+        mono.setPixelSize(12);
+        rules->setFont(mono);
+        connect(rules, &QPlainTextEdit::textChanged, this, [rules] { Database::setSetting("routing.rules", rules->toPlainText()); });
+        QStringList names;
+        for (const auto& sp : Workspace::instance()->spaces()) names << sp.name;
+        routing->row(tr("Space routing rules"), tr("One rule per line: domain -> Space. Links to that site (and its subdomains) "
+                                                   "open in the named Space. Your Spaces: %1").arg(names.join(", ")), rules, true);
+        v->addWidget(routing);
         auto* note = new QLabel(tr("WebView2 can load unpacked Chrome extensions into the current tab's profile. "
                                    "It can't install from the Chrome Web Store."));
         note->setWordWrap(true);
@@ -573,6 +693,170 @@ QWidget* SettingsDialog::importPage() {
     });
 }
 
+QWidget* SettingsDialog::appearancePage() {
+    return pageShell(tr("Appearance"), [this](QVBoxLayout* v) {
+        auto* th = Theme::instance();
+        auto* frame = new CardBox;
+        auto* style = new SegmentedControl({tr("Card (12px)"), tr("Edge-to-Edge")});
+        style->setCurrentIndex(Database::setting("ui.edgeToEdge", false).toBool() ? 1 : 0);
+        connect(style, &SegmentedControl::currentIndexChanged, this, [](int i) { Database::setSetting("ui.edgeToEdge", i == 1); });
+        frame->row(tr("Page frame"), tr("Card floats the page in a 12px rounded card with an 8px gutter; Edge-to-Edge runs it to the window edges."), style);
+        v->addWidget(frame);
+
+        // ---- New Tab gradient: presets + two hex fields
+        auto* grad = new CardBox;
+        struct Preset { const char* name; const char* a; const char* b; };
+        static const Preset presets[] = {
+            {"Sunset Blush", "#FDE2E4", "#FFF1E6"}, {"Morning Mist", "#E0F2FE", "#F5F3FF"}, {"Soft Sage", "#E3F1E8", "#F7FBF2"},
+            {"Lavender Dream", "#EDE9FE", "#FCE7F3"}, {"Pure Minimalist", "#FFFFFF", "#F9FAFB"},
+        };
+        auto* swatches = new QWidget;
+        auto* sl = new QGridLayout(swatches);
+        sl->setContentsMargins(0, 0, 0, 0);
+        sl->setHorizontalSpacing(10);
+        sl->setVerticalSpacing(4);
+        const QString cur = Database::setting("newtab.wall").toString();
+        QString ca = "#FFFFFF", cb = "#F9FAFB";
+        if (cur.startsWith("grad:")) { const auto parts = cur.mid(5).split(','); if (parts.size() == 2) { ca = parts[0]; cb = parts[1]; } }
+        auto* hexA = new QLineEdit(ca);
+        auto* hexB = new QLineEdit(cb);
+        for (auto* e : {hexA, hexB}) {
+            e->setFixedWidth(96);
+            e->setValidator(new QRegularExpressionValidator(QRegularExpression("#[0-9A-Fa-f]{6}"), e));
+        }
+        auto* previewSw = new QLabel;
+        previewSw->setFixedSize(64, 36);
+        auto paint = [](QWidget* w, const QString& a, const QString& b, bool selected) {
+            w->setStyleSheet(QString("background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 %1,stop:1 %2);"
+                                     "border:%3;border-radius:10px;").arg(a, b, selected ? "2px solid #4F46E5" : "1px solid #E5E7EB"));
+        };
+        auto save = [hexA, hexB, previewSw, paint] {
+            if (!hexA->hasAcceptableInput() || !hexB->hasAcceptableInput()) return;
+            paint(previewSw, hexA->text(), hexB->text(), false);
+            Database::setSetting("newtab.wall", QString("grad:%1,%2").arg(hexA->text().toUpper(), hexB->text().toUpper()));
+        };
+        auto sws = std::make_shared<QList<QPushButton*>>();
+        for (int i = 0; i < 5; ++i) {
+            auto* b = new QPushButton;
+            b->setFixedSize(64, 40);
+            b->setCursor(Qt::PointingHandCursor);
+            b->setToolTip(QString::fromLatin1(presets[i].name));
+            paint(b, presets[i].a, presets[i].b, cur == QString("grad:%1,%2").arg(presets[i].a, presets[i].b));
+            auto* cap = new QLabel(QString::fromLatin1(presets[i].name));
+            cap->setFont(th->uiFont(11));
+            cap->setAlignment(Qt::AlignCenter);
+            cap->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
+            sl->addWidget(b, 0, i, Qt::AlignHCenter);
+            sl->addWidget(cap, 1, i, Qt::AlignHCenter);
+            *sws << b;
+            connect(b, &QPushButton::clicked, this, [=] {
+                hexA->setText(presets[i].a);
+                hexB->setText(presets[i].b);
+                for (int k = 0; k < sws->size(); ++k) paint((*sws)[k], presets[k].a, presets[k].b, k == i);
+                save();
+            });
+        }
+        grad->row(tr("New Tab gradient"), tr("A soft two-colour pastel wash behind new tabs."), swatches, true);
+        auto* hexRow = new QWidget;
+        auto* hr = new QHBoxLayout(hexRow);
+        hr->setContentsMargins(0, 0, 0, 0);
+        hr->setSpacing(8);
+        hr->addWidget(previewSw);
+        hr->addWidget(hexA);
+        auto* arrow = new QLabel("→");
+        arrow->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
+        hr->addWidget(arrow);
+        hr->addWidget(hexB);
+        paint(previewSw, ca, cb, false);
+        connect(hexA, &QLineEdit::textEdited, this, save);
+        connect(hexB, &QLineEdit::textEdited, this, save);
+        grad->row(tr("Custom colours"), tr("Two hex colours, top-left to bottom-right."), hexRow);
+        auto* clear = new QPushButton(tr("Use the plain wall"));
+        connect(clear, &QPushButton::clicked, this, [] { Database::setSetting("newtab.wall", QString()); });
+        grad->row(tr("No gradient"), tr("Back to the wall chosen in General."), clear);
+        v->addWidget(grad);
+    });
+}
+
+QWidget* SettingsDialog::shortcutsPage() {
+    return pageShell(tr("Keyboard Shortcuts"), [this](QVBoxLayout* v) {
+        auto* th = Theme::instance();
+        auto* top = new QHBoxLayout;
+        auto* hint = new QLabel(tr("Click a shortcut to record a new one. Backspace clears it."));
+        hint->setFont(th->uiFont(12));
+        hint->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
+        top->addWidget(hint, 1);
+        auto* resetAll = new QPushButton(tr("Reset All Defaults"));
+        top->addWidget(resetAll);
+        v->addLayout(top);
+        auto* card = new CardBox;
+        auto current = [](const Command& c) {
+            const QString ov = Database::setting("keys." + c.id).toString().trimmed();
+            if (ov.isEmpty()) return c.defaultShortcut;
+            if (ov == "none") return QKeySequence();
+            return QKeySequence(ov, QKeySequence::PortableText);
+        };
+        QList<std::function<void()>> refreshers;
+        auto cmds = Commands::instance()->all();
+        std::stable_sort(cmds.begin(), cmds.end(), [](const Command& a, const Command& b) { return a.title.localeAwareCompare(b.title) < 0; });
+        for (const Command& c : cmds) {
+            if (c.defaultShortcut.isEmpty() && Database::setting("keys." + c.id).toString().trimmed().isEmpty()) continue;
+            if (c.id.startsWith("goto-") || c.id.startsWith("space-") || c.id.startsWith("alt-space-")) continue;   // number rows: fixed
+            auto* box = new QWidget;
+            auto* bl = new QHBoxLayout(box);
+            bl->setContentsMargins(0, 0, 0, 0);
+            bl->setSpacing(6);
+            auto* caps = new Keycaps(box);
+            auto* edit = new QKeySequenceEdit(box);
+            edit->setFixedWidth(150);
+            edit->hide();
+            auto* reset = new QToolButton(box);
+            reset->setObjectName("Chrome");
+            reset->setIcon(th->glyph(Theme::Undo, 14, th->text2()));
+            reset->setFixedSize(26, 26);
+            reset->setToolTip(tr("Reset to default (%1)").arg(c.defaultShortcut.isEmpty() ? tr("none") : c.defaultShortcut.toString(QKeySequence::NativeText)));
+            bl->addWidget(caps);
+            bl->addWidget(edit);
+            bl->addWidget(reset);
+            const QString id = c.id;
+            const QKeySequence def = c.defaultShortcut;
+            auto refresh = [caps, reset, current, c] {
+                const QKeySequence k = current(c);
+                caps->setSequence(k);
+                reset->setVisible(k != c.defaultShortcut);
+            };
+            refresh();
+            refreshers << refresh;
+            caps->onClick = [caps, edit] { caps->hide(); edit->show(); edit->clear(); edit->setFocus(); };
+            connect(edit, &QKeySequenceEdit::editingFinished, this, [caps, edit, id, def, refresh] {
+                const QKeySequence k = edit->keySequence();
+                if (!k.isEmpty() && k[0].key() != Qt::Key_Escape) {      // Esc cancels recording
+                    const QKeySequence first(k[0]);
+                    if (first[0].key() == Qt::Key_Backspace && first[0].keyboardModifiers() == Qt::NoModifier)
+                        Database::setSetting("keys." + id, "none");
+                    else Database::setSetting("keys." + id, first == def ? QString() : first.toString(QKeySequence::PortableText));
+                }
+                edit->hide();
+                caps->show();
+                refresh();
+            });
+            connect(reset, &QToolButton::clicked, this, [id, refresh] { Database::setSetting("keys." + id, QString()); refresh(); });
+            card->row(c.title, {}, box);
+        }
+        connect(resetAll, &QPushButton::clicked, this, [refreshers] {
+            for (const auto& c : Commands::instance()->all()) Database::setSetting("keys." + c.id, QString());
+            for (const auto& r : refreshers) r();
+        });
+        v->addWidget(card);
+        auto* note = new QLabel(tr("Fixed: Ctrl+1…8 (favourites / tabs), Ctrl+9 (New Tab), Ctrl+Alt+1…9 (Spaces), Alt+1…5 (Spaces / "
+                                   "profiles), Ctrl+Z (undo the last zap or unpin), Esc."));
+        note->setWordWrap(true);
+        note->setFont(th->uiFont(12));
+        note->setStyleSheet(QString("color:%1;").arg(th->muted().name()));
+        v->addWidget(note);
+    });
+}
+
 // Live apply: called 250 ms after the last change.
 void SettingsDialog::apply() {
     if (m_loading) return;
@@ -588,7 +872,7 @@ void SettingsDialog::apply() {
     Database::setSetting("ui.letterFavicons", m_letters->isChecked());
     { static const char* walls[] = {"", "dawn", "mist", "sand", "sage"};
       const QString cur = Database::setting("newtab.wall", QString()).toString();
-      if (!(cur.startsWith("file:") && m_wall->currentIndex() == 0)) Database::setSetting("newtab.wall", QString::fromLatin1(walls[m_wall->currentIndex()])); }
+      if (!((cur.startsWith("file:") || cur.startsWith("grad:")) && m_wall->currentIndex() == 0)) Database::setSetting("newtab.wall", QString::fromLatin1(walls[m_wall->currentIndex()])); }
     static const int closeHours[] = {0, 12, 24};
     Database::setSetting("tabs.autoCloseHours", closeHours[m_autoClose->currentIndex()]);
     Database::setSetting("media.autoPip", m_autoPip->isChecked());

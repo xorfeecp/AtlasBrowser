@@ -14,6 +14,7 @@ class LiveFolderWorker : public QObject {
 public:
     explicit LiveFolderWorker(QObject* parent = nullptr);
     void start();
+    void stop() { m_timer.stop(); }          // Zen mode: no RSS polling
     void refresh(const QString& folderId);
     void refreshAll();
 

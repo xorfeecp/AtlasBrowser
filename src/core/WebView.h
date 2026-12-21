@@ -61,6 +61,9 @@ public:
     void setMuted(bool muted);
 
     bool isSuspended() const { return m_suspended; }
+    // Zen mode: ICoreWebView2_19 MemoryUsageTargetLevel LOW (remembered until the controller exists).
+    void setMemoryTargetLow(bool low);
+    bool memoryTargetLow() const { return m_lowMemory; }
     void trySuspend();
     void resume();
 
@@ -108,7 +111,8 @@ signals:
     void blockedCountChanged(int count);
     void suspendedChanged(bool suspended);
     void pageFocused();
-    void statusTextChanged(const QString& text);   // hovered link URL (empty = hide)
+    void statusTextChanged(const QString& text);
+    void notificationBlocked();                     // a site asked to show notifications and was denied   // hovered link URL (empty = hide)
     // Downloads (shown in the floating Downloads pill instead of Edge's default bubble)
     void downloadStarted(const QString& id, const QString& fileName, qint64 totalBytes);
     void downloadProgress(const QString& id, qint64 received, qint64 total);
@@ -143,6 +147,7 @@ private:
     bool m_loading = false, m_canBack = false, m_canForward = false;
     bool m_muted = false, m_playing = false, m_suspended = false;
     bool m_visible = true;
+    bool m_lowMemory = false;
     int m_radius = 0;   // >0 clips the native window with a region, which leaves unpainted corners
     int m_blocked = 0;
     int m_styleRevision = -1;

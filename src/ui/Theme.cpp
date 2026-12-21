@@ -214,6 +214,27 @@ void Theme::drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color
         poly({{13.5, 10}, {13.5, 13.5}, {10, 13.5}}); poly({{6, 13.5}, {2.5, 13.5}, {2.5, 10}}); break;
     case Link: p.drawRoundedRect(QRectF(1.8, 5.6, 7.2, 4.8), 2.4, 2.4); p.drawRoundedRect(QRectF(7, 5.6, 7.2, 4.8), 2.4, 2.4); break;
     case Text: poly({{3, 12.5}, {6.6, 3.5}, {10.2, 12.5}}); line(4.4, 9.5, 8.8, 9.5); line(11, 7, 13.5, 7); line(12.2, 7, 12.2, 12.5); break;
+    case Sparkle: {   // AI: four-point star + small star
+        QPainterPath st;
+        st.moveTo(7, 2); st.quadTo(7.6, 6.4, 12, 7); st.quadTo(7.6, 7.6, 7, 12); st.quadTo(6.4, 7.6, 2, 7); st.quadTo(6.4, 6.4, 7, 2);
+        p.drawPath(st);
+        line(12.5, 10.5, 12.5, 14); line(10.75, 12.25, 14.25, 12.25);
+        break;
+    }
+    case Key: p.drawEllipse(QRectF(2.5, 7.5, 5.5, 5.5)); line(7.2, 8.3, 13.2, 2.8); line(11.2, 4.6, 12.8, 6.2); line(9.6, 6.1, 10.8, 7.3); break;
+    case Qr:
+        p.drawRoundedRect(QRectF(2.5, 2.5, 4.5, 4.5), 1, 1); p.drawRoundedRect(QRectF(9, 2.5, 4.5, 4.5), 1, 1);
+        p.drawRoundedRect(QRectF(2.5, 9, 4.5, 4.5), 1, 1);
+        line(9.5, 9.5, 9.5, 10.2); line(12.8, 9.5, 12.8, 10.2); line(11.2, 11.4, 11.2, 12.1); line(9.5, 13.1, 9.5, 13.5); line(12.8, 13.1, 12.8, 13.5);
+        break;
+    case Undo: poly({{5.5, 3.5}, {2.5, 6.5}, {5.5, 9.5}}); { QPainterPath u; u.moveTo(2.5, 6.5); u.lineTo(9.5, 6.5);
+                 u.cubicTo(15, 6.5, 15, 13, 9.5, 13); u.lineTo(6, 13); p.drawPath(u); } break;
+    case Keyboard:
+        p.drawRoundedRect(QRectF(1.5, 4, 13, 8.5), 1.8, 1.8);
+        line(4, 6.8, 4.4, 6.8); line(6.6, 6.8, 7, 6.8); line(9.2, 6.8, 9.6, 6.8); line(11.8, 6.8, 12.2, 6.8); line(5, 9.8, 11, 9.8);
+        break;
+    case Leaf: { QPainterPath l; l.moveTo(3, 13); l.cubicTo(3, 5, 8, 2.5, 13.5, 2.5); l.cubicTo(13.5, 9, 10, 13, 3, 13); p.drawPath(l);
+                 line(3, 13, 9.5, 6.5); break; }
     }
     p.restore();
 }
@@ -299,6 +320,7 @@ QScrollBar:horizontal { height: 0; }
 #TopBar { background: %CANVAS%; }
 #ContentFrame { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: 12px; }
 #ContentFrame[split="true"] { background: transparent; border: none; }
+#ContentFrame[edge="true"] { border: none; border-radius: 0px; }
 #SpaceBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
 #AccountBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
 QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 12px; border-top-right-radius: 12px; }

@@ -79,6 +79,15 @@ bool SiteStore::undoLastHideRule(const QString& host) {
     return true;
 }
 
+bool SiteStore::removeHideRule(const QString& host, const QString& selector) {
+    auto it = m_hide.find(host);
+    if (it == m_hide.end() || !it->removeOne(selector)) return false;
+    if (it->isEmpty()) m_hide.erase(it);
+    Database::exec("DELETE FROM hide_rules WHERE host=? AND selector=?", {host, selector});
+    bump();
+    return true;
+}
+
 void SiteStore::clearHideRules(const QString& host) {
     m_hide.remove(host);
     Database::exec("DELETE FROM hide_rules WHERE host=?", {host});

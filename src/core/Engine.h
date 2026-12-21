@@ -29,6 +29,10 @@ public:
     void withEnvironment(const QString& profileId, EnvCallback cb);
     ICoreWebView2Environment* environmentIfReady(const QString& profileId) const;
 
+    // Private bytes of this process plus every WebView2 process of every profile (browser, renderers, GPU, utility),
+    // via ICoreWebView2Environment8::GetProcessInfos + GetProcessMemoryInfo. Used by the Zen RAM badge.
+    quint64 memoryUsageBytes() const;
+
     void setExtraBrowserArgs(const QString& args) { m_extraArgs = args; }
     void setExtensionsEnabled(bool on) { m_extensions = on; }
 
