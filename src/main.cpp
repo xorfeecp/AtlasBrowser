@@ -8,6 +8,7 @@
 #include "ui/Theme.h"
 
 #include <QApplication>
+#include <QIcon>
 #include "ui/Modal.h"
 #include <QUrl>
 #include <objbase.h>
@@ -21,6 +22,7 @@ int main(int argc, char* argv[]) {
     QApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication app(argc, argv);
     QApplication::setApplicationName("SearchBrowser");
+    QApplication::setWindowIcon(QIcon(":/icons/app.png"));
     QApplication::setOrganizationName("SearchBrowser");
     QApplication::setApplicationVersion(SB_VERSION);
     QApplication::setQuitOnLastWindowClosed(false);

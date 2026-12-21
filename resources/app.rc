@@ -1,5 +1,8 @@
 #include <winver.h>
 
+// First icon resource = the exe / taskbar / Explorer icon
+IDI_APPICON ICON "app.ico"
+
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 0,1,0,0
 PRODUCTVERSION 0,1,0,0

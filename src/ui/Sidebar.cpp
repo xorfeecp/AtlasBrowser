@@ -347,11 +347,8 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
         }
     });
 
-    m_newTabBtn = new QPushButton(Theme::instance()->glyph(Theme::Add, 14, Theme::instance()->muted()),
-                                  tr("  New Tab"), this);
-    m_newTabBtn->setObjectName("Flat");
-    connect(m_newTabBtn, &QPushButton::clicked, this, &Sidebar::newTab);
-    m_newTabBtn->hide();   // replaced by the "New Tab" row at the end of the tab list (same 34px geometry as every tab)
+    // "New Tab" lives only as the last row of the tab list. (The old free-floating QPushButton was a child of the
+    // sidebar with no layout slot, so whenever it was re-shown it painted at (0,0) on top of the toggle/back/forward.)
 
     m_mediaSlot = new QVBoxLayout;
     m_mediaSlot->setContentsMargins(0, 0, 0, 0);
@@ -398,7 +395,6 @@ void Sidebar::setNavState(bool canBack, bool canForward) {
 void Sidebar::setTopTabsMode(bool on) {
     m_topTabs = on;
     m_navRow->setVisible(!on);
-    m_newTabBtn->setVisible(!on);
 }
 
 QPoint Sidebar::boostsAnchorGlobal() const {
@@ -424,9 +420,6 @@ void Sidebar::setMode(Mode m) {
         if (auto* w = m_omniSlot->itemAt(i)->widget()) w->setVisible(expanded && !m_topTabs ? true : (m_topTabs ? w->isVisible() : false));
     for (int i = 0; i < m_dots->count(); ++i)
         if (auto* w = m_dots->itemAt(i)->widget()) w->setVisible(expanded);
-    m_newTabBtn->setStyleSheet(expanded ? QString() : QString("QPushButton{padding:0;text-align:center;}"));
-    m_newTabBtn->setIconSize({16, 16});
-    m_newTabBtn->setText(expanded ? tr("  New Tab") : QString());
     m_tree->setCompact(!expanded);
     m_root->setContentsMargins(expanded ? 10 : 4, 0, expanded ? 10 : 4, 0);
     setFixedWidth(m == Mode::Compact ? 52 : m_expandedWidth);

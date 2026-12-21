@@ -37,6 +37,10 @@ void CornerOverlay::paintEvent(QPaintEvent*) {
     auto* th = Theme::instance();
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+    if (m_bare) {                       // alpha 1 keeps the gaps clickable (fully transparent layered pixels are click-through)
+        p.fillRect(rect(), QColor(255, 255, 255, 1));
+        return;
+    }
     p.setBrush(th->surface());
     p.setPen(QPen(th->hairline(), 1));
     p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10);

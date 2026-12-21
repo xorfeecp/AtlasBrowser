@@ -127,7 +127,6 @@ private:
     AccountBar* m_account = nullptr;
     QPointer<BrowserTab> m_activeTab;
     SidebarTree* m_tree = nullptr;
-    QPushButton* m_newTabBtn = nullptr;
     QVBoxLayout* m_mediaSlot = nullptr;
     QWidget* m_spaceBar = nullptr;
     QLabel* m_spaceLabel = nullptr;

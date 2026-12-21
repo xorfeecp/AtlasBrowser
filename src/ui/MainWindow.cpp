@@ -189,9 +189,10 @@ void MainWindow::buildUi() {
 
     // No title strip: the sidebar's first row and the page card start 8px from the top edge. The caption buttons
     // (top-right) and the sidebar-expand button (top-left, only while the sidebar is hidden) float as small pills.
-    m_capPill = new CornerOverlay(this, Qt::TopRightCorner, {12, 12});
+    m_capPill = new CornerOverlay(this, Qt::TopRightCorner, {14, 12});
+    m_capPill->setBare(true);
     m_winControls = new WindowControls(this, m_capPill);
-    m_capPill->layout()->setContentsMargins(3, 3, 3, 3);
+    m_capPill->layout()->setContentsMargins(0, 0, 0, 0);
     m_capPill->layout()->addWidget(m_winControls);
     m_expandPill = new CornerOverlay(this, Qt::TopLeftCorner, {12, 12});
     auto* expand = new QToolButton(m_expandPill);
@@ -209,7 +210,7 @@ void MainWindow::buildUi() {
     m_topBar->setObjectName("TopBar");
     m_topBar->setAttribute(Qt::WA_StyledBackground);
     auto* tb = new QVBoxLayout(m_topBar);
-    tb->setContentsMargins(8, 6, 8 + 118, 0);   // right gap: the caption pill floats over the corner
+    tb->setContentsMargins(8, 6, 14 + 3 * 28 + 2 * 4 + 8, 0);   // 114px: caption buttons + gap   // right gap: the caption pill floats over the corner
     m_topBar->setProperty("dragRegion", true);
     tb->setSpacing(2);
     auto* row1 = new QHBoxLayout;
@@ -1049,6 +1050,7 @@ void MainWindow::applyShellLayout() {
 // ---- Auto-hide hover drawer: with the sidebar hidden (Ctrl+S) the cursor touching the left window edge slides the
 // sidebar out as a floating card; it folds away when the cursor leaves it.
 void MainWindow::pollDrawer() {
+    if (!m_drawer || m_topTabsMode) { m_drawerTimer.stop(); hideFloatDrawer(); return; }
     if (!m_drawer || m_topTabsMode || isMinimized() || !isVisible()) return;
     const QPoint c = QCursor::pos();
     const QRect win(mapToGlobal(QPoint(0, 0)), size());
@@ -1065,6 +1067,7 @@ void MainWindow::pollDrawer() {
 }
 
 void MainWindow::showFloatDrawer() {
+    if (!m_drawer || m_topTabsMode) return;               // expanded sidebar: the left edge does nothing
     if (m_drawerHost && m_drawerHost->isVisible()) return;
     if (!m_drawerHost) {
         m_drawerHost = new QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
@@ -1718,6 +1721,12 @@ bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* res
             *result = 0;
             return true;
         }
+        if (msg->message == WM_NCACTIVATE) {
+            // Default handling repaints the (hidden) native frame in the Windows accent colour on activation, which
+            // shows as a 1px cyan/blue line along y = 0. lParam = -1 tells Windows not to repaint the non-client area.
+            *result = DefWindowProcW(msg->hwnd, WM_NCACTIVATE, msg->wParam, -1);
+            return true;
+        }
         if (msg->message == WM_NCHITTEST) {
             const qreal dpr = devicePixelRatioF();
             const QPoint p = mapFromGlobal(QPoint(int(GET_X_LPARAM(msg->lParam) / dpr), int(GET_Y_LPARAM(msg->lParam) / dpr)));
@@ -1752,6 +1761,7 @@ void MainWindow::showEvent(QShowEvent* e) {
         HWND h = reinterpret_cast<HWND>(winId());
         SetWindowLongPtrW(h, GWL_STYLE, GetWindowLongPtrW(h, GWL_STYLE) | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX);
         SetWindowPos(h, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        Theme::instance()->applyWindowEffects(this);   // border colour #E5E7EB must be set after the style change
     }
 }
 #else

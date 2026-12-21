@@ -241,7 +241,6 @@ QScrollBar:horizontal { height: 0; }
 
 /* shell */
 #Sidebar { background: %CANVAS%; }
-#TitleBar { background: %CANVAS%; }
 #TopBar { background: %CANVAS%; }
 #ContentFrame { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: 12px; }
 #ContentFrame[split="true"] { background: transparent; border: none; }
@@ -254,7 +253,9 @@ QToolButton#Chrome { border: none; border-radius: 8px; padding: 4px; color: %TEX
 QToolButton#Chrome:hover { background: %FILL%; }
 QToolButton#Chrome:pressed { background: %FILLHOVER%; }
 QToolButton#Chrome:disabled { color: %MUTED%; }
-QToolButton#WinClose:hover { background: #E5484D; }
+QToolButton#WinClose { border: none; border-radius: 8px; padding: 4px; color: %TEXT%; background: transparent; }
+QToolButton#WinClose:hover { background: #FEE2E2; color: #DC2626; }
+QToolButton#WinClose:pressed { background: #FECACA; }
 
 /* omnibox / pills */
 QLineEdit#Omnibox { background: %FILL%; color: %TEXT%; border: 1px solid transparent; border-radius: 10px;

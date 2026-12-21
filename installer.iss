@@ -9,6 +9,8 @@ Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequiredOverridesAllowed=dialog
+SetupIconFile=resources\app.ico
+UninstallDisplayIcon={app}\SearchBrowser.exe
 [Files]
 Source: "dist\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
