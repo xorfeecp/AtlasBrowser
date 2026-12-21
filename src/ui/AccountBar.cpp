@@ -1,4 +1,5 @@
 #include "ui/AccountBar.h"
+#include "ui/Popovers.h"
 #include "model/Workspace.h"
 #include "storage/Database.h"
 #include "ui/Modal.h"
@@ -41,12 +42,8 @@ public:
         outer->setContentsMargins(14, 10, 14, 18);
         auto* card = new QWidget(this);
         card->setObjectName("PopCard");
-        card->setAttribute(Qt::WA_StyledBackground);
-        card->setStyleSheet(QString("#PopCard{background:%1;border:1px solid %2;border-radius:12px;}")
-                                .arg(th->surface().name(), th->hairline().name(QColor::HexArgb)));
-        auto* sh = new QGraphicsDropShadowEffect(card);
-        sh->setBlurRadius(28); sh->setOffset(0, 8); sh->setColor(QColor(15, 23, 42, 56));
-        card->setGraphicsEffect(sh);
+        FloatCard::paintCardBehind(this, card, 12);
+        Q_UNUSED(th);
         outer->addWidget(card);
         auto* lay = new QVBoxLayout(card);
         lay->setContentsMargins(6, 6, 6, 6);

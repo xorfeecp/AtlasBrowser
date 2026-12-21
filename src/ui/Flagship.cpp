@@ -50,7 +50,7 @@ static QPushButton* pillButton(const QString& text, bool primary, QWidget* paren
 // ===================================================================== Hidden Elements
 HiddenElementsPopover::HiddenElementsPopover(QWidget* owner) : FloatCard(owner, 340, true) {
     auto* th = Theme::instance();
-    body()->setContentsMargins(14, 12, 14, 12);
+    setCardMargins(14, 12, 14, 12);
     auto* head = new QHBoxLayout;
     auto* icon = new QLabel(this);
     icon->setPixmap(th->glyph(Theme::Eye, 16, th->text()).pixmap(16, 16));
@@ -311,11 +311,8 @@ TipPill::TipPill(QWidget* window, const QString& text, const QString& key)
     outer->setContentsMargins(14, 10, 14, 16);
     auto* card = new QFrame(this);
     card->setObjectName("TipCard");
-    card->setStyleSheet(QString("QFrame#TipCard{background:%1;border:1px solid %2;border-radius:18px;}")
-                            .arg(th->surface().name(), th->hairline().name(QColor::HexArgb)));
-    auto* sh = new QGraphicsDropShadowEffect(card);
-    sh->setBlurRadius(24); sh->setOffset(0, 6); sh->setColor(QColor(15, 23, 42, 40));
-    card->setGraphicsEffect(sh);
+    card->setFrameShape(QFrame::NoFrame);
+    FloatCard::paintCardBehind(this, card, 18);
     auto* l = new QHBoxLayout(card);
     l->setContentsMargins(14, 8, 8, 8);
     l->setSpacing(10);
@@ -409,7 +406,7 @@ QPixmap renderQr(const QString& text, int px) {
 
 QrPopover::QrPopover(QWidget* owner) : FloatCard(owner, 260, true) {
     auto* th = Theme::instance();
-    body()->setContentsMargins(16, 14, 16, 14);
+    setCardMargins(16, 14, 16, 14);
     auto* title = new QLabel(tr("Scan to open on your phone"), this);
     title->setFont(th->headerFont(14, QFont::DemiBold));
     body()->addWidget(title);
@@ -442,7 +439,7 @@ void QrPopover::openFor(const QUrl& url, const QPoint& anchor) {
 ActionPill::ActionPill(QWidget* owner) : FloatCard(owner, 330, false) {
     auto* th = Theme::instance();
     setAttribute(Qt::WA_ShowWithoutActivating);
-    body()->setContentsMargins(14, 12, 12, 12);
+    setCardMargins(14, 12, 12, 12);
     auto* head = new QHBoxLayout;
     auto* ic = new QLabel(this);
     ic->setPixmap(th->glyph(Theme::Key, 16, th->accent()).pixmap(16, 16));

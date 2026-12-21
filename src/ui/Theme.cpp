@@ -1,4 +1,6 @@
 #include "ui/Theme.h"
+#include "ui/SvgIconFactory.h"
+#include <QHash>
 #include "storage/Database.h"
 #include <QApplication>
 #include <QDirIterator>
@@ -110,148 +112,26 @@ QFont Theme::uiFont(int px, int weight) const {
 }
 
 void Theme::drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color) {
-    // Icons are authored on a 16x16 grid with a 1.5px round-capped stroke.
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing);
-    p.translate(r.topLeft());
-    p.scale(r.width() / 16.0, r.height() / 16.0);
-    QPen pen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    p.setPen(pen);
-    p.setBrush(Qt::NoBrush);
-    auto line = [&](qreal x1, qreal y1, qreal x2, qreal y2) { p.drawLine(QPointF(x1, y1), QPointF(x2, y2)); };
-    auto poly = [&](std::initializer_list<QPointF> pts) {
-        QPainterPath path; bool first = true;
-        for (const auto& pt : pts) { if (first) path.moveTo(pt); else path.lineTo(pt); first = false; }
-        p.drawPath(path);
-    };
-    auto fillBrush = [&] { p.setBrush(color); p.setPen(Qt::NoPen); };
-    switch (g) {
-    case Back: line(13, 8, 3.5, 8); poly({{7.5, 4}, {3.5, 8}, {7.5, 12}}); break;
-    case Forward: line(3, 8, 12.5, 8); poly({{8.5, 4}, {12.5, 8}, {8.5, 12}}); break;
-    case Refresh:
-        p.drawArc(QRectF(2.5, 2.5, 11, 11), 40 * 16, 280 * 16);
-        poly({{10.2, 2.2}, {13, 4.2}, {10.8, 6.6}});
-        break;
-    case Add: line(8, 3, 8, 13); line(3, 8, 13, 8); break;
-    case Close: line(4, 4, 12, 12); line(12, 4, 4, 12); break;
-    case Minimize: pen.setWidthF(1.25); p.setPen(pen); line(3.5, 8, 12.5, 8); break;
-    case Maximize: pen.setWidthF(1.25); p.setPen(pen); p.drawRoundedRect(QRectF(3.5, 3.5, 9, 9), 1.2, 1.2); break;
-    case Restore:
-        p.drawRoundedRect(QRectF(3.5, 5.5, 7, 7), 1.5, 1.5);
-        poly({{6, 5.5}, {6, 3.5}, {12.5, 3.5}, {12.5, 10}, {10.5, 10}});
-        break;
-    case Pin: poly({{5.2, 2.8}, {10.8, 2.8}, {10, 7.6}, {12.2, 9.8}, {3.8, 9.8}, {6, 7.6}, {5.2, 2.8}}); line(8, 9.8, 8, 13.5); break;
-    case Folder:
-        poly({{2.5, 5}, {2.5, 12}, {13.5, 12}, {13.5, 5.5}, {7.5, 5.5}, {6.5, 4}, {2.5, 4}, {2.5, 5}});
-        break;
-    case Play: fillBrush(); { QPainterPath t; t.moveTo(5, 3.5); t.lineTo(12.5, 8); t.lineTo(5, 12.5); t.closeSubpath(); p.drawPath(t); } break;
-    case Pause: fillBrush(); p.drawRoundedRect(QRectF(4, 3.5, 2.8, 9), 1, 1); p.drawRoundedRect(QRectF(9.2, 3.5, 2.8, 9), 1, 1); break;
-    case Next: fillBrush(); { QPainterPath t; t.moveTo(3.5, 3.5); t.lineTo(10, 8); t.lineTo(3.5, 12.5); t.closeSubpath(); p.drawPath(t); }
-        p.drawRoundedRect(QRectF(11, 3.5, 2, 9), 1, 1); break;
-    case Volume: poly({{2.5, 6.5}, {5, 6.5}, {8.5, 3.5}, {8.5, 12.5}, {5, 9.5}, {2.5, 9.5}, {2.5, 6.5}});
-        p.drawArc(QRectF(7, 5, 6, 6), -50 * 16, 100 * 16); break;
-    case Mute: poly({{2.5, 6.5}, {5, 6.5}, {8.5, 3.5}, {8.5, 12.5}, {5, 9.5}, {2.5, 9.5}, {2.5, 6.5}});
-        line(10.5, 6, 13.5, 10); line(13.5, 6, 10.5, 10); break;
-    case Search: p.drawEllipse(QRectF(2.5, 2.5, 8, 8)); line(9.2, 9.2, 13.3, 13.3); break;
-    case Settings:
-        line(2.5, 5, 13.5, 5); line(2.5, 11, 13.5, 11);
-        p.setBrush(instance()->canvas());
-        p.drawEllipse(QRectF(9.2, 3, 4, 4)); p.drawEllipse(QRectF(2.8, 9, 4, 4));
-        break;
-    case Menu: line(3, 4.5, 13, 4.5); line(3, 8, 13, 8); line(3, 11.5, 13, 11.5); break;
-    case Globe: p.drawEllipse(QRectF(2.5, 2.5, 11, 11)); line(2.5, 8, 13.5, 8);
-        p.drawEllipse(QRectF(5.6, 2.5, 4.8, 11)); break;
-    case ChevronDown: poly({{4, 6}, {8, 10}, {12, 6}}); break;
-    case ChevronRight: poly({{6, 4}, {10, 8}, {6, 12}}); break;
-    case Sidebar: p.drawRoundedRect(QRectF(2.25, 2.75, 11.5, 10.5), 2, 2); line(6.25, 2.75, 6.25, 13.25); break;   // panel-left
-    case Lock: p.drawRoundedRect(QRectF(3.5, 7, 9, 6), 1.8, 1.8);
-        p.drawArc(QRectF(5, 2.8, 6, 6.4), 0, 180 * 16); break;
-    case Reading: {   // book-open
-        QPainterPath b;
-        b.moveTo(8, 4.6); b.cubicTo(6.6, 3.4, 4.6, 3, 2.2, 3.2); b.lineTo(2.2, 12); b.cubicTo(4.6, 11.8, 6.6, 12.2, 8, 13.2);
-        b.cubicTo(9.4, 12.2, 11.4, 11.8, 13.8, 12); b.lineTo(13.8, 3.2); b.cubicTo(11.4, 3, 9.4, 3.4, 8, 4.6); b.closeSubpath();
-        p.drawPath(b); line(8, 4.6, 8, 13.2);
-        break;
-    }
-    case Camera: p.drawRoundedRect(QRectF(2.5, 4.5, 11, 8), 2, 2); p.drawEllipse(QRectF(5.8, 6.3, 4.4, 4.4)); break;
-    case Shield: poly({{8, 2.5}, {13, 4.3}, {12.6, 9}, {8, 13.5}, {3.4, 9}, {3, 4.3}, {8, 2.5}}); break;
-    case Eye: p.drawEllipse(QRectF(2, 4.5, 12, 7)); p.drawEllipse(QRectF(6.3, 6.3, 3.4, 3.4)); break;
-    case Split: p.drawRoundedRect(QRectF(2.5, 3, 11, 10), 2, 2); line(8, 3, 8, 13); break;
-    case Private: p.drawArc(QRectF(3, 4, 10, 8), 0, 180 * 16); line(2, 8, 14, 8); p.drawEllipse(QRectF(4, 9.4, 2.6, 2.6));
-        p.drawEllipse(QRectF(9.4, 9.4, 2.6, 2.6)); break;
-    case Star: poly({{8, 2.5}, {9.8, 6.2}, {13.8, 6.6}, {10.8, 9.3}, {11.7, 13.3}, {8, 11.2}, {4.3, 13.3}, {5.2, 9.3},
-                     {2.2, 6.6}, {6.2, 6.2}, {8, 2.5}}); break;
-    case Download: line(8, 2.5, 8, 10); poly({{4.8, 7}, {8, 10.2}, {11.2, 7}}); line(3, 13, 13, 13); break;
-    case Boost:     // sliders-horizontal
-        line(2.5, 4.5, 13.5, 4.5); line(2.5, 8, 13.5, 8); line(2.5, 11.5, 13.5, 11.5);
-        p.setBrush(Qt::white);
-        p.drawEllipse(QPointF(10.2, 4.5), 1.6, 1.6); p.drawEllipse(QPointF(5.6, 8), 1.6, 1.6); p.drawEllipse(QPointF(9, 11.5), 1.6, 1.6);
-        break;
-    case Puzzle: {  // lucide "puzzle"
-        QPainterPath z;
-        z.moveTo(3, 6); z.lineTo(5.6, 6); z.cubicTo(5.6, 3.2, 9.4, 3.2, 9.4, 6); z.lineTo(12, 6); z.lineTo(12, 8.4);
-        z.cubicTo(14.8, 8.4, 14.8, 12.2, 12, 12.2); z.lineTo(12, 13.5); z.lineTo(3, 13.5); z.lineTo(3, 11.4);
-        z.cubicTo(5.6, 11.4, 5.6, 8, 3, 8); z.closeSubpath();
-        p.drawPath(z);
-        break;
-    }
-    case Moon: { QPainterPath m; m.moveTo(12.8, 9.6); m.arcTo(QRectF(2.5, 2.5, 11, 11), -30, 300); m.cubicTo(5, 8, 8, 12.4, 12.8, 9.6); p.drawPath(m); break; }
-    case Capture:
-        poly({{2.5, 5.5}, {2.5, 2.5}, {5.5, 2.5}}); poly({{10.5, 2.5}, {13.5, 2.5}, {13.5, 5.5}});
-        poly({{13.5, 10.5}, {13.5, 13.5}, {10.5, 13.5}}); poly({{5.5, 13.5}, {2.5, 13.5}, {2.5, 10.5}});
-        p.drawEllipse(QRectF(5.5, 5.5, 5, 5)); break;
-    case Zap: p.drawEllipse(QRectF(2.5, 2.5, 11, 11)); line(8, 1.5, 8, 4); line(8, 12, 8, 14.5); line(1.5, 8, 4, 8); line(12, 8, 14.5, 8); break;
-    case Home: poly({{2.5, 8}, {8, 3}, {13.5, 8}}); poly({{4, 7}, {4, 13}, {12, 13}, {12, 7}}); break;
-    case Copy: p.drawRoundedRect(QRectF(5.5, 5.5, 8, 8), 1.6, 1.6); poly({{3, 10.5}, {2.5, 10.5}, {2.5, 2.5}, {10.5, 2.5}, {10.5, 3}}); break;
-    case ExternalLink: poly({{9, 2.5}, {13.5, 2.5}, {13.5, 7}}); line(13.5, 2.5, 7.5, 8.5);
-        poly({{11.5, 9.5}, {11.5, 13}, {3, 13}, {3, 4.5}, {6.5, 4.5}}); break;
-    case Check: poly({{3.2, 8.4}, {6.4, 11.5}, {12.8, 4.6}}); break;
-    case Bookmark: poly({{4, 2.5}, {12, 2.5}, {12, 13.5}, {8, 10.6}, {4, 13.5}, {4, 2.5}}); break;
-    case History: p.drawArc(QRectF(2.5, 2.5, 11, 11), 200 * 16, -320 * 16); poly({{8, 5}, {8, 8.2}, {10.2, 9.6}});
-        poly({{2.2, 4.4}, {2.8, 7}, {5.2, 6.2}}); break;
-    case Swap: line(3, 5.5, 13, 5.5); poly({{10.5, 3}, {13, 5.5}, {10.5, 8}}); line(13, 10.5, 3, 10.5); poly({{5.5, 8}, {3, 10.5}, {5.5, 13}}); break;
-    case Fullscreen: poly({{2.5, 6}, {2.5, 2.5}, {6, 2.5}}); poly({{10, 2.5}, {13.5, 2.5}, {13.5, 6}});
-        poly({{13.5, 10}, {13.5, 13.5}, {10, 13.5}}); poly({{6, 13.5}, {2.5, 13.5}, {2.5, 10}}); break;
-    case Link: p.drawRoundedRect(QRectF(1.8, 5.6, 7.2, 4.8), 2.4, 2.4); p.drawRoundedRect(QRectF(7, 5.6, 7.2, 4.8), 2.4, 2.4); break;
-    case Text: poly({{3, 12.5}, {6.6, 3.5}, {10.2, 12.5}}); line(4.4, 9.5, 8.8, 9.5); line(11, 7, 13.5, 7); line(12.2, 7, 12.2, 12.5); break;
-    case Sparkle: {   // AI: four-point star + small star
-        QPainterPath st;
-        st.moveTo(7, 2); st.quadTo(7.6, 6.4, 12, 7); st.quadTo(7.6, 7.6, 7, 12); st.quadTo(6.4, 7.6, 2, 7); st.quadTo(6.4, 6.4, 7, 2);
-        p.drawPath(st);
-        line(12.5, 10.5, 12.5, 14); line(10.75, 12.25, 14.25, 12.25);
-        break;
-    }
-    case Key: p.drawEllipse(QRectF(2.5, 7.5, 5.5, 5.5)); line(7.2, 8.3, 13.2, 2.8); line(11.2, 4.6, 12.8, 6.2); line(9.6, 6.1, 10.8, 7.3); break;
-    case Qr:
-        p.drawRoundedRect(QRectF(2.5, 2.5, 4.5, 4.5), 1, 1); p.drawRoundedRect(QRectF(9, 2.5, 4.5, 4.5), 1, 1);
-        p.drawRoundedRect(QRectF(2.5, 9, 4.5, 4.5), 1, 1);
-        line(9.5, 9.5, 9.5, 10.2); line(12.8, 9.5, 12.8, 10.2); line(11.2, 11.4, 11.2, 12.1); line(9.5, 13.1, 9.5, 13.5); line(12.8, 13.1, 12.8, 13.5);
-        break;
-    case Undo: poly({{5.5, 3.5}, {2.5, 6.5}, {5.5, 9.5}}); { QPainterPath u; u.moveTo(2.5, 6.5); u.lineTo(9.5, 6.5);
-                 u.cubicTo(15, 6.5, 15, 13, 9.5, 13); u.lineTo(6, 13); p.drawPath(u); } break;
-    case Keyboard:
-        p.drawRoundedRect(QRectF(1.5, 4, 13, 8.5), 1.8, 1.8);
-        line(4, 6.8, 4.4, 6.8); line(6.6, 6.8, 7, 6.8); line(9.2, 6.8, 9.6, 6.8); line(11.8, 6.8, 12.2, 6.8); line(5, 9.8, 11, 9.8);
-        break;
-    case Leaf: { QPainterPath l; l.moveTo(3, 13); l.cubicTo(3, 5, 8, 2.5, 13.5, 2.5); l.cubicTo(13.5, 9, 10, 13, 3, 13); p.drawPath(l);
-                 line(3, 13, 9.5, 6.5); break; }
-    }
-    p.restore();
+    SvgIconFactory::paint(p, g, r, color);
 }
 
-// 2x supersampled backing pixmap, drawn with antialiasing; 1.5px round-capped strokes on a 16px grid.
+// Lucide SVGs via QSvgRenderer onto 2x HiDPI pixmaps (32x32 backing buffer for a 16x16 icon).
 QIcon Theme::glyph(Glyph g, int px, QColor color) const {
+    // Icons are requested on every chrome rebuild: render each (glyph, size, colour, theme) once.
+    static QHash<QString, QIcon> cache;
+    const QString key = QStringLiteral("%1/%2/%3/%4").arg(int(g)).arg(px).arg(color.isValid() ? color.name(QColor::HexArgb) : QString()).arg(m_dark);
+    if (auto it = cache.constFind(key); it != cache.constEnd()) return *it;
+    if (cache.size() > 2000) cache.clear();
+    QIcon built = glyphUncached(g, px, color);
+    cache.insert(key, built);
+    return built;
+}
+
+QIcon Theme::glyphUncached(Glyph g, int px, QColor color) const {
     const bool themed = !color.isValid();
     if (themed) color = m_dark ? QColor("#D1D5DB") : QColor("#374151");     // slate ink
     auto render = [&](const QColor& c) {
-        const qreal dpr = 2.0;
-        QPixmap pm(int(px * dpr), int(px * dpr));
-        pm.setDevicePixelRatio(dpr);
-        pm.fill(Qt::transparent);
-        QPainter p(&pm);
-        p.setRenderHint(QPainter::SmoothPixmapTransform);
-        drawGlyph(p, g, QRectF(0, 0, px, px), c);
-        return pm;
+        return SvgIconFactory::pixmap(g, px, c);
     };
     QIcon icon(render(color));
     if (themed) {

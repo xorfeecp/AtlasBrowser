@@ -503,23 +503,31 @@ void MainWindow::buildUi() {
     m_omnibox->setFixedWidth(340);
     m_omnibox->setPlaceholderText(tr("Search or type URL…  (Ctrl+K)"));
     m_omniSlotHeader->addWidget(m_omnibox);
-    m_zoomBadge = new QToolButton(m_header);
-    m_zoomBadge->setObjectName("ZoomBadge");
-    m_zoomBadge->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    m_zoomBadge->setCursor(Qt::PointingHandCursor);
-    m_zoomBadge->setFocusPolicy(Qt::NoFocus);
-    m_zoomBadge->setFont(Theme::instance()->uiFont(11, QFont::DemiBold));
-    m_zoomBadge->setToolTip(tr("Page zoom · click to reset to 100% (Ctrl+0)"));
-    m_zoomBadge->setStyleSheet("QToolButton#ZoomBadge{background:#EEF2FF;color:#4338CA;border:1px solid #E0E7FF;"
-                               "border-radius:9px;padding:1px 8px;margin-left:4px;}QToolButton#ZoomBadge:hover{background:#E0E7FF;}");
-    m_zoomBadge->hide();
-    connect(m_zoomBadge, &QToolButton::clicked, this, [this] { zoomStep(0); });
-    m_omniSlotHeader->addWidget(m_zoomBadge);
+    m_zoomPop = new ZoomPopover(this);
+    connect(m_omnibox, &Omnibox::zoomPillClicked, this, [this] {
+        if (m_zoomPop->isVisible() || m_zoomPop->justClosed()) { m_zoomPop->hide(); return; }
+        WebView* v = activeView();
+        if (!v) return;
+        m_zoomPop->openAt(m_omnibox->zoomPillGlobalRect(), v->zoom(), v->zoomIsAutoFit(), v->pageHost());
+    });
+    connect(m_zoomPop, &ZoomPopover::step, this, [this](int d) { zoomStep(d, true); });
+    connect(m_zoomPop, &ZoomPopover::reset, this, [this] { zoomStep(0, true); });
+    connect(m_zoomPop, &ZoomPopover::fit, this, [this] {
+        if (WebView* v = activeView()) { v->fitToWidth(); updateZoomBadge(); }
+    });
     m_normalOnly << m_omnibox;
     connect(m_omnibox, &Omnibox::copyCleanClicked, this, &MainWindow::copyCleanLink);
     connect(m_omnibox, &Omnibox::qrClicked, this, &MainWindow::showQr);
     m_sidebar->mediaSlot()->addWidget(m_media);
     m_sidebar->setHeaderMode(true);          // nav buttons live in the header now
+
+    // No hover-title labels in the header: a QToolTip popping up under the sidebar toggle covered ← and →.
+    // The text stays available to screen readers as the accessible name.
+    for (QWidget* w : m_header->findChildren<QWidget*>()) {
+        if (w->toolTip().isEmpty()) continue;
+        if (w->accessibleName().isEmpty()) w->setAccessibleName(w->toolTip());
+        w->setToolTip(QString());
+    }
 
     // ---- toast
     m_toast = new QLabel(nullptr, Qt::ToolTip | Qt::FramelessWindowHint);
@@ -1038,6 +1046,7 @@ void MainWindow::wireView(BrowserTab* t, WebView* v) {
     });
     connect(v, &WebView::iconChanged, this, [tp](const QIcon& ic) { if (tp) FaviconCache::instance()->store(tp->url(), ic); });
     connect(v, &WebView::zoomChanged, this, [this, v] { if (v == activeView()) updateZoomBadge(); });
+    connect(v, &WebView::extensionInstallRequested, this, [this, v](const QString& id) { installFromWebStore(id, v); });
     connect(v, &WebView::notificationBlocked, this, [this, v] {
         static QSet<QString> told;
         const QString h = v->url().host();
@@ -1295,10 +1304,15 @@ void MainWindow::handleWebMessage(BrowserTab* tab, const QJsonObject& msg) {
         const QString host = SiteStore::hostKey(tab->url());
         SiteStore::instance()->undoLastHideRule(host);
         for (int i = int(m_undo.size()) - 1; i >= 0; --i) if (m_undo[i].kind == 0 && m_undo[i].host == host) { m_undo.removeAt(i); break; }
+    } else if (type == "zoom") {               // Ctrl+wheel / pinch inside the page
+        if (tab == m_active) zoomStep(msg.value("dir").toInt() > 0 ? 1 : -1, true);
     } else if (type == "scroll") {
         const double p = std::clamp(msg.value("p").toDouble(), 0.0, 1.0);
         tab->setScrollProgress(p);
         m_sidebar->setTabProgress(tab->id(), p);
+    } else if (type == "crx-install") {         // Chrome Web Store "Add to Chrome"
+        const QString id = CrxInstaller::idFromStoreText(msg.value("id").toString());
+        if (!id.isEmpty()) installFromWebStore(id, tab->view());
     } else if (type == "open-bg") {            // middle-click / Ctrl+click: lazy background tab, no renderer until shown
         const QUrl u(msg.value("url").toString());
         if (u.isValid() && u.scheme().startsWith("http")) {
@@ -1521,11 +1535,9 @@ void MainWindow::showFloatDrawer() {
         l->setContentsMargins(10, 10, 22, 14);            // room for the shadow
         auto* card = new QFrame(m_drawerHost);
         card->setObjectName("DrawerCard");
-        card->setStyleSheet(QString("#DrawerCard{background:%1;border:1px solid #E5E7EB;border-radius:14px}")
-                                .arg(Theme::instance()->dark() ? "#1B1D22" : "rgba(250,250,251,0.96)"));
-        auto* sh = new QGraphicsDropShadowEffect(card);
-        sh->setBlurRadius(28); sh->setOffset(0, 6); sh->setColor(QColor(15, 23, 42, 46));
-        card->setGraphicsEffect(sh);
+        card->setFrameShape(QFrame::NoFrame);
+        FloatCard::paintCardBehind(m_drawerHost, card, 14,
+                                   Theme::instance()->dark() ? QColor("#1B1D22") : QColor(250, 250, 251, 245));
         auto* cl = new QVBoxLayout(card);
         cl->setContentsMargins(0, 8, 0, 8);
         cl->setObjectName("DrawerCardLayout");
@@ -1753,8 +1765,15 @@ void MainWindow::toggleExtensions() {
         connect(m_extPop, &ExtensionsPopover::openUrl, this, [this](const QUrl& u) { newTab(u, true); });
         connect(m_extPop, &ExtensionsPopover::loadUnpacked, this, [this] { Commands::instance()->run("load unpacked"); });
         connect(m_extPop, &ExtensionsPopover::installFromStore, this, [this] { Commands::instance()->run("install extension"); });
+        connect(m_extPop, &ExtensionsPopover::openPopup, this, [this](const QUrl& u) {
+            if (m_active) peek(m_active, u); else newTab(u, true);
+        });
     }
     m_extPop->openFor(activeView(), m_hExt->mapToGlobal(QPoint(m_hExt->width(), m_hExt->height())));
+}
+
+void MainWindow::refreshExtensionsPopover() {
+    if (m_extPop) m_extPop->refresh();
 }
 
 void MainWindow::openBoosts() {
@@ -1884,7 +1903,7 @@ void MainWindow::openPipFor(BrowserTab* t) {
     scheduleRebuild();
 }
 
-void MainWindow::zoomStep(int dir) {
+void MainWindow::zoomStep(int dir, bool quiet) {
     WebView* v = activeView();
     if (!v) return;
     static const double steps[] = {0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0};
@@ -1892,8 +1911,9 @@ void MainWindow::zoomStep(int dir) {
     double target = 1.0;
     if (dir > 0) { target = 5.0; for (double s : steps) if (s > z + 0.01) { target = s; break; } }
     else if (dir < 0) { target = 0.25; for (double s : steps) if (s < z - 0.01) target = s; }
-    v->setZoom(target);
-    toast(tr("Zoom %1% · remembered for %2").arg(qRound(target * 100)).arg(v->pageHost()));
+    v->setManualZoom(target);           // saved per domain in zoom_prefs.json
+    updateZoomBadge();
+    if (!quiet) toast(tr("Zoom %1% · remembered for %2").arg(qRound(target * 100)).arg(v->pageHost()));
 }
 
 static QUrl translatedUrl(const QUrl& page) {
@@ -2039,6 +2059,8 @@ void MainWindow::openSettings() {
     d.exec();
     applyShortcutOverrides();
     applyShellLayout();
+    for (auto* t : m_tabs) if (t->view()) t->view()->applyZoomPolicy();   // Auto-Fit may have been toggled
+    updateZoomBadge();
     if (const bool top = Database::setting("ui.topTabs", false).toBool(); top != m_topTabsMode && !m_zen) setTopTabs(top);
     if (const bool rail = Database::setting("ui.sidebarRail", false).toBool(); rail != m_rail) setRail(rail);
     if (!m_zen) m_feeds->start();
@@ -2341,12 +2363,18 @@ void MainWindow::showLinkPill(const QString& text) {
 }
 
 // ============================================================ extensions (.crx / Chrome Web Store / unpacked)
-void MainWindow::loadExtensionDir(const QString& dir) {
-    WebView* v = activeView();
+void MainWindow::loadExtensionDir(const QString& dir, WebView* target) {
+    WebView* v = target ? target : activeView();
     if (!v) for (auto* t : currentTabs()) if (t->view()) { v = t->view(); break; }
     if (!v) { toast(tr("Open a tab in the profile you want the extension in")); return; }
-    v->addExtension(dir, [this](bool ok, const QString& name) {
-        toast(ok ? tr("Extension \"%1\" added to this profile").arg(name) : tr("Couldn't load that extension: %1").arg(name));
+    QPointer<MainWindow> self(this);
+    const QString manifestName = CrxInstaller::manifestName(dir);
+    v->addExtension(dir, [self, manifestName](bool ok, const QString& name) {
+        if (!self) return;
+        if (!ok) { self->toast(tr("Couldn't load that extension: %1").arg(name)); return; }
+        const QString shown = name.isEmpty() || name.startsWith("__MSG_") ? manifestName : name;
+        self->toast(tr("%1 installed!").arg(shown.isEmpty() ? tr("Extension") : shown));
+        self->refreshExtensionsPopover();
     });
 }
 
@@ -2357,10 +2385,19 @@ void MainWindow::installCrxFile(const QString& path) {
     });
 }
 
-void MainWindow::installFromWebStore(const QString& idOrUrl) {
+// Chrome Web Store: fetch the CRX3 from the update service (redirects followed, Chrome User-Agent), strip the header,
+// unpack to %LOCALAPPDATA%/SearchBrowser/Extensions/<id>/ and load it into the requesting tab's profile.
+void MainWindow::installFromWebStore(const QString& idOrUrl, WebView* target) {
+    const QString id = CrxInstaller::idFromStoreText(idOrUrl);
+    if (!id.isEmpty() && m_crxBusy.contains(id)) return;     // double click / download + click for the same id
+    if (!id.isEmpty()) m_crxBusy.insert(id);
     toast(tr("Downloading extension from the Chrome Web Store…"));
-    CrxInstaller::instance()->installFromStore(idOrUrl, Engine::instance()->runtimeVersion(), [this](bool ok, const QString& r) {
-        if (ok) loadExtensionDir(r); else toast(tr("Couldn't install the extension: %1").arg(r));
+    QPointer<WebView> view(target);
+    QPointer<MainWindow> self(this);
+    CrxInstaller::instance()->installFromStore(idOrUrl, Engine::instance()->runtimeVersion(), [self, view, id](bool ok, const QString& r) {
+        if (!self) return;
+        self->m_crxBusy.remove(id);
+        if (ok) self->loadExtensionDir(r, view); else self->toast(tr("Couldn't install the extension: %1").arg(r));
     });
 }
 

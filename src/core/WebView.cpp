@@ -7,6 +7,8 @@
 #include "features/SiteStore.h"
 #include "features/FaviconCache.h"
 #include "features/CleanUrl.h"
+#include "features/ZoomPrefs.h"
+#include "features/CrxInstaller.h"
 #include "storage/Database.h"
 #include <QFile>
 #include <QPointer>
@@ -36,6 +38,13 @@ WebView::WebView(Options opts, QWidget* parent) : QWidget(parent), m_opts(std::m
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(80, 60);
     m_url = m_opts.initialUrl;
+    // Auto-Fit: re-evaluate the zoom once a resize settles (never per pixel of a drag).
+    m_fitTimer.setSingleShot(true);
+    m_fitTimer.setInterval(140);
+    connect(&m_fitTimer, &QTimer::timeout, this, [this] { applyZoomPolicy(); });
+    connect(ZoomPrefs::instance(), &ZoomPrefs::changed, this, [this](const QString& host) {
+        if (host == pageHost()) applyZoomPolicy();
+    });
     create();
 }
 
@@ -93,7 +102,9 @@ void WebView::onControllerCreated(ICoreWebView2Controller* ctl) {
         // older runtimes keep Edge's built-in status bubble.
         settings->put_IsStatusBarEnabled(m_core.as<ICoreWebView2_12>() ? FALSE : TRUE);
         settings->put_AreDevToolsEnabled(TRUE);
-        settings->put_IsZoomControlEnabled(TRUE);
+        // Zoom is owned by the browser shell (per-domain prefs + Auto-Fit): Ctrl+wheel / pinch arrive as
+        // "zoom" web messages and Ctrl +/-/0 as accelerators, so Chromium's own per-origin zoom never fights it.
+        settings->put_IsZoomControlEnabled(FALSE);
         settings->put_AreDefaultContextMenusEnabled(TRUE);
         settings->put_IsWebMessageEnabled(TRUE);
         if (auto s3 = settings.as<ICoreWebView2Settings3>()) s3->put_AreBrowserAcceleratorKeysEnabled(TRUE);
@@ -103,7 +114,9 @@ void WebView::onControllerCreated(ICoreWebView2Controller* ctl) {
     wireEvents();
     registerDocumentScripts();
     if (m_lowMemory) setMemoryTargetLow(true);
+    m_lastBounds = QRect();
     updateBounds();
+    applyZoomPolicy();
     m_controller->put_IsVisible(isVisible() && m_visible ? TRUE : FALSE);
 
     if (m_opts.newWindowArgs) {
@@ -132,8 +145,10 @@ void WebView::wireEvents() {
             if (!self) return S_OK;
             LPWSTR uri = nullptr;
             wv->get_Source(&uri);
+            const QString oldHost = self->pageHost();
             self->m_url = QUrl(take(uri));
             emit self->urlChanged(self->m_url);
+            if (self->pageHost() != oldHost) { self->m_forceFit = false; self->applyZoomPolicy(); }
             return S_OK;
         }).get(), &tok);
 
@@ -178,9 +193,7 @@ void WebView::wireEvents() {
             self->m_loading = false;
             emit self->loadingChanged(false);
             emit self->navigationCompleted(ok);
-            // Per-site remembered zoom
-            const double z = SiteStore::instance()->zoom(self->pageHost());
-            if (!qFuzzyCompare(z, self->zoom())) self->m_controller->put_ZoomFactor(z);
+            self->applyZoomPolicy();   // per-domain remembered zoom, else Auto-Fit
             return S_OK;
         }).get(), &tok);
 
@@ -281,6 +294,25 @@ void WebView::wireEvents() {
                 const QString file = take(path);
                 args->put_Handled(TRUE);                       // we draw the UI; the file still goes to Downloads
                 if (!op) return S_OK;
+                // Chrome extension: Chromium refuses .crx downloads from WebView2 ("Download interrupted"), so cancel
+                // it and fetch the CRX3 ourselves from the Web Store update service by its id.
+                {
+                    LPWSTR uriW = nullptr, mimeW = nullptr;
+                    op->get_Uri(&uriW);
+                    op->get_MimeType(&mimeW);
+                    const QString uri = take(uriW), mime = take(mimeW);
+                    const bool crx = file.endsWith(".crx", Qt::CaseInsensitive) || mime == "application/x-chrome-extension"
+                                     || uri.contains("/service/update2/crx") || uri.contains(".crx", Qt::CaseInsensitive);
+                    if (crx) {
+                        QString id = CrxInstaller::idFromStoreText(QUrl::fromPercentEncoding(uri.toUtf8()));
+                        if (id.isEmpty()) id = CrxInstaller::idFromStoreText(self->m_url.toString());
+                        if (!id.isEmpty()) {
+                            args->put_Cancel(TRUE);
+                            QTimer::singleShot(0, self, [self, id] { if (self) emit self->extensionInstallRequested(id); });
+                            return S_OK;
+                        }
+                    }
+                }
                 INT64 total = 0;
                 op->get_TotalBytesToReceive(&total);
                 const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -331,13 +363,12 @@ void WebView::wireEvents() {
             return S_OK;
         }).get(), &tok);
 
-    // Zoom (Ctrl+wheel / pinch) -> remember per host
+    // Zoom changes only come from applyZoomPolicy (built-in zoom keys are off); just report them.
     m_controller->add_ZoomFactorChanged(cb<ICoreWebView2ZoomFactorChangedEventHandler>(
         [self](ICoreWebView2Controller* c, IUnknown*) -> HRESULT {
             if (!self) return S_OK;
             double z = 1.0;
             c->get_ZoomFactor(&z);
-            SiteStore::instance()->setZoom(self->pageHost(), z);
             emit self->zoomChanged(z);
             return S_OK;
         }).get(), &tok);
@@ -480,9 +511,42 @@ double WebView::zoom() const {
     return z;
 }
 
-void WebView::setZoom(double factor) {
+void WebView::setZoom(double factor) { setManualZoom(factor); }
+
+// A zoom the user picked: remembered for this domain (zoom_prefs.json) and applied to every tab on it.
+void WebView::setManualZoom(double factor) {
+    m_forceFit = false;
+    const QString host = pageHost();
+    if (!host.isEmpty()) ZoomPrefs::instance()->set(host, factor);   // changed() -> applyZoomPolicy on matching views
+    applyZoomPolicy(host.isEmpty() ? factor : -1.0);
+}
+
+// "Fit" in the zoom popover: forget the domain's manual zoom and fit the page to this pane's width,
+// even when Auto-Fit is switched off globally.
+void WebView::fitToWidth() {
+    m_forceFit = true;
+    const QString host = pageHost();
+    if (ZoomPrefs::instance()->has(host)) ZoomPrefs::instance()->clear(host);
+    applyZoomPolicy();
+}
+
+double WebView::targetZoom() const {
+    const QString host = pageHost();
+    if (ZoomPrefs::instance()->has(host)) return ZoomPrefs::instance()->get(host);
+    if (m_forceFit || ZoomPrefs::autoFitEnabled()) return ZoomPrefs::fitFactor(width());
+    return 1.0;
+}
+
+bool WebView::zoomIsAutoFit() const {
+    return !ZoomPrefs::instance()->has(pageHost()) && (m_forceFit || ZoomPrefs::autoFitEnabled());
+}
+
+void WebView::applyZoomPolicy(double explicitFactor) {
     if (!m_controller) return;
-    m_controller->put_ZoomFactor(factor); // ZoomFactorChanged persists it
+    const double z = explicitFactor > 0 ? explicitFactor : targetZoom();
+    double cur = 1.0;
+    m_controller->get_ZoomFactor(&cur);
+    if (std::abs(cur - z) > 0.004) m_controller->put_ZoomFactor(z);
 }
 
 void WebView::executeScript(const QString& js, JsonCallback done) {
@@ -654,7 +718,10 @@ void WebView::removeExtension(const QString& id, std::function<void(bool)> done)
 void WebView::updateBounds() {
     if (!m_controller) return;
     const qreal dpr = devicePixelRatioF();
-    RECT r{0, 0, LONG(width() * dpr + 0.5), LONG(height() * dpr + 0.5)};
+    const QRect phys(0, 0, int(width() * dpr + 0.5), int(height() * dpr + 0.5));
+    if (phys == m_lastBounds) return;     // Qt sends several identical resizes per frame while dragging
+    m_lastBounds = phys;
+    RECT r{0, 0, LONG(phys.width()), LONG(phys.height())};
     m_controller->put_Bounds(r);
 }
 
@@ -673,7 +740,8 @@ void WebView::applyRegion() {
 void WebView::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
     updateBounds();
-    applyRegion();
+    if (m_radius > 0) applyRegion();
+    if (e->oldSize().width() != e->size().width() && zoomIsAutoFit()) m_fitTimer.start();
 }
 
 void WebView::showEvent(QShowEvent* e) {

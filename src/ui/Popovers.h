@@ -2,13 +2,16 @@
 #include <QHash>
 #include <QPointer>
 #include <QTimer>
+#include <QFrame>
 #include <QWidget>
 
 class QLabel;
+class QPainter;
 class QLineEdit;
 class QPlainTextEdit;
 class QProgressBar;
 class QVBoxLayout;
+class QToolButton;
 
 namespace sb {
 
@@ -20,7 +23,7 @@ class SegmentedControl;
 // WebView2 child HWND would otherwise cover any ordinary Qt widget drawn above it.
 // Popover mode (Site Boosts, Extensions, Downloads list): Qt::Popup, so a click outside or Esc dismisses it, and only
 // one popover is open at a time (showing one hides the others). Cards are clamped 8px inside the screen.
-class FloatCard : public QWidget {
+class FloatCard : public QFrame {
     Q_OBJECT
 public:
     explicit FloatCard(QWidget* owner, int cardWidth, bool popover = false);
@@ -32,6 +35,13 @@ public:
     // True right after an outside click closed the popover: lets the anchor button's click act as "close", not "reopen".
     bool justClosed() const;
     static void closeAllPopovers();
+    QRectF cardRect() const;                    // the painted card inside the shadow margin
+    // Shared card look: soft painted shadow + antialiased rounded #FFFFFF fill + 1px #E5E7EB hairline.
+    static void paintCard(QPainter& p, const QRectF& card, qreal radius = 12, const QColor& fill = {});
+    // For other translucent top-level hosts: `host` paints the same shadow + card behind child `card` (which stays
+    // transparent), replacing QGraphicsDropShadowEffect + QSS border-radius.
+    static void paintCardBehind(QWidget* host, QWidget* card, qreal radius = 12, const QColor& fill = {});
+    void setCardMargins(int l, int t, int r, int b);   // padding inside the card (the shadow margin is added)
 protected:
     void paintEvent(QPaintEvent*) override;
     void hideEvent(QHideEvent*) override;
@@ -41,6 +51,23 @@ private:
     int m_cardWidth;
     bool m_popover = false;
     qint64 m_hiddenAt = 0;
+};
+
+// URL-bar zoom pill popover: [ - | 80% | + | Fit | Reset ].
+class ZoomPopover : public FloatCard {
+    Q_OBJECT
+public:
+    explicit ZoomPopover(QWidget* owner);
+    void openAt(const QRect& pillGlobalRect, double factor, bool autoFit, const QString& host);
+    void setZoom(double factor, bool autoFit);
+signals:
+    void step(int dir);     // -1 / +1
+    void fit();
+    void reset();
+private:
+    QLabel* m_value;
+    QLabel* m_note;
+    QToolButton* m_fit;
 };
 
 // Ctrl+F: 320px pill anchored to the top-right of the page.
@@ -95,10 +122,12 @@ class ExtensionsPopover : public FloatCard {
 public:
     explicit ExtensionsPopover(QWidget* owner);
     void openFor(WebView* view, const QPoint& anchorTopRightGlobal);
+    void refresh() { if (isVisible()) reload(); }
 signals:
     void openUrl(const QUrl& url);
     void loadUnpacked();
     void installFromStore();     // Chrome Web Store link / id, or the store page that is open
+    void openPopup(const QUrl& url);   // chrome-extension://<id>/<default_popup>
 private:
     void reload();
     QPointer<WebView> m_view;

@@ -88,7 +88,7 @@ void MainWindow::setZenMode(bool on) {
     for (auto* w : m_normalOnly) if (w) w->setVisible(!on);
     m_zenCenter->setVisible(on);
     m_winControls->setButtonHeight(on ? 28 : 34);
-    if (!on) updateZoomBadge(); else m_zoomBadge->hide();
+    if (!on) updateZoomBadge(); else if (m_zoomPop) m_zoomPop->hide();
     applyShellLayout();
     if (!on && m_preZenTopTabs) setTopTabs(true);
     rebuildChrome();
@@ -277,13 +277,16 @@ void MainWindow::showQr() {
     m_qr->openFor(stripTrackers(u, true), anchor);
 }
 
+// Zoom pill inside the URL bar + its popover follow the active view.
 void MainWindow::updateZoomBadge() {
-    if (!m_zoomBadge) return;
+    if (!m_omnibox) return;
     WebView* v = activeView();
     const double z = v && v->isReady() ? v->zoom() : 1.0;
-    const bool show = !m_zen && v && std::abs(z - 1.0) > 0.009;
-    if (show) m_zoomBadge->setText(QString("%1%").arg(qRound(z * 100)));
-    m_zoomBadge->setVisible(show);
+    const bool autoFit = v && v->zoomIsAutoFit();
+    m_omnibox->setZoom(m_zen || !v ? 1.0 : z, autoFit);
+    if (m_zoomPop && m_zoomPop->isVisible()) {
+        if (!v) m_zoomPop->hide(); else m_zoomPop->setZoom(z, autoFit);
+    }
 }
 
 // ============================================================ password vault pills

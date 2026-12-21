@@ -90,14 +90,16 @@ src/
     Overlays.*              Peek panel, region selector, capture result, PiP window
     MediaPill.*             What's Playing
     Dialogs.*               site CSS editor, Space editor, Settings
-    Theme.*                 tokens, fonts, Fluent glyph icons, QSS, Mica/dark title bar
+    Theme.*                 tokens, fonts, icon cache, QSS, Mica/dark title bar
+    SvgIconFactory.*        embedded Lucide SVG icons rendered with QSvgRenderer (2x HiDPI)
 resources/js/               bootstrap (peek, media hooks), picker, reader extractor + CSS
 tools/fetch-fonts.ps1       downloads Plus Jakarta Sans + Inter (OFL) into resources/fonts
 ```
 
 Data lives in `%LOCALAPPDATA%\SearchBrowser\`:
 
-* `browser.db`: Spaces, Profiles, pins, feeds, CSS, hide rules, zoom, engines, bookmarks, history
+* `browser.db`: Spaces, Profiles, pins, feeds, CSS, hide rules, engines, bookmarks, history
+* `zoom_prefs.json`: zoom you set by hand, per domain
 * `Profiles\<id>\`: one WebView2 user-data folder per profile
 * `filters\`: ad-block lists and the compiled host list
 * `favicons\`: cached pin icons
@@ -145,7 +147,7 @@ These shortcuts work even while a web page has focus. They are routed through We
 | F11 / Esc | Enter / leave fullscreen (Esc closes any open popover first) |
 | Shift+Click a link | Peek (Esc closes, Ctrl+Enter or "Expand to Tab" opens it as a tab) |
 | Hold or right-click ← / → | Back / forward history list |
-| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom (remembered per site) |
+| Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+wheel | Zoom (remembered per domain in `zoom_prefs.json`) |
 | Ctrl+D | Pin tab |
 | Ctrl+1…8 | Go to favourite / tab 1…8 (sidebar order) |
 | Ctrl+9 | New Tab |
@@ -185,11 +187,11 @@ These shortcuts work even while a web page has focus. They are routed through We
 | Peek | Shift+Click caught in the page; floating top-level panel with its own WebView; Ctrl+Enter moves that same WebView into a tab | |
 | Split View | `QSplitter` with 6 px gutters between 12 px-radius cards; each pane has a 28 px mini-header (domain, Swap ⇄, Close ×); 2–3 side by side, 4 as a 2×2 grid; saved per Space | |
 | Reading mode | Site Markdown first (`rel=alternate`, `page.md`, `/llms.txt` on the root), then a Readability-style extractor; shown in an overlay WebView | |
-| Zoom memory | `ZoomFactorChanged` → SQLite per host, re-applied after each navigation | |
+| Zoom memory + Auto-Fit | Hand-set zoom (keys, Ctrl+wheel, URL-bar pill) is saved per domain in `zoom_prefs.json` and re-applied on load. Domains without one are auto-fitted: below 1180px pane width (e.g. split view) the zoom is `clamp(width / 1280, 0.75, 1.0)`, so desktop sites fit without a horizontal scrollbar. A pill in the URL bar shows the zoom when it isn't 100% and opens `− · 80% · + · Fit · Reset`. Toggle: Settings › Appearance › Auto-Fit Wide Pages | WebView2's own zoom keys are off so Chromium's per-origin zoom never fights it |
 | Translation | WebView2 has **no public translation API**, so pages open through a translator URL you can change (Settings → General) | Default is Google Translate, which sees the page URL. "Always translate this site / language" rules are stored in SQLite |
 | Capture | DevTools `Page.captureScreenshot` (viewport, region via `clip`, full page via `captureBeyondViewport`) → clipboard + Save PNG | Full page is capped at 16 000 CSS px tall |
 | Picture-in-Picture | The tab's WebView moves into an always-on-top borderless window and the largest `<video>` fills it; closing puts it back | Not Chromium's native PiP: script can't start that without a user click |
-| Extensions | `AreBrowserExtensionsEnabled` on the environment options; **Load Unpacked**, **Install from Chrome Web Store** (store link or id → CRX3 from Google's update service), and any downloaded `.crx` is installed automatically: the CRX header is stripped and the ZIP is extracted (Windows `tar.exe`) to `%LOCALAPPDATA%\SearchBrowser\Extensions\<id>` and loaded into the current profile | Chrome's `_metadata` folder is removed (WebView2 rejects `_` names). Extensions needing Chrome-only APIs may not work |
+| Extensions | `AreBrowserExtensionsEnabled` on the environment options; **Load Unpacked**, **Install from Chrome Web Store** (store link or id → CRX3 from Google's update service), the store's **Add to Chrome** button (intercepted on the page, re-enabled if the store greys it out), and any `.crx` download (cancelled in `DownloadStarting` and re-fetched by id, since WebView2 interrupts it) are installed directly: the CRX header is stripped and the ZIP is extracted (Windows `tar.exe`) to `%LOCALAPPDATA%\SearchBrowser\Extensions\<id>` and loaded into the current profile | Chrome's `_metadata` folder is removed (WebView2 rejects `_` names); the CRX3 public key is written to the manifest's `key` so the extension keeps its store id. The 🧩 popover shows each extension's own icon, a toggle, and a launcher for its toolbar popup. Extensions needing Chrome-only APIs may not work |
 | Bookmarks vs favourites | Pinned Favorites only hold sites you pin (Ctrl+D / Add to Favorites). Imported bookmark roots (Firefox Bookmarks, Bookmarks Menu, Other Bookmarks, Chrome Bookmarks…) live in the collapsible **Bookmarks** drawer | |
 | Fullscreen | F11 and Esc are handled both as Qt shortcuts and in WebView2's `AcceleratorKeyPressed` (`put_Handled`), so they work while the page has focus. Touch the top screen edge for an "Exit Fullscreen (Esc)" pill | |
 | Default browser | Per-user registration (`HKCU\Software\Classes\SearchBrowserHTML`, `StartMenuInternet`, `RegisteredApplications`), then Windows Settings › Default apps opens on Search | Windows doesn't allow setting the default silently |

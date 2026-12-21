@@ -3,6 +3,7 @@
 #include "ui/Theme.h"
 #include "core/WebView.h"
 #include "features/SiteStore.h"
+#include "features/CrxInstaller.h"
 #include "storage/Database.h"
 #include <QApplication>
 #include <QDateTime>
@@ -10,7 +11,6 @@
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QFrame>
-#include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -27,7 +27,7 @@
 
 namespace sb {
 
-static constexpr int kShadowPad = 18;
+static constexpr int kShadowPad = 14;   // transparent margin around the card for the painted soft shadow
 
 // ---------------------------------------------------------------- FloatCard
 static QList<QPointer<FloatCard>>& popovers() {
@@ -35,35 +35,80 @@ static QList<QPointer<FloatCard>>& popovers() {
     return list;
 }
 
+static Qt::WindowFlags cardFlags(bool popover) {
+    return (popover ? Qt::Popup : Qt::Tool) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint;
+}
+
+// One top-level QFrame per card: translucent window, a single paintEvent draws the shadow, the 12px rounded
+// #FFFFFF card and its 1px #E5E7EB hairline. No nested frames or QGraphicsEffects (they left ghost copies behind).
 FloatCard::FloatCard(QWidget* owner, int cardWidth, bool popover)
-    : QWidget(owner ? owner->window() : nullptr,
-              (popover ? Qt::Popup : Qt::Tool) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint),
-      m_cardWidth(cardWidth), m_popover(popover) {
-    setAttribute(Qt::WA_TranslucentBackground);
+    : QFrame(owner ? owner->window() : nullptr, cardFlags(popover)), m_cardWidth(cardWidth), m_popover(popover) {
+    setAttribute(Qt::WA_TranslucentBackground);      // must be set before the native window is created / shown
+    setAttribute(Qt::WA_NoSystemBackground);
+    setFrameShape(QFrame::NoFrame);
     popovers() << this;
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(kShadowPad, kShadowPad, kShadowPad, kShadowPad);
-    auto* card = new QFrame(this);
-    card->setObjectName("Card");
-    card->setStyleSheet("QFrame#Card{border-radius:12px;}");
-    auto* shadow = new QGraphicsDropShadowEffect(card);
-    shadow->setBlurRadius(28);
-    shadow->setOffset(0, 8);
-    shadow->setColor(QColor(0, 0, 0, 46));
-    card->setGraphicsEffect(shadow);
-    outer->addWidget(card);
-    m_body = new QVBoxLayout(card);
-    m_body->setContentsMargins(14, 12, 14, 12);
+    m_body = new QVBoxLayout(this);
+    m_body->setContentsMargins(kShadowPad + 14, kShadowPad + 12, kShadowPad + 14, kShadowPad + 12);
     m_body->setSpacing(8);
     setFixedWidth(cardWidth + 2 * kShadowPad);
 }
 
-void FloatCard::paintEvent(QPaintEvent*) {}
+QRectF FloatCard::cardRect() const { return QRectF(rect()).adjusted(kShadowPad, kShadowPad, -kShadowPad, -kShadowPad); }
+
+void FloatCard::setCardMargins(int l, int t, int r, int b) {
+    m_body->setContentsMargins(kShadowPad + l, kShadowPad + t, kShadowPad + r, kShadowPad + b);
+}
+
+namespace {
+class CardBehind : public QObject {
+public:
+    CardBehind(QWidget* host, QWidget* card, qreal radius, QColor fill)
+        : QObject(host), m_card(card), m_radius(radius), m_fill(fill) {}
+    bool eventFilter(QObject* o, QEvent* e) override {
+        if (e->type() == QEvent::Paint && m_card) {
+            QPainter p(static_cast<QWidget*>(o));
+            FloatCard::paintCard(p, QRectF(m_card->geometry()), m_radius, m_fill);
+        }
+        return false;
+    }
+private:
+    QPointer<QWidget> m_card;
+    qreal m_radius;
+    QColor m_fill;
+};
+} // namespace
+
+void FloatCard::paintCardBehind(QWidget* host, QWidget* card, qreal radius, const QColor& fill) {
+    host->setAttribute(Qt::WA_TranslucentBackground);
+    host->installEventFilter(new CardBehind(host, card, radius, fill));
+}
+
+void FloatCard::paintCard(QPainter& p, const QRectF& card, qreal radius, const QColor& fill) {
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    // Soft ambient shadow: a few widening, fading rounded rects (cheap, no offscreen blur pass).
+    p.setPen(Qt::NoPen);
+    for (int i = 1; i <= 8; ++i) {
+        const qreal grow = i * 1.5;
+        p.setBrush(QColor(15, 23, 42, 10 - i));
+        p.drawRoundedRect(card.adjusted(-grow, -grow + 3, grow, grow + 3), radius + grow, radius + grow);
+    }
+    const bool dark = Theme::instance()->dark();
+    p.setBrush(fill.isValid() ? fill : dark ? QColor("#1F2023") : QColor("#FFFFFF"));
+    p.setPen(QPen(dark ? QColor("#34363B") : QColor("#E5E7EB"), 1));
+    p.drawRoundedRect(card.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+    p.restore();
+}
+
+void FloatCard::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    paintCard(p, cardRect(), 12);
+}
 
 void FloatCard::setPopover(bool on) {
     if (on == m_popover || isVisible()) return;
     m_popover = on;
-    setWindowFlags((on ? Qt::Popup : Qt::Tool) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    setWindowFlags(cardFlags(on));
     setAttribute(Qt::WA_TranslucentBackground);
 }
 
@@ -75,17 +120,20 @@ void FloatCard::closeAllPopovers() {
 
 void FloatCard::hideEvent(QHideEvent* e) {
     m_hiddenAt = QDateTime::currentMSecsSinceEpoch();
-    QWidget::hideEvent(e);
+    QFrame::hideEvent(e);
 }
 
 void FloatCard::keyPressEvent(QKeyEvent* e) {
     if (e->key() == Qt::Key_Escape) { hide(); return; }
-    QWidget::keyPressEvent(e);
+    QFrame::keyPressEvent(e);
 }
 
 void FloatCard::showAt(const QPoint& p) {
-    if (m_popover)      // single instance: opening one popover closes every other one
+    // Single instance: opening any card popover first closes every other one (and any open QMenu / Qt popup).
+    if (m_popover) {
         for (const auto& c : popovers()) if (c && c != this && c->isPopover() && c->isVisible()) c->hide();
+        while (QWidget* w = QApplication::activePopupWidget()) { if (w == this) break; w->close(); }
+    }
     adjustSize();
     // The card sits kShadowPad inside the window; keep the *card* 8px away from the screen edges.
     QPoint pos(p.x() - kShadowPad, p.y() - kShadowPad);
@@ -104,11 +152,86 @@ void FloatCard::showAnchoredTopRight(const QRect& r, int margin) {
     showAt(QPoint(r.right() - m_cardWidth - margin, r.top() + margin));
 }
 
+// -------------------------------------------------------------- ZoomPopover
+ZoomPopover::ZoomPopover(QWidget* owner) : FloatCard(owner, 248, true) {
+    setCardMargins(8, 8, 8, 8);
+    auto* th = Theme::instance();
+    auto* row = new QHBoxLayout;
+    row->setSpacing(2);
+    auto icon = [this, th, row](Theme::Glyph g, const QString& name) {
+        auto* b = new QToolButton(this);
+        b->setObjectName("Chrome");
+        b->setIcon(th->glyph(g, 16));
+        b->setIconSize({16, 16});
+        b->setFixedSize(30, 28);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setAccessibleName(name);
+        row->addWidget(b);
+        return b;
+    };
+    auto text = [this, th, row](const QString& t) {
+        auto* b = new QToolButton(this);
+        b->setObjectName("ZoomText");
+        b->setText(t);
+        b->setFont(th->uiFont(12, QFont::Medium));
+        b->setCheckable(false);
+        b->setFixedHeight(28);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setStyleSheet("QToolButton#ZoomText{background:transparent;color:#374151;border:none;border-radius:8px;padding:0 9px;}"
+                         "QToolButton#ZoomText:hover{background:#F3F4F6;}"
+                         "QToolButton#ZoomText:checked{background:#EEF2FF;color:#4338CA;}");
+        row->addWidget(b);
+        return b;
+    };
+    auto* minus = icon(Theme::Minimize, tr("Zoom out"));
+    m_value = new QLabel(this);
+    m_value->setFont(th->uiFont(13, QFont::DemiBold));
+    m_value->setAlignment(Qt::AlignCenter);
+    m_value->setMinimumWidth(46);
+    row->addWidget(m_value);
+    auto* plus = icon(Theme::Add, tr("Zoom in"));
+    auto* sep = new QFrame(this);
+    sep->setFixedSize(1, 18);
+    sep->setStyleSheet("background:#E5E7EB;");
+    row->addSpacing(2);
+    row->addWidget(sep);
+    row->addSpacing(2);
+    m_fit = text(tr("Fit"));
+    m_fit->setCheckable(true);
+    auto* resetBtn = text(tr("Reset"));
+    body()->addLayout(row);
+    m_note = new QLabel(this);
+    m_note->setObjectName("Muted");
+    m_note->setFont(th->uiFont(11));
+    m_note->setContentsMargins(6, 0, 6, 2);
+    m_note->setWordWrap(true);
+    body()->addWidget(m_note);
+    connect(minus, &QToolButton::clicked, this, [this] { emit step(-1); });
+    connect(plus, &QToolButton::clicked, this, [this] { emit step(1); });
+    connect(m_fit, &QToolButton::clicked, this, [this] { emit fit(); });
+    connect(resetBtn, &QToolButton::clicked, this, [this] { emit reset(); });
+}
+
+void ZoomPopover::setZoom(double factor, bool autoFit) {
+    m_value->setText(QString("%1%").arg(qRound(factor * 100)));
+    m_fit->setChecked(autoFit);
+    m_note->setText(autoFit ? tr("Fitted to the window width. Zooming by hand remembers it for this site.")
+                            : tr("Remembered for this site."));
+}
+
+void ZoomPopover::openAt(const QRect& pill, double factor, bool autoFit, const QString& host) {
+    Q_UNUSED(host);
+    setZoom(factor, autoFit);
+    adjustSize();
+    showAt(QPoint(pill.right() - (width() - 2 * kShadowPad) + 8, pill.bottom() + 8));
+}
+
 // ----------------------------------------------------------------- FindPill
 FindPill::FindPill(QWidget* owner) : FloatCard(owner, 320) {
     auto* row = new QHBoxLayout;
     row->setSpacing(6);
-    body()->setContentsMargins(10, 8, 8, 8);
+    setCardMargins(10, 8, 8, 8);
     auto* icon = new QLabel(this);
     icon->setPixmap(Theme::instance()->glyph(Theme::Search, 14, Theme::instance()->muted()).pixmap(14, 14));
     row->addWidget(icon);
@@ -518,13 +641,27 @@ void ExtensionsPopover::reload() {
             auto* rl = new QHBoxLayout(row);
             rl->setContentsMargins(4, 0, 0, 0);
             rl->setSpacing(10);
+            const QString dir = CrxInstaller::folderForId(e.id);
+            const QIcon real = dir.isEmpty() ? QIcon() : CrxInstaller::manifestIcon(dir);
             auto* ic = new QLabel(row);
-            ic->setPixmap(Theme::letterIcon(e.name, QColor("#6366F1"), 20).pixmap(20, 20));
+            ic->setPixmap((real.isNull() ? Theme::letterIcon(e.name, QColor("#6366F1"), 20) : real).pixmap(20, 20));
             rl->addWidget(ic);
             auto* name = new QLabel(e.name, row);
             name->setFont(th->uiFont(13, QFont::Medium));
             name->setToolTip(e.id);
             rl->addWidget(name, 1);
+            const QString popup = dir.isEmpty() ? QString() : CrxInstaller::manifestPopup(dir);
+            if (!popup.isEmpty()) {         // the toolbar popup, opened in a small peek window of this profile
+                auto* launch = new QToolButton(row);
+                launch->setObjectName("Chrome");
+                launch->setIcon(th->glyph(Theme::ExternalLink, 14));
+                launch->setFixedSize(24, 24);
+                launch->setAccessibleName(tr("Open %1").arg(e.name));
+                launch->setEnabled(e.enabled);
+                const QUrl url(QString("chrome-extension://%1/%2").arg(e.id, popup.startsWith('/') ? popup.mid(1) : popup));
+                QObject::connect(launch, &QToolButton::clicked, self, [self, url] { if (self) { self->hide(); emit self->openPopup(url); } });
+                rl->addWidget(launch);
+            }
             auto* sw = new ToggleSwitch(row);
             sw->setChecked(e.enabled);
             sw->setToolTip(tr("Enable / disable"));

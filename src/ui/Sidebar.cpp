@@ -390,7 +390,7 @@ static QToolButton* chromeButton(Theme::Glyph g, const QString& tip, QWidget* pa
     b->setObjectName("Chrome");
     b->setIcon(Theme::instance()->glyph(g, 16));
     b->setIconSize({16, 16});
-    b->setToolTip(tip);
+    b->setAccessibleName(tip);      // no hover-title label over the nav buttons
     b->setAutoRaise(true);
     b->setFixedSize(28, 28);
     return b;

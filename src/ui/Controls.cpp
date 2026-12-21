@@ -1,4 +1,5 @@
 #include "ui/Controls.h"
+#include "ui/SvgIconFactory.h"
 #include "ui/Theme.h"
 #include <QHBoxLayout>
 #include <QMouseEvent>
@@ -99,6 +100,11 @@ void SegmentedControl::paintEvent(QPaintEvent*) {
 }
 
 // ----------------------------------------------------------- WindowControls
+// Crisp 10x10 Lucide caption glyphs (minus / square / x), 1px strokes; close turns white on hover.
+static QIcon captionIcon(Theme::Glyph g, bool isClose) {
+    const QColor ink = Theme::instance()->dark() ? QColor("#E5E7EB") : QColor("#374151");
+    return SvgIconFactory::caption(g, 10, ink, isClose ? QColor(Qt::white) : QColor());
+}
 WindowControls::WindowControls(QWidget* window, QWidget* parent) : QWidget(parent), m_window(window) {
     auto* lay = new QHBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
@@ -107,10 +113,8 @@ WindowControls::WindowControls(QWidget* window, QWidget* parent) : QWidget(paren
         auto* b = new QToolButton(this);
         b->setObjectName(qstrcmp(name, "close") == 0 ? "CaptionClose" : "Caption");
         b->setProperty("winBtn", name);
-        QIcon ic = Theme::instance()->glyph(g, 12);
-        if (qstrcmp(name, "close") == 0) ic.addPixmap(Theme::instance()->glyph(g, 12, Qt::white).pixmap(12, 12), QIcon::Active);
-        b->setIcon(ic);
-        b->setIconSize({12, 12});
+        b->setIcon(captionIcon(g, qstrcmp(name, "close") == 0));
+        b->setIconSize({10, 10});
         b->setAutoRaise(true);
         b->setFixedSize(46, 34);           // flush Windows caption buttons, full header height
         b->setFocusPolicy(Qt::NoFocus);
@@ -127,14 +131,19 @@ WindowControls::WindowControls(QWidget* window, QWidget* parent) : QWidget(paren
     });
     connect(close, &QToolButton::clicked, m_window, &QWidget::close);
     connect(Theme::instance(), &Theme::changed, this, [this, min, close] {
-        min->setIcon(Theme::instance()->glyph(Theme::Minimize, 14));
-        close->setIcon(Theme::instance()->glyph(Theme::Close, 14));
+        min->setIcon(captionIcon(Theme::Minimize, false));
+        close->setIcon(captionIcon(Theme::Close, true));
+        m_maxState = -1;
         sync();
     });
 }
 
 void WindowControls::sync() {
-    m_max->setIcon(Theme::instance()->glyph(m_window->isMaximized() ? Theme::Restore : Theme::Maximize, 12));
+    // Called on every window resize: only re-render the glyph when the state actually flips.
+    const int state = (m_window->isMaximized() ? 1 : 0) | (Theme::instance()->dark() ? 2 : 0);
+    if (state == m_maxState) return;
+    m_maxState = state;
+    m_max->setIcon(captionIcon(m_window->isMaximized() ? Theme::Restore : Theme::Maximize, false));
 }
 
 void WindowControls::setButtonHeight(int h) {

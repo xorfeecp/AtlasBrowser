@@ -55,6 +55,7 @@ public:
 private:
     QWidget* m_window;
     QToolButton* m_max;
+    int m_maxState = -1;
 };
 
 } // namespace sb

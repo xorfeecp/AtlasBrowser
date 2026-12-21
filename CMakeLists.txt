@@ -22,7 +22,7 @@ set(SB_COMMIT "" CACHE STRING "Source commit of this build")
 
 option(SB_WEBVIEW2_STATIC_LOADER "MSVC only: link WebView2LoaderStatic.lib instead of shipping WebView2Loader.dll" OFF)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Network Sql)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Network Sql Svg)
 
 include(cmake/WebView2.cmake)
 
@@ -51,7 +51,7 @@ target_compile_definitions(SearchBrowser PRIVATE
   SB_COMMIT="${SB_COMMIT}")
 
 target_link_libraries(SearchBrowser PRIVATE
-  Qt6::Widgets Qt6::Network Qt6::Sql
+  Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Svg
   dwmapi ole32 oleaut32 shlwapi shell32 uuid version advapi32 crypt32 psapi)
 
 if(SB_WEBVIEW2_STATIC_LOADER AND MSVC)

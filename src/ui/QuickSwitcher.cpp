@@ -1,4 +1,10 @@
 #include "ui/QuickSwitcher.h"
+#include "ui/Popovers.h"
+#include <algorithm>
+#include <cmath>
+#include <QAction>
+#include <QResizeEvent>
+#include <QToolButton>
 #include "ui/Theme.h"
 #include "ui/Modal.h"
 #include "features/Search.h"
@@ -256,6 +262,14 @@ Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
     connect(m_qr, &QAction::triggered, this, &Omnibox::qrClicked);
     m_scope = new TabToSearch(this);
     connect(m_scope, &TabToSearch::scopeChanged, this, [this] { m_popupWin->hide(); });
+    m_zoomPill = new QToolButton(this);
+    m_zoomPill->setObjectName("OmniZoom");
+    m_zoomPill->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_zoomPill->setCursor(Qt::PointingHandCursor);
+    m_zoomPill->setFocusPolicy(Qt::NoFocus);
+    m_zoomPill->setFont(th->uiFont(11, QFont::DemiBold));
+    m_zoomPill->hide();
+    connect(m_zoomPill, &QToolButton::clicked, this, &Omnibox::zoomPillClicked);
     connect(m_boost, &QAction::triggered, this, &Omnibox::boostClicked);
     connect(m_reader, &QAction::triggered, this, &Omnibox::readerClicked);
     connect(m_lock, &QAction::triggered, this, &Omnibox::boostClicked);
@@ -301,6 +315,7 @@ void Omnibox::setCurrentUrl(const QUrl& url) {
     m_reader->setVisible(url.scheme().startsWith("http"));
     m_copy->setVisible(url.scheme().startsWith("http"));
     m_qr->setVisible(url.scheme().startsWith("http"));
+    if (m_zoomPill->isVisible()) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
     if (!hasFocus()) {
         // Idle: show just the domain; focusing reveals the full address for editing.
         QString shown;
@@ -311,6 +326,45 @@ void Omnibox::setCurrentUrl(const QUrl& url) {
         setText(shown);
         setCursorPosition(0);
     }
+}
+
+void Omnibox::setZoom(double z, bool autoFit) {
+    const bool show = std::abs(z - 1.0) > 0.004;
+    m_zoomPill->setText(QString("%1%").arg(qRound(z * 100)));
+    // Hand-set zoom: indigo pill. Auto-Fit: quiet grey outline, so it reads as "fitted", not "changed".
+    m_zoomPill->setStyleSheet(autoFit
+        ? "QToolButton#OmniZoom{background:#FFFFFF;color:#4B5563;border:1px solid #E5E7EB;border-radius:9px;padding:0 7px;}"
+          "QToolButton#OmniZoom:hover{background:#F3F4F6;}"
+        : "QToolButton#OmniZoom{background:#EEF2FF;color:#4338CA;border:1px solid #E0E7FF;border-radius:9px;padding:0 7px;}"
+          "QToolButton#OmniZoom:hover{background:#E0E7FF;}");
+    m_zoomPill->setVisible(show);
+    if (show) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
+}
+
+QRect Omnibox::zoomPillGlobalRect() const {
+    return m_zoomPill->isVisible() ? QRect(m_zoomPill->mapToGlobal(QPoint(0, 0)), m_zoomPill->size())
+                                   : QRect(mapToGlobal(QPoint(width() - 60, 0)), QSize(60, height()));
+}
+
+void Omnibox::resizeEvent(QResizeEvent* e) {
+    QLineEdit::resizeEvent(e);
+    if (m_zoomPill && m_zoomPill->isVisible()) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
+}
+
+// Sit just left of the visible trailing action buttons (Boost / Reader / Link / QR), vertically centred.
+void Omnibox::layoutZoomPill() {
+    if (!m_zoomPill->isVisible()) return;
+    int right = width() - 6;
+    for (QAction* a : {m_boost, m_reader, m_copy, m_qr}) {
+        if (!a->isVisible()) continue;
+        for (QObject* o : a->associatedObjects())
+            if (auto* w = qobject_cast<QWidget*>(o); w && w->parentWidget() == this && w->isVisible())
+                right = std::min(right, w->x() - 2);
+    }
+    const QSize sh = m_zoomPill->sizeHint();
+    const int h = std::min(18, height() - 6);
+    m_zoomPill->setGeometry(right - sh.width(), (height() - h) / 2, sh.width(), h);
+    m_zoomPill->raise();
 }
 
 void Omnibox::mousePressEvent(QMouseEvent* e) {
@@ -408,14 +462,10 @@ CommandPalette::CommandPalette(QWidget* owner)
     setAttribute(Qt::WA_TranslucentBackground);
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(24, 24, 24, 24);
-    auto* card = new QFrame(this);
-    card->setObjectName("Card");
-    auto* shadow = new QGraphicsDropShadowEffect(card);
-    shadow->setBlurRadius(40);
-    shadow->setOffset(0, 12);
-    shadow->setColor(QColor(0, 0, 0, 56));
-    card->setGraphicsEffect(shadow);
+    auto* card = new QWidget(this);      // transparent: the palette paints its own card (no QGraphicsEffect clipping)
+    card->setObjectName("PaletteCard");
     outer->addWidget(card);
+    m_card = card;
     auto* lay = new QVBoxLayout(card);
     lay->setContentsMargins(10, 10, 10, 10);
     lay->setSpacing(8);
@@ -426,7 +476,6 @@ CommandPalette::CommandPalette(QWidget* owner)
     m_edit->setMinimumHeight(40);
     m_edit->installEventFilter(this);
     lay->addWidget(m_edit);
-    card->setStyleSheet("QFrame#Card{border-radius:14px;}");
     m_list = new QuickList(card);
     m_list->setSections(true);
     m_list->setStyleSheet("QListWidget#Popup{border:none;padding:0;background:transparent;}");
@@ -491,9 +540,13 @@ void CommandPalette::refresh() {
 void CommandPalette::fitToContent() {
     const int rows = m_list->contentHeight();
     m_list->setVisible(rows > 0);
-    m_list->setFixedHeight(std::min(420, rows + 14));
-    if (auto* lay = layout()) lay->activate();
     const QRect g = m_owner->window()->frameGeometry();
+    // Never taller than the screen below the palette's top edge: the last row is always reachable.
+    int room = 420;
+    if (QScreen* sc = m_owner->window()->screen())
+        room = std::clamp(sc->availableGeometry().bottom() - (g.top() + std::max(40, g.height() / 7)) - 160, 120, 420);
+    m_list->setFixedHeight(std::min(room, rows + 14));
+    if (auto* lay = layout()) lay->activate();
     const int w = std::min(560, g.width() - 80) + 48;
     // outer shadow margins 24+24, card padding 10+10, field 40, spacing 8
     int h = 48 + 20 + 40 + (rows > 0 ? 8 + m_list->height() : 0);
@@ -501,7 +554,10 @@ void CommandPalette::fitToContent() {
     setFixedSize(w, h);
 }
 
-void CommandPalette::paintEvent(QPaintEvent*) {}
+void CommandPalette::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    FloatCard::paintCard(p, QRectF(m_card->geometry()), 14);
+}
 
 bool CommandPalette::eventFilter(QObject* o, QEvent* e) {
     if (o == m_edit && e->type() == QEvent::KeyPress) {

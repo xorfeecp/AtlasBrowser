@@ -4,6 +4,10 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QIcon>
+#include <QPixmap>
+#include <QJsonObject>
+#include <QJsonDocument>
 #include <QFileInfo>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -40,6 +44,146 @@ QString CrxInstaller::idFromStoreText(const QString& text) {
 bool CrxInstaller::isStoreDetailUrl(const QUrl& url) {
     const QString h = url.host().toLower();
     return (h == "chromewebstore.google.com" || h == "chrome.google.com") && !idFromStoreText(url.toString()).isEmpty();
+}
+
+// ---- CRX3 header: protobuf CrxFileHeader { 2/3: AsymmetricKeyProof{1: public_key, 2: signature}; 10000: signed_header_data
+// = SignedData{1: crx_id} }. The extension id is the first 16 bytes of SHA-256(public key), hex digits mapped 0-f -> a-p.
+static QString idFromKey(const QByteArray& key) {
+    const QByteArray h = QCryptographicHash::hash(key, QCryptographicHash::Sha256).left(16).toHex();
+    QString id;
+    for (char c : h) id += QChar('a' + (c <= '9' ? c - '0' : c - 'a' + 10));
+    return id;
+}
+
+namespace {
+struct Pb {
+    const QByteArray& b; int pos = 0, end = 0;
+    bool varint(quint64* v) {
+        *v = 0;
+        for (int shift = 0; pos < end && shift < 64; shift += 7) {
+            const quint8 c = quint8(b[pos++]);
+            *v |= quint64(c & 0x7F) << shift;
+            if (!(c & 0x80)) return true;
+        }
+        return false;
+    }
+    // Next length-delimited field (others skipped). Returns false at the end / on malformed data.
+    bool next(quint64* field, QByteArray* bytes) {
+        while (pos < end) {
+            quint64 tag = 0, len = 0;
+            if (!varint(&tag)) return false;
+            const int wt = int(tag & 7);
+            *field = tag >> 3;
+            if (wt == 2) {
+                if (!varint(&len) || len > quint64(end - pos)) return false;
+                *bytes = b.mid(pos, int(len));
+                pos += int(len);
+                return true;
+            }
+            if (wt == 0) { if (!varint(&len)) return false; }
+            else if (wt == 1) pos += 8;
+            else if (wt == 5) pos += 4;
+            else return false;
+        }
+        return false;
+    }
+};
+} // namespace
+
+QByteArray CrxInstaller::publicKey(const QByteArray& crx, QString* id) {
+    if (crx.size() < 16 || !crx.startsWith("Cr24")) return {};
+    const auto u32 = [&](int at) { return qFromLittleEndian<quint32>(reinterpret_cast<const uchar*>(crx.constData() + at)); };
+    const quint32 version = u32(4);
+    if (version == 2) {
+        const QByteArray key = crx.mid(16, int(u32(8)));
+        if (id) *id = idFromKey(key);
+        return key;
+    }
+    if (version != 3) return {};
+    const QByteArray header = crx.mid(12, int(u32(8)));
+    Pb pb{header, 0, int(header.size())};
+    QList<QByteArray> keys;
+    QByteArray crxId, bytes;
+    quint64 field = 0;
+    while (pb.next(&field, &bytes)) {
+        if (field == 2 || field == 3) {
+            const QByteArray proof = bytes;
+            Pb kp{proof, 0, int(proof.size())};
+            quint64 f2 = 0; QByteArray v;
+            while (kp.next(&f2, &v)) if (f2 == 1) { keys << v; break; }
+        } else if (field == 10000) {
+            const QByteArray sd = bytes;
+            Pb sp{sd, 0, int(sd.size())};
+            quint64 f2 = 0; QByteArray v;
+            while (sp.next(&f2, &v)) if (f2 == 1) { crxId = v; break; }
+        }
+    }
+    for (const QByteArray& k : keys) {
+        if (!crxId.isEmpty() && QCryptographicHash::hash(k, QCryptographicHash::Sha256).left(16) != crxId) continue;
+        if (id) *id = idFromKey(k);
+        return k;
+    }
+    return {};
+}
+
+// Resolve "__MSG_appName__" style names from _locales (en, en_US, then the default_locale).
+QString CrxInstaller::manifestName(const QString& dir) {
+    QFile f(QDir(dir).filePath("manifest.json"));
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QJsonObject m = QJsonDocument::fromJson(f.readAll()).object();
+    QString name = m.value("name").toString();
+    if (name.startsWith("__MSG_") && name.endsWith("__")) {
+        const QString key = name.mid(6, name.size() - 8).toLower();
+        for (const QString& loc : {QStringLiteral("en"), QStringLiteral("en_US"), m.value("default_locale").toString()}) {
+            QFile lf(QDir(dir).filePath("_locales/" + loc + "/messages.json"));
+            if (loc.isEmpty() || !lf.open(QIODevice::ReadOnly)) continue;
+            const QJsonObject msgs = QJsonDocument::fromJson(lf.readAll()).object();
+            for (auto it = msgs.begin(); it != msgs.end(); ++it)
+                if (it.key().toLower() == key) return it.value().toObject().value("message").toString();
+        }
+    }
+    return name;
+}
+
+// The action popup page ("action" in MV3, "browser_action" / "page_action" in MV2), relative to the folder.
+QString CrxInstaller::manifestPopup(const QString& dir) {
+    QFile f(QDir(dir).filePath("manifest.json"));
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QJsonObject m = QJsonDocument::fromJson(f.readAll()).object();
+    for (const char* k : {"action", "browser_action", "page_action"}) {
+        const QString p = m.value(k).toObject().value("default_popup").toString();
+        if (!p.isEmpty()) return p;
+    }
+    return {};
+}
+
+// Largest manifest icon as a QIcon (empty when there is none).
+QIcon CrxInstaller::manifestIcon(const QString& dir) {
+    QFile f(QDir(dir).filePath("manifest.json"));
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QJsonObject m = QJsonDocument::fromJson(f.readAll()).object();
+    QJsonObject icons = m.value("icons").toObject();
+    if (icons.isEmpty()) {
+        const QJsonValue ai = m.value("action").toObject().value("default_icon");
+        if (ai.isObject()) icons = ai.toObject();
+        else if (ai.isString()) icons.insert("16", ai);
+    }
+    int best = -1; QString path;
+    for (auto it = icons.begin(); it != icons.end(); ++it)
+        if (it.key().toInt() > best && it.value().isString()) { best = it.key().toInt(); path = it.value().toString(); }
+    if (path.isEmpty()) return {};
+    QPixmap pm(QDir(dir).filePath(path));
+    return pm.isNull() ? QIcon() : QIcon(pm);
+}
+
+// Folder an extension was unpacked to, by the id WebView2 reports (folders are named after the store id, and the
+// manifest "key" makes WebView2 use that same id).
+QString CrxInstaller::folderForId(const QString& id) {
+    const QString d = QDir(extensionsRoot()).filePath(id);
+    if (QFile::exists(QDir(d).filePath("manifest.json"))) return d;
+    const auto subs = QDir(d).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    if (subs.size() == 1 && QFile::exists(QDir(d).filePath(subs.first() + "/manifest.json"))) return QDir(d).filePath(subs.first());
+    return {};
 }
 
 bool CrxInstaller::stripHeader(const QByteArray& crx, QByteArray* zip, QString* error) {
@@ -86,7 +230,9 @@ void CrxInstaller::unpackFile(const QString& crxPath, const QString& idHint, Don
     QString err;
     if (!stripHeader(crx, &zip, &err)) { done(false, err); return; }
 
-    QString id = idHint;
+    QString keyId;
+    const QByteArray key = publicKey(crx, &keyId);
+    QString id = idHint.isEmpty() ? keyId : idHint;
     if (id.isEmpty()) {
         id = idFromStoreText(QFileInfo(crxPath).completeBaseName());
         if (id.isEmpty())
@@ -112,6 +258,21 @@ void CrxInstaller::unpackFile(const QString& crxPath, const QString& idHint, Don
     }
     if (!QFile::exists(QDir(root).filePath("manifest.json"))) { done(false, tr("The extension has no manifest.json")); return; }
     QDir(QDir(root).filePath("_metadata")).removeRecursively();   // WebView2 rejects names starting with '_'
+    // Pin the store id: an unpacked extension's id is otherwise a hash of its folder path, which breaks extensions
+    // that message themselves by id or use OAuth redirect URLs. Chrome does the same with the CRX public key.
+    if (!key.isEmpty() && (idHint.isEmpty() || keyId == idHint)) {
+        QFile mf(QDir(root).filePath("manifest.json"));
+        if (mf.open(QIODevice::ReadOnly)) {
+            QJsonParseError pe{};
+            QJsonDocument doc = QJsonDocument::fromJson(mf.readAll(), &pe);
+            mf.close();
+            if (pe.error == QJsonParseError::NoError && doc.isObject() && !doc.object().contains("key")) {
+                QJsonObject o = doc.object();
+                o.insert("key", QString::fromLatin1(key.toBase64()));
+                if (mf.open(QIODevice::WriteOnly | QIODevice::Truncate)) mf.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+            }
+        }
+    }
     done(true, QDir::toNativeSeparators(root));
 }
 
@@ -123,20 +284,29 @@ void CrxInstaller::installFromStore(const QString& idOrUrl, const QString& brows
     QUrl url("https://clients2.google.com/service/update2/crx");
     QUrlQuery q;
     q.addQueryItem("response", "redirect");
-    q.addQueryItem("prodversion", browserVersion.isEmpty() ? QStringLiteral("130.0") : browserVersion.section(' ', 0, 0));
+    // prodversion must look like a current Chrome or the service answers "no update" (an empty 204/HTML body).
+    QString prodVersion = browserVersion.section(' ', 0, 0).section('.', 0, 0);
+    if (prodVersion.toInt() < 120) prodVersion = QStringLiteral("131");
+    q.addQueryItem("prodversion", prodVersion + ".0.0.0");
     q.addQueryItem("acceptformat", "crx2,crx3");
     q.addQueryItem("x", QString("id=%1&uc").arg(id));
     url.setQuery(q);
     QNetworkRequest req(url);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                                                   "(KHTML, like Gecko) Chrome/130.0 Safari/537.36");
+                                                   "(KHTML, like Gecko) Chrome/" + prodVersion + ".0.0.0 Safari/537.36");
+    req.setMaximumRedirectsAllowed(10);
+    req.setTransferTimeout(60000);
     QNetworkReply* reply = m_net->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply, id, done] {
         reply->deleteLater();
         const QByteArray body = reply->readAll();
         if (reply->error() != QNetworkReply::NoError || body.size() < 16) {
             done(false, reply->error() != QNetworkReply::NoError ? reply->errorString() : tr("The store returned no file"));
+            return;
+        }
+        if (!body.startsWith("Cr24") && !body.startsWith("PK")) {
+            done(false, tr("The Chrome Web Store didn't return the extension (it may be unavailable in your region)"));
             return;
         }
         QTemporaryDir tmp;

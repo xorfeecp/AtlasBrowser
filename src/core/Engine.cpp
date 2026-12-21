@@ -127,6 +127,8 @@ void Engine::withEnvironment(const QString& profileId, EnvCallback callback) {
     if (!m_extraArgs.isEmpty()) args += ' ' + m_extraArgs;
 
     auto opts = ComPtr<ICoreWebView2EnvironmentOptions>::attach(new EnvOptions(w(args), m_extensions));
+    // Extensions must be switched on in the options *before* the environment exists (AddBrowserExtension fails otherwise).
+    if (auto o6 = opts.as<ICoreWebView2EnvironmentOptions6>()) o6->put_AreBrowserExtensionsEnabled(m_extensions ? TRUE : FALSE);
     const std::wstring dir = w(profileDir(profileId));
 
     HRESULT hr = g_createEnv(nullptr, dir.c_str(), opts.get(),

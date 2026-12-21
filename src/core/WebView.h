@@ -1,6 +1,8 @@
 #pragma once
 #include "core/ComUtil.h"
 #include <QWidget>
+#include <QTimer>
+#include <QRect>
 #include <QUrl>
 #include <QIcon>
 #include <QJsonObject>
@@ -49,7 +51,12 @@ public:
     void stop();
 
     double zoom() const;
-    void setZoom(double factor);
+    void setZoom(double factor);              // = setManualZoom
+    void setManualZoom(double factor);        // remembered per domain in zoom_prefs.json
+    void fitToWidth();                        // forget the domain's zoom and fit this pane (Auto-Fit)
+    bool zoomIsAutoFit() const;               // no manual zoom for this domain: the pane width decides
+    double targetZoom() const;
+    void applyZoomPolicy(double explicitFactor = -1.0);
 
     using JsonCallback = std::function<void(const QString& json)>;
     void executeScript(const QString& js, JsonCallback cb = {});
@@ -112,6 +119,7 @@ signals:
     void suspendedChanged(bool suspended);
     void pageFocused();
     void statusTextChanged(const QString& text);
+    void extensionInstallRequested(const QString& extensionId);   // a .crx download / store "Add to Chrome" click
     void notificationBlocked();                     // a site asked to show notifications and was denied   // hovered link URL (empty = hide)
     // Downloads (shown in the floating Downloads pill instead of Edge's default bubble)
     void downloadStarted(const QString& id, const QString& fileName, qint64 totalBytes);
@@ -155,6 +163,9 @@ private:
     std::vector<std::function<void()>> m_pending; // actions queued until ready
     std::function<bool(const QKeySequence&)> m_accelOverride;
     QWidget* m_watchedWindow = nullptr;
+    QTimer m_fitTimer;
+    QRect m_lastBounds;
+    bool m_forceFit = false;
 };
 
 } // namespace sb

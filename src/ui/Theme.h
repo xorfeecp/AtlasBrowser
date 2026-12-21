@@ -66,10 +66,11 @@ public:
         Zap = 0xE7C1, Home = 0xE80F, Copy = 0xE8C8, ExternalLink = 0xE8A7, Text = 0xE8D2, Check = 0xE73E,
         Puzzle = 0xEA86, Moon = 0xE708, Capture = 0xE7C5,
         Bookmark = 0xE8A4, History = 0xE81C, Swap = 0xE8AB, Fullscreen = 0xE740, Link = 0xE71B,
-        Sparkle = 0xE945 + 0x100, Key = 0xE8D7, Qr = 0xED14, Undo = 0xE7A7, Keyboard = 0xE765, Leaf = 0xEC0A
+        Sparkle = 0xE945 + 0x100, Key = 0xE8D7, Qr = 0xED14, Undo = 0xE7A7, Keyboard = 0xE765, Leaf = 0xEC0A,
+        ZoomIn = 0xE8A3, ZoomOut = 0xE71F
     };
-    // Thin (1.5px) monochrome vector icons, drawn with QPainter.
-    QIcon glyph(Glyph g, int px = 16, QColor color = {}) const;
+    // Lucide SVG icons (1.75 stroke on a 24px grid) rendered by SvgIconFactory / QSvgRenderer.
+    QIcon glyph(Glyph g, int px = 16, QColor color = {}) const;   // cached per (glyph, size, colour, theme)
     static void drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color);
     static QIcon feedIcon(int px = 16);
     static QIcon letterIcon(const QString& text, const QColor& bg, int px = 16);
@@ -83,6 +84,7 @@ signals:
 private:
     Theme() = default;
     void recompute();
+    QIcon glyphUncached(Glyph g, int px, QColor color) const;
     bool m_dark = false;
     bool m_mica = false;
     Mode m_mode = Mode::System;

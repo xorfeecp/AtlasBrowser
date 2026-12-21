@@ -93,6 +93,20 @@
     window.addEventListener('load', sendScroll);
   }
 
+  // Ctrl+wheel / touchpad pinch: the shell owns zoom (per-domain prefs + Auto-Fit), so forward one step per notch.
+  {
+    var zoomAcc = 0, zoomLast = 0;
+    window.addEventListener('wheel', function (e) {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      zoomAcc += e.deltaY;
+      var now = Date.now();
+      if (Math.abs(zoomAcc) < 40 || now - zoomLast < 90) return;
+      post({ type: 'zoom', dir: zoomAcc < 0 ? 1 : -1 });
+      zoomAcc = 0; zoomLast = now;
+    }, { passive: false, capture: true });
+  }
+
   // ---- Password vault: announce login forms, offer to save on submit -------
   if (isTop) {
     var pwField = function () {
@@ -147,6 +161,32 @@
       set(pw, pass);
       return true;
     };
+  }
+
+  // ---- Chrome Web Store: "Add to Chrome" installs here (the store's own install API doesn't exist in WebView2) ----
+  if (isTop && /(^|\.)chrome(webstore)?\.google\.com$/.test(location.hostname)) {
+    var storeId = function () { var m = location.pathname.match(/\/([a-p]{32})(?:[\/?#]|$)/); return m ? m[1] : ''; };
+    var isAdd = function (el) {
+      var t = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).trim().toLowerCase();
+      return /^(add to (chrome|edge|browser)|get|install)\b/.test(t) || t.indexOf('add to chrome') >= 0;
+    };
+    document.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('button,[role="button"],a') : null;
+      var id = storeId();
+      if (!b || !id || !isAdd(b)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      post({ type: 'crx-install', id: id });
+    }, true);
+    // The store greys the button out for browsers it doesn't recognise: re-enable it.
+    var enable = function () {
+      if (!storeId()) return;
+      document.querySelectorAll('button[disabled],button[aria-disabled="true"]').forEach(function (b) {
+        if (isAdd(b)) { b.disabled = false; b.removeAttribute('aria-disabled'); b.style.pointerEvents = 'auto'; }
+      });
+    };
+    var enableQueued = 0;
+    new MutationObserver(function () { if (!enableQueued) enableQueued = requestAnimationFrame(function () { enableQueued = 0; enable(); }); })
+      .observe(document.documentElement, { childList: true, subtree: true });
   }
 
   // ---- Reading mode: announce a site's own Markdown, if it links one -----

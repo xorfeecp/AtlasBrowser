@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QWidget>
+#include <QSet>
 
 class QStackedWidget;
 class QTabBar;
@@ -41,6 +42,7 @@ class AiPanel;
 class HiddenElementsPopover;
 class CtrlBadges;
 class QrPopover;
+class ZoomPopover;
 class ActionPill;
 class Updater;
 
@@ -134,7 +136,7 @@ private:
     void editSiteCss();
     void capture(const QString& mode);            // "visible" | "region" | "full"
     void togglePip();
-    void zoomStep(int dir);
+    void zoomStep(int dir, bool quiet = false);
     void translatePage(bool always);
     void maybeAutoTranslate(BrowserTab* tab, const QString& lang);
     void peek(BrowserTab* from, const QUrl& url);
@@ -226,8 +228,10 @@ private:
 
     // extensions from .crx files / the Chrome Web Store
     void installCrxFile(const QString& path);
-    void installFromWebStore(const QString& idOrUrl);
-    void loadExtensionDir(const QString& dir);
+    void installFromWebStore(const QString& idOrUrl, WebView* target = nullptr);
+    void refreshExtensionsPopover();
+    QSet<QString> m_crxBusy;
+    void loadExtensionDir(const QString& dir, WebView* target = nullptr);
 
     void registerDefaultBrowser();
     void openWelcome();
@@ -290,7 +294,7 @@ private:
 
     // ---- Copy Clean Link, QR, zoom badge
     QrPopover* m_qr = nullptr;
-    QToolButton* m_zoomBadge = nullptr;
+    ZoomPopover* m_zoomPop = nullptr;
     void copyCleanLink();
     void showQr();
     void updateZoomBadge();

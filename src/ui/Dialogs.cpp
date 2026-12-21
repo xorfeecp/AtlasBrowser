@@ -701,6 +701,12 @@ QWidget* SettingsDialog::appearancePage() {
         style->setCurrentIndex(Database::setting("ui.edgeToEdge", false).toBool() ? 1 : 0);
         connect(style, &SegmentedControl::currentIndexChanged, this, [](int i) { Database::setSetting("ui.edgeToEdge", i == 1); });
         frame->row(tr("Page frame"), tr("Card floats the page in a 12px rounded card with an 8px gutter; Edge-to-Edge runs it to the window edges."), style);
+        auto* fit = new ToggleSwitch;
+        fit->setChecked(Database::setting("zoom.autoFit", true).toBool());
+        connect(fit, &QAbstractButton::toggled, this, [](bool on) { Database::setSetting("zoom.autoFit", on); });
+        frame->row(tr("Auto-Fit Wide Pages"),
+                   tr("When the page is narrower than 1180px (or split), desktop sites are scaled down (75–100%) so they fit "
+                      "without a horizontal scrollbar. A zoom you set by hand is remembered per site and always wins."), fit);
         v->addWidget(frame);
 
         // ---- New Tab gradient: presets + two hex fields

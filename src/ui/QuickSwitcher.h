@@ -7,6 +7,7 @@
 #include <QWidget>
 
 class QLabel;
+class QToolButton;
 
 namespace sb {
 
@@ -55,9 +56,13 @@ public:
     void setTabsProvider(OpenTabsProvider p) { m_tabs = std::move(p); }
     void setCurrentUrl(const QUrl& url);      // shown when not editing
     void focusAndSelect();
+    // Zoom pill inside the right edge of the bar ("80%"); hidden at 100%. autoFit = set by Auto-Fit, not by hand.
+    void setZoom(double factor, bool autoFit);
+    QRect zoomPillGlobalRect() const;
 
 signals:
     void entryActivated(const sb::QuickEntry& entry, bool newTab);
+    void zoomPillClicked();
     void boostClicked();
     void readerClicked();
     void paletteRequested();     // a click on the idle domain pill opens the Ctrl+K palette
@@ -69,8 +74,10 @@ protected:
     void mousePressEvent(QMouseEvent*) override;
     void focusInEvent(QFocusEvent*) override;
     void focusOutEvent(QFocusEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
 
 private:
+    void layoutZoomPill();
     void refresh();
     void positionPopup();
     void activate(bool newTab);
@@ -87,6 +94,7 @@ private:
     QAction* m_copy = nullptr;
     QAction* m_qr = nullptr;
     TabToSearch* m_scope = nullptr;
+    QToolButton* m_zoomPill = nullptr;
 };
 
 // Centered Ctrl+K modal.
@@ -110,6 +118,7 @@ private:
     void refresh();
     void fitToContent();
     QWidget* m_owner;
+    QWidget* m_card = nullptr;
     QLineEdit* m_edit;
     QuickList* m_list;
     QTimer m_debounce;

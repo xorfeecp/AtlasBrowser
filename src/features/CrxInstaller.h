@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
+#include <QIcon>
 #include <functional>
 
 class QNetworkAccessManager;
@@ -23,6 +24,13 @@ public:
     // 32-letter (a-p) extension id from a Web Store URL, or the id itself; empty when there is none.
     static QString idFromStoreText(const QString& text);
     static bool isStoreDetailUrl(const QUrl& url);
+    // CRX2/CRX3 signing key (the one matching the header's crx_id) and the extension id it yields.
+    static QByteArray publicKey(const QByteArray& crx, QString* id = nullptr);
+    // manifest.json helpers for an unpacked folder.
+    static QString manifestName(const QString& dir);     // resolves __MSG_*__ from _locales
+    static QString manifestPopup(const QString& dir);    // action / browser_action default_popup
+    static QIcon manifestIcon(const QString& dir);
+    static QString folderForId(const QString& id);       // Extensions/<id>[/<sub>] holding manifest.json
 
     using Done = std::function<void(bool ok, const QString& folderOrError)>;
     // Unpack a local .crx / .zip. idHint names the target folder (derived from the file when empty).
