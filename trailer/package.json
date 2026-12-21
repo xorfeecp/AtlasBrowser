@@ -1,0 +1,23 @@
+{
+  "name": "atlas-launch-film",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Remotion launch film for Atlas with a synthesized 128 BPM soundtrack",
+  "scripts": {
+    "music": "python3 scripts/generate_music.py",
+    "studio": "remotion studio",
+    "render": "bash scripts/render.sh"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.2.5",
+    "@fontsource/plus-jakarta-sans": "5.2.5",
+    "@remotion/cli": "4.0.550",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.0",
+    "typescript": "5.8.3"
+  }
+}
