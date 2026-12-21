@@ -66,7 +66,8 @@ class BoostsPopover : public FloatCard {
     Q_OBJECT
 public:
     explicit BoostsPopover(QWidget* owner);
-    void openFor(const QString& host, bool readerOn, const QPoint& anchorGlobalBottomLeft, int blockedCount = 0);
+    void openFor(const QString& host, bool readerOn, const QPoint& anchorGlobalBottomLeft, int blockedCount = 0,
+                 bool shieldOn = true);
 signals:
     void readerToggled(bool on);
     void manageRequested();

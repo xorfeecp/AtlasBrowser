@@ -1534,7 +1534,8 @@ void MainWindow::openBoosts() {
     if (m_boosts->justClosed()) return;      // the click that dismissed it was on the sliders button: stay closed
     const QString host = SiteStore::hostKey(m_active->url());
     const QPoint anchor = m_hBoosts->mapToGlobal(QPoint(0, m_hBoosts->height()));   // openFor() adds the 6px gap
-    m_boosts->openFor(host, m_active->readerShown(), anchor, v->blockedCount());
+    m_boosts->openFor(host, m_active->readerShown(), anchor, v->blockedCount(),
+                      !AdBlocker::instance()->isSiteAllowed(m_active->url().host().toLower()));
 }
 
 void MainWindow::startHidePicker() {

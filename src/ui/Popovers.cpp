@@ -4,7 +4,6 @@
 #include "core/WebView.h"
 #include "features/SiteStore.h"
 #include "storage/Database.h"
-#include "core/AdBlocker.h"
 #include <QApplication>
 #include <QDateTime>
 #include <QPointer>
@@ -312,7 +311,7 @@ void BoostsPopover::applyFlags() {
     SiteStore::instance()->setBoosts(m_host, f);
 }
 
-void BoostsPopover::openFor(const QString& host, bool readerOn, const QPoint& anchor, int blockedCount) {
+void BoostsPopover::openFor(const QString& host, bool readerOn, const QPoint& anchor, int blockedCount, bool shieldOn) {
     m_host = host;
     m_loading = true;
     Q_UNUSED(readerOn);
@@ -326,7 +325,6 @@ void BoostsPopover::openFor(const QString& host, bool readerOn, const QPoint& an
     m_css->setChecked(!css.isEmpty());
     m_cssEdit->setPlainText(css);
     m_cssEdit->setVisible(!css.isEmpty());
-    const bool shieldOn = !AdBlocker::instance()->isSiteAllowed(host.toLower());
     m_shield->setChecked(shieldOn);
     m_blocked->setText(shieldOn ? tr("%n ad(s) & tracker(s) blocked on this page", nullptr, blockedCount)
                                 : tr("Shield is off for this site"));
