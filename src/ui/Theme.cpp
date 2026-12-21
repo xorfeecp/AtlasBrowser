@@ -70,7 +70,22 @@ void Theme::setAccent(const QColor& c) {
     recompute();
 }
 
-QColor Theme::canvas() const { return m_dark ? QColor("#1b1b1e") : QColor("#F6F6F8"); }
+QColor Theme::canvas() const { return m_dark ? QColor("#1b1b1e") : (m_tint.isValid() ? m_tint : QColor("#F6F6F8")); }
+
+QList<Theme::Tint> Theme::spaceTints() {
+    return {{"Crisp White", "#F9FAFB"}, {"Warm Sand", "#F7F4F0"}, {"Mist Blue", "#EEF3F9"}, {"Sage", "#EFF5F1"}, {"Soft Lavender", "#F3F0F8"}};
+}
+int Theme::profileTintIndex(const QString& profileId) {
+    return Database::setting("profile.tint." + profileId, -1).toInt();
+}
+void Theme::setProfileTintIndex(const QString& profileId, int index) {
+    Database::setSetting("profile.tint." + profileId, index);
+}
+void Theme::setTint(const QColor& c) {
+    if (c == m_tint || (!c.isValid() && !m_tint.isValid())) return;
+    m_tint = c;
+    recompute();
+}
 QColor Theme::surface() const { return m_dark ? QColor("#232327") : QColor("#FFFFFF"); }
 QColor Theme::fill() const { return m_dark ? QColor(255, 255, 255, 18) : QColor("#F3F4F6"); }
 QColor Theme::fillHover() const { return m_dark ? QColor(255, 255, 255, 30) : QColor("#E5E7EB"); }

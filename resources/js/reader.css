@@ -22,7 +22,7 @@ pre { background: color-mix(in srgb, var(--fg) 6%, transparent); padding: 14px 1
 table { border-collapse: collapse; width: 100%; font-size: 15px; }
 td, th { border-bottom: 1px solid var(--rule); padding: 6px 8px; text-align: left; }
 hr { border: 0; border-top: 1px solid var(--rule); margin: 2.2em 0; }
-#bar { position: fixed; left: 50%; top: 14px; z-index: 10; transform: translateX(-50%); display: flex; gap: 2px; align-items: center;
+#bar { position: fixed; left: 50%; top: 18px; z-index: 10; transform: translateX(-50%); display: flex; gap: 2px; align-items: center;
        padding: 5px; background: rgba(255,255,255,.92); backdrop-filter: blur(14px); border: 1px solid rgba(0,0,0,.08);
        border-radius: 999px; box-shadow: 0 8px 28px rgba(0,0,0,.14); font: 500 13px "Inter", "Segoe UI", sans-serif; color: #111318; user-select: none; }
 #bar button { all: unset; cursor: pointer; padding: 7px 12px; border-radius: 999px; display: flex; align-items: center; gap: 6px; color: #111318; }

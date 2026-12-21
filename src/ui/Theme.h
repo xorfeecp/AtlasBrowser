@@ -42,6 +42,12 @@ public:
     QColor accent() const { return QColor("#4F46E5"); }
     QColor spaceColor() const { return m_accent; }
     void setAccent(const QColor& c);  // current Space colour
+    // Pastel chrome tint per Google account / profile (sidebar, top bar, gutters). Index into spaceTints(); -1 = default.
+    struct Tint { const char* name; const char* hex; };
+    static QList<Tint> spaceTints();
+    static int profileTintIndex(const QString& profileId);
+    static void setProfileTintIndex(const QString& profileId, int index);
+    void setTint(const QColor& c);    // invalid = default canvas
 
     QString headerFamily() const { return m_header; }  // Plus Jakarta Sans
     QString uiFamily() const { return m_ui; }          // Inter
@@ -78,6 +84,7 @@ private:
     bool m_mica = false;
     Mode m_mode = Mode::System;
     QColor m_accent{"#E8A0AE"};
+    QColor m_tint;
     QString m_header, m_ui;
 };
 

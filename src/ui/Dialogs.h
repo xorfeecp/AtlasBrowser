@@ -71,6 +71,11 @@ private:
     SegmentedControl* m_feed = nullptr;
     ToggleSwitch* m_mica = nullptr;
     ToggleSwitch* m_restore = nullptr;
+    SegmentedControl* m_layout = nullptr;     // sidebar / icons only / tabs on top
+    SegmentedControl* m_wall = nullptr;
+    SegmentedControl* m_autoClose = nullptr;
+    ToggleSwitch* m_letters = nullptr;
+    ToggleSwitch* m_autoPip = nullptr;
     QLineEdit* m_translateLang = nullptr;
     QLineEdit* m_translateTpl = nullptr;
     ToggleSwitch* m_adblock = nullptr;

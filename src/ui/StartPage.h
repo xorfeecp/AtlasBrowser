@@ -1,4 +1,5 @@
 #pragma once
+#include <QPixmap>
 #include <QUrl>
 #include <QWidget>
 
@@ -27,6 +28,9 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent*) override;
+    void paintEvent(QPaintEvent*) override;
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dropEvent(QDropEvent*) override;
     void showEvent(QShowEvent*) override;
 
 private:
@@ -45,6 +49,15 @@ private:
     QGridLayout* m_linkGrid = nullptr;
     bool m_useYoutube = false;
     int m_linkCols = 0;
+    QWidget* m_sites = nullptr;          // @yt @gh @wiki @g shortcut chips
+    QPushButton* m_wallBtn = nullptr;
+    QLabel* m_footer = nullptr;
+    QPixmap m_wallPix;                   // custom image wallpaper (cached)
+    QString m_wallKey;
+    void chooseWall();
+public:
+    static void setWallpaper(const QString& key);   // "" | dawn | mist | sand | sage | file:<path>
+    static QString wallpaper();
 };
 
 } // namespace sb

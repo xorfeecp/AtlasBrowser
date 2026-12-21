@@ -11,6 +11,7 @@ struct FavItem {
     QIcon icon;
     bool open = false;      // has an open tab
     bool active = false;    // is the active tab
+    int badge = 0;          // unread count parsed from the page title, e.g. "Inbox (3)"
 };
 
 class FavTile;
@@ -21,6 +22,7 @@ class FavoritesGrid : public QWidget {
 public:
     explicit FavoritesGrid(QWidget* parent = nullptr);
     void setItems(const QList<FavItem>& items);
+    void setRail(bool on) { if (m_rail != on) { m_rail = on; setItems(m_items); } }
     int heightForCount() const { return m_geom.totalHeight(); }
 
 signals:
@@ -49,6 +51,7 @@ private:
     QList<FavTile*> m_tiles;
     FavGeom m_geom;
     int m_dropIndex = -1;
+    bool m_rail = false;
 };
 
 } // namespace sb

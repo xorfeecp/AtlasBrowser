@@ -1,4 +1,6 @@
 #include "ui/Sidebar.h"
+#include <tuple>
+#include <QRegularExpression>
 #include "ui/BrowserTab.h"
 #include "ui/Theme.h"
 #include "model/Workspace.h"
@@ -117,6 +119,16 @@ public:
             if (kind == KindTab && isHover) {
                 th->glyph(Theme::Close, 12, th->muted()).paint(p, closeRect(opt.rect).adjusted(4, 2, -4, -2));
                 right = closeRect(opt.rect).left() - 2;
+            }
+            if (kind == KindTab && suspended && !isHover && !active) {   // sleeping tab: gentle "Asleep" tag
+                QFont af = th->uiFont(11);
+                const QString t = tr("Asleep");
+                const int w = QFontMetrics(af).horizontalAdvance(t);
+                p->setFont(af); p->setPen(th->muted());
+                p->drawText(QRect(right - w, r.top(), w, r.height()), Qt::AlignVCenter | Qt::AlignRight, t);
+                p->setPen(Qt::NoPen); p->setBrush(th->muted());
+                p->drawEllipse(QPointF(right - w - 7, r.center().y()), 2.2, 2.2);
+                right -= w + 14;
             }
             if (idx.data(RolePlaying).toBool()) {
                 const bool muted = idx.data(RoleMuted).toBool();
@@ -294,6 +306,20 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     connect(m_boostBtn, &QToolButton::clicked, this, &Sidebar::boosts);
     connect(m_foldBtn, &QToolButton::clicked, this, &Sidebar::foldToggled);
     m_root->addWidget(m_navRow);
+    // Icons-only rail: back / forward / reload stacked under the toggle.
+    m_railNav = new QWidget(this);
+    auto* rn = new QVBoxLayout(m_railNav);
+    rn->setContentsMargins(0, 0, 0, 0);
+    rn->setSpacing(4);
+    for (auto [g, tip, sig] : {std::tuple{Theme::Back, tr("Back"), &Sidebar::back},
+                               std::tuple{Theme::Forward, tr("Forward"), &Sidebar::forward},
+                               std::tuple{Theme::Refresh, tr("Reload"), &Sidebar::reload}}) {
+        auto* b = chromeButton(g, tip, m_railNav);
+        connect(b, &QToolButton::clicked, this, sig);
+        rn->addWidget(b, 0, Qt::AlignHCenter);
+    }
+    m_railNav->hide();
+    m_root->addWidget(m_railNav);
 
     m_omniSlot = new QVBoxLayout;
     m_omniSlot->setContentsMargins(0, 0, 0, 0);
@@ -411,6 +437,7 @@ void Sidebar::setMode(Mode m) {
     const bool expanded = m == Mode::Expanded;
     m_navRow->setVisible(!m_topTabs);     // compact keeps just the fold button so the strip can be expanded again
     for (auto* b : m_navRow->findChildren<QToolButton*>()) b->setVisible(expanded || b == m_foldBtn);
+    if (auto* nl = qobject_cast<QHBoxLayout*>(m_navRow->layout())) nl->setAlignment(m_foldBtn, expanded ? Qt::Alignment() : Qt::AlignHCenter);
     m_spaceLabel->setVisible(expanded);
     m_spaceDot->setVisible(true);
     m_spaceLay->setContentsMargins(expanded ? 12 : 0, 0, expanded ? 10 : 0, 0);
@@ -422,7 +449,10 @@ void Sidebar::setMode(Mode m) {
         if (auto* w = m_dots->itemAt(i)->widget()) w->setVisible(expanded);
     m_tree->setCompact(!expanded);
     m_root->setContentsMargins(expanded ? 10 : 4, 0, expanded ? 10 : 4, 0);
-    setFixedWidth(m == Mode::Compact ? 52 : m_expandedWidth);
+    setFixedWidth(m == Mode::Compact ? 54 : m_expandedWidth);
+    if (m_railNav) m_railNav->setVisible(!expanded && m != Mode::Hidden && !m_topTabs);
+    if (m_favs) m_favs->setRail(!expanded);
+    if (m_account) m_account->update();
     setVisible(m != Mode::Hidden);
 }
 
@@ -473,7 +503,13 @@ void Sidebar::buildFavorites(const QString& spaceId, const QList<BrowserTab*>& t
         BrowserTab* open = tabForPin(f.id, tabs);
         FavItem it;
         it.id = f.id; it.title = f.title; it.url = f.url;
-        it.icon = open && !open->icon().isNull() ? open->icon() : FaviconCache::instance()->icon(QUrl(f.url), 22);
+        it.icon = open && !open->icon().isNull() && !FaviconCache::lettersOnly() ? open->icon()
+                                                                                  : FaviconCache::instance()->icon(QUrl(f.url), 22);
+        if (open) {                                  // "(3) Inbox", "Inbox (3) - Gmail", "Telegram (12)"
+            static const QRegularExpression unread(QStringLiteral(R"(\((\d{1,5})\+?\))"));
+            const auto m = unread.match(open->title());
+            if (m.hasMatch()) it.badge = m.captured(1).toInt();
+        }
         it.open = open != nullptr;
         it.active = open && open == m_activeTab;
         items << it;
@@ -539,7 +575,7 @@ void Sidebar::addFolderChildren(QTreeWidgetItem* parent, const QString& spaceId,
         auto* pi = new QTreeWidgetItem(parent, {p.title});
         pi->setData(0, RoleKind, KindPin);
         pi->setData(0, RoleId, p.id);
-        pi->setIcon(0, open && !open->icon().isNull() ? open->icon() : FaviconCache::instance()->icon(QUrl(p.url)));
+        pi->setIcon(0, open && !open->icon().isNull() && !FaviconCache::lettersOnly() ? open->icon() : FaviconCache::instance()->icon(QUrl(p.url)));
         pi->setToolTip(0, p.url);
         pi->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
         if (open) {
@@ -599,7 +635,7 @@ void Sidebar::rebuild(const QList<BrowserTab*>& tabs, BrowserTab* active) {
             auto* ti = parent ? new QTreeWidgetItem(parent, {t->title()}) : new QTreeWidgetItem(m_tree, {t->title()});
             ti->setData(0, RoleKind, KindTab);
             ti->setData(0, RoleId, t->id());
-            ti->setIcon(0, !t->icon().isNull() ? t->icon()
+            ti->setIcon(0, !t->icon().isNull() && !FaviconCache::lettersOnly() ? t->icon()
                            : t->isPrivate() ? Theme::instance()->glyph(Theme::Private, 16, Theme::instance()->muted())
                                             : FaviconCache::instance()->icon(t->url()));
             ti->setData(0, RoleActive, t == active);

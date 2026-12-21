@@ -36,6 +36,15 @@ inline FavGeom favGeometry(int n, int gap = 8) {
     return g;
 }
 
+// Icons-only rail (54px sidebar): one column of 38px icon tiles.
+inline FavGeom favGeometryRail(int n, int gap = 6) {
+    FavGeom g;
+    g.count = n; g.gap = gap;
+    if (n <= 0) return g;
+    g.cols = 1; g.rows = n; g.tileH = 38; g.style = FavStyle::IconOnly;
+    return g;
+}
+
 inline int favColWidth(const FavGeom& g, int availableWidth, int col) {
     const int free = availableWidth - g.gap * (g.cols - 1);
     const int base = free / g.cols, extra = free % g.cols;

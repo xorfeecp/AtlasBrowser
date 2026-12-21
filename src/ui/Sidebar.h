@@ -118,6 +118,7 @@ private:
     QToolButton* m_back = nullptr;
     QToolButton* m_forward = nullptr;
     QToolButton* m_boostBtn = nullptr;
+    QWidget* m_railNav = nullptr;
     QToolButton* m_foldBtn = nullptr;
     QLabel* m_spaceDot = nullptr;
     QHBoxLayout* m_spaceLay = nullptr;

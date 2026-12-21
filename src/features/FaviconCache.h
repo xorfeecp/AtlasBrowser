@@ -16,6 +16,7 @@ class FaviconCache : public QObject {
     Q_OBJECT
 public:
     static FaviconCache* instance();
+    static bool lettersOnly();   // Settings › "Favicons as letters"
     QIcon icon(const QUrl& url, int px = 16);   // returns a letter tile until the real icon arrives
     void store(const QUrl& url, const QIcon& icon);
 

@@ -120,7 +120,7 @@ MainWindow::MainWindow() {
     setObjectName("Main");
     setAttribute(Qt::WA_StyledBackground);
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
-    setMinimumSize(640, 420);
+    setMinimumSize(760, 520);
     setFocusPolicy(Qt::NoFocus);          // no blue focus ring around the window after closing modals
     Scrim::autoTrackDialogs();            // slate backdrop behind every dialog (Settings, rename, import, ...)
     buildUi();
@@ -144,6 +144,7 @@ MainWindow::MainWindow() {
         for (auto* t : QList<BrowserTab*>(m_tabs))
             if (Workspace::instance()->space(t->spaceId()).id.isEmpty()) closeTab(t);
         Theme::instance()->setAccent(Workspace::instance()->currentSpace().color);
+        applyProfileTint();
         scheduleRebuild();
     });
     connect(ws, &Workspace::currentSpaceChanged, this, &MainWindow::switchSpace);
@@ -160,9 +161,11 @@ MainWindow::MainWindow() {
     m_feeds->start();
 
     Theme::instance()->setAccent(ws->currentSpace().color);
+    applyProfileTint();
     restoreSession();
     setTopTabs(Database::setting("ui.topTabs", false).toBool());
-    if (Database::setting("ui.sidebarMode", 0).toInt() == 2) setSidebarDrawer(true);   // hidden; the old icon-strip mode is gone
+    if (Database::setting("ui.sidebarMode", 0).toInt() == 2) setSidebarDrawer(true);
+    m_rail = Database::setting("ui.sidebarRail", false).toBool();   // hidden; the old icon-strip mode is gone
     applyShellLayout();
 
     // Always start compact (like a small utility window), centred; the user can maximise or resize from there.
@@ -284,6 +287,7 @@ void MainWindow::buildUi() {
     m_grip->setFixedWidth(5);
     m_grip->setFocusPolicy(Qt::NoFocus);
     m_grip->setCursor(Qt::SizeHorCursor);
+    m_grip->setToolTip(tr("Drag to resize · double-click for icons only"));
     m_grip->installEventFilter(this);
     m_hbox->addWidget(m_grip);
 
@@ -474,6 +478,8 @@ void MainWindow::registerCommands() {
                    auto* sv = m_active ? splitFor(m_active->spaceId()) : nullptr;
                    if (sv && sv->contains(m_active)) unsplit(); else splitAdd();   // toggles
                }, {K(Qt::CTRL | Qt::ALT | Qt::Key_N)});
+    addCommand("rail", tr("Icons-Only Sidebar"), {"rail", "icons only", "narrow sidebar", "compact sidebar"}, {},
+               [this](const QString&) { setRail(!m_rail); });
     addCommand("unsplit", tr("Exit Split View"), {"unsplit", "close split"}, {}, [this](const QString&) { unsplit(); });
     addCommand("reader", tr("Reading Mode"), {"reader", "read", "reading mode", "markdown"},
                K(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this](const QString&) { toggleReader(); });
@@ -484,13 +490,13 @@ void MainWindow::registerCommands() {
                K(Qt::CTRL | Qt::SHIFT | Qt::Key_U), [this](const QString&) { restoreHidden(); });
     addCommand("site-css", tr("Edit Style for This Site"), {"css", "style", "custom css"}, {},
                [this](const QString&) { editSiteCss(); });
-    addCommand("capture", tr("Capture Page…"), {"capture", "screenshot"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
+    addCommand("capture", tr("Capture Page…"), {"capture", "screenshot"}, K(Qt::CTRL | Qt::SHIFT | Qt::Key_Y),
                [this](const QString& arg) {
                    if (arg.startsWith("full")) { capture("full"); return; }
                    if (arg.startsWith("reg")) { capture("region"); return; }
                    if (arg.startsWith("vis")) { capture("visible"); return; }
                    QMenu m;
-                   m.addAction(tr("Visible Area"), [this] { capture("visible"); });
+                   m.addAction(tr("Visible Area"), [this] { capture("visible"); }, {K(Qt::CTRL | Qt::SHIFT | Qt::Key_C)});;
                    m.addAction(tr("Select Region"), [this] { capture("region"); });
                    m.addAction(tr("Full Page"), [this] { capture("full"); });
                    m.exec(QCursor::pos());
@@ -772,6 +778,7 @@ void MainWindow::activateTab(BrowserTab* t) {
         Workspace::instance()->setCurrentSpace(t->spaceId()); // switchSpace() will show it
         return;
     }
+    if (m_pip && m_pip->tab() == t) m_pip->close();      // coming back: the floating video docks into its tab again
     BrowserTab* prev = m_active;
     m_active = t;
     m_activeBySpace[t->spaceId()] = t->id();
@@ -793,6 +800,18 @@ void MainWindow::activateTab(BrowserTab* t) {
             if (prevInSplit) { for (auto* x : psv->tabs()) x->deactivate(); }
             else prev->deactivate();
         }
+    }
+    // Auto-floating video: leaving a tab whose <video> is playing pops it into the floating window.
+    if (prev && prev != t && !m_pip && prev->view() && prev->isPlayingAudio()
+        && Database::setting("media.autoPip", true).toBool()
+        && !(sv && sv->contains(prev))) {
+        QPointer<BrowserTab> pt = prev;
+        prev->view()->executeScript(
+            "(function(){return [].some.call(document.querySelectorAll('video'),function(v){"
+            "return !v.paused&&!v.ended&&v.readyState>2&&v.videoWidth>0;});})()",
+            [this, pt](const QString& json) {
+                if (json.trimmed() == "true" && pt && pt != m_active && !m_pip) openPipFor(pt);
+            });
     }
     m_omnibox->setCurrentUrl(t->url());
     setWindowTitle(t->title() + " — Search");
@@ -945,6 +964,7 @@ void MainWindow::handleWebMessage(BrowserTab* tab, const QJsonObject& msg) {
 void MainWindow::switchSpace(const QString& spaceId) {
     auto* ws = Workspace::instance();
     Theme::instance()->setAccent(ws->space(spaceId).color);
+    applyProfileTint();
     if (m_active && m_active->spaceId() != spaceId) {
         if (auto* sv = splitFor(m_active->spaceId()); sv && sv->contains(m_active))
             for (auto* x : sv->tabs()) x->deactivate();
@@ -1038,6 +1058,7 @@ void MainWindow::applyShellLayout() {
     else if (m_drawer) l = 8;
     m_hbox->setContentsMargins(l, t, r, b);
     m_sidebar->setVisible(!fs && side);
+    m_sidebar->setMode(m_rail && side ? Sidebar::Mode::Compact : Sidebar::Mode::Expanded);
     m_topBar->setVisible(!fs && m_topTabsMode);
     m_grip->setVisible(!fs && side);
     m_media->setCompact(m_topTabsMode);
@@ -1120,6 +1141,21 @@ void MainWindow::hideFloatDrawer() {
     m_sidebar->setAttribute(Qt::WA_StyledBackground, true);
     m_hbox->insertWidget(0, m_sidebar);
     m_sidebar->hide();
+}
+
+void MainWindow::setRail(bool on) {
+    m_rail = on;
+    Database::setSetting("ui.sidebarRail", on);
+    if (on && m_drawer) { m_drawer = false; Database::setSetting("ui.sidebarMode", 0); }
+    if (on && m_topTabsMode) { setTopTabs(false); return; }
+    applyShellLayout();
+    scheduleRebuild();
+}
+
+void MainWindow::applyProfileTint() {
+    const int i = Theme::profileTintIndex(Workspace::instance()->currentSpace().profileId);
+    const auto tints = Theme::spaceTints();
+    Theme::instance()->setTint(i >= 0 && i < tints.size() ? QColor(tints[i].hex) : QColor());
 }
 
 void MainWindow::applySidebarWidth() {
@@ -1381,10 +1417,15 @@ void MainWindow::capture(const QString& mode) {
 
 void MainWindow::togglePip() {
     if (m_pip) { m_pip->close(); return; }
-    if (!m_active || !m_active->view()) return;
-    m_pip = new PipWindow(m_active);
+    openPipFor(m_active);
+}
+
+void MainWindow::openPipFor(BrowserTab* t) {
+    if (!t || !t->view() || m_pip) return;
+    m_pip = new PipWindow(t);
     connect(m_pip, &PipWindow::closed, this, [this] { scheduleRebuild(); });
     m_pip->show();
+    scheduleRebuild();
 }
 
 void MainWindow::zoomStep(int dir) {
@@ -1546,11 +1587,22 @@ void MainWindow::openSettings() {
                 runFirefoxImport(FirefoxImporter::detect(), o, card);
             });
     d.exec();
+    if (const bool top = Database::setting("ui.topTabs", false).toBool(); top != m_topTabsMode) setTopTabs(top);
+    if (const bool rail = Database::setting("ui.sidebarRail", false).toBool(); rail != m_rail) setRail(rail);
     m_feeds->start();
     scheduleRebuild();
 }
 
 void MainWindow::suspendTick() {
+    // "Close tabs you leave alone": regular (non-pinned) tabs untouched for 12h / 24h.
+    if (const int hours = Database::setting("tabs.autoCloseHours", 0).toInt(); hours > 0) {
+        const QDateTime old = QDateTime::currentDateTime().addSecs(-3600LL * hours);
+        QList<BrowserTab*> stale;
+        for (auto* t : m_tabs)
+            if (t != m_active && t->pinId().isEmpty() && !t->isPlayingAudio() && !t->keepAwake()
+                && !(m_pip && m_pip->tab() == t) && t->lastActive() < old) stale << t;
+        for (auto* t : stale) closeTab(t);
+    }
     const int minutes = Database::setting("tabs.suspendMinutes", 15).toInt();
     if (minutes <= 0) return;
     const QDateTime cutoff = QDateTime::currentDateTime().addSecs(-60 * minutes);
@@ -1674,6 +1726,8 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
         }
     }
     if (o == m_grip) {
+        if (e->type() == QEvent::MouseButtonDblClick) { setRail(!m_rail); return true; }
+        if (m_rail) return e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseMove;
         if (e->type() == QEvent::MouseMove && (static_cast<QMouseEvent*>(e)->buttons() & Qt::LeftButton)) {
             const int x = m_central->mapFromGlobal(static_cast<QMouseEvent*>(e)->globalPosition().toPoint()).x();
             m_customSidebar = std::clamp(x, 200, 380);
@@ -1693,7 +1747,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
         auto* me = static_cast<QMouseEvent*>(e);
         if (w && w->window() == this && me->button() == Qt::LeftButton && windowHandle()) {
             const QPoint p = mapFromGlobal(me->globalPosition().toPoint());
-            const int b = 6;
+            const int b = 8;          // resize band on all 4 edges + 4 corners
             Qt::Edges ed;
             if (p.x() < b) ed |= Qt::LeftEdge;
             if (p.x() >= width() - b) ed |= Qt::RightEdge;
@@ -1731,7 +1785,7 @@ bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* res
             const qreal dpr = devicePixelRatioF();
             const QPoint p = mapFromGlobal(QPoint(int(GET_X_LPARAM(msg->lParam) / dpr), int(GET_Y_LPARAM(msg->lParam) / dpr)));
             if (!isMaximized() && !isFullScreen()) {
-                const int b = 6;
+                const int b = 8;          // resize band on all 4 edges + 4 corners
                 const bool l = p.x() < b, r = p.x() >= width() - b, t = p.y() < b, bo = p.y() >= height() - b;
                 if (t && l) { *result = HTTOPLEFT; return true; }
                 if (t && r) { *result = HTTOPRIGHT; return true; }

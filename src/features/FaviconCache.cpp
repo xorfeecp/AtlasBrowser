@@ -1,4 +1,6 @@
 #include "features/FaviconCache.h"
+#include <QDateTime>
+#include "storage/Database.h"
 #include "core/Engine.h"
 #include "ui/Theme.h"
 #include <QDir>
@@ -26,10 +28,18 @@ static QColor hostColor(const QString& host) {
     return QColor::fromHsl(quint8(h[0]) * 360 / 256, 110, 135);
 }
 
+bool FaviconCache::lettersOnly() {
+    static int cached = -1; static qint64 at = 0;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (cached < 0 || now - at > 1500) { cached = Database::setting("ui.letterFavicons", false).toBool() ? 1 : 0; at = now; }
+    return cached == 1;
+}
+
 QIcon FaviconCache::icon(const QUrl& url, int px) {
     QString host = url.host().toLower();
     if (host.startsWith("www.")) host = host.mid(4);
     if (host.isEmpty()) return Theme::instance()->glyph(Theme::Globe, px, Theme::instance()->muted());
+    if (lettersOnly()) return Theme::letterIcon(host, hostColor(host), px);
     if (auto it = m_mem.constFind(host); it != m_mem.constEnd()) return *it;
 
     QPixmap pm;

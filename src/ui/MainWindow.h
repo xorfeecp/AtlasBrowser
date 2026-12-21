@@ -85,6 +85,10 @@ private:
     void toggleSidebarFold();
     void setTopTabs(bool on);
     void setSidebarDrawer(bool hidden);
+    void setRail(bool on);              // 54px icons-only sidebar
+    void applyProfileTint();
+    void openPipFor(BrowserTab* t);
+    bool m_rail = false;
     void applyShellLayout();
     void applySidebarWidth();
     void syncOverlays();

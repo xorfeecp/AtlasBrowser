@@ -1,4 +1,5 @@
 #include "ui/FavoritesGrid.h"
+#include <algorithm>
 #include "ui/Theme.h"
 #include <QApplication>
 #include <QDrag>
@@ -90,7 +91,17 @@ protected:
             p.drawText(QRect(6, 33, width() - 12, 16), Qt::AlignHCenter | Qt::AlignVCenter,
                        QFontMetrics(f).elidedText(m_item.title, Qt::ElideRight, width() - 12));
         }
-        if (m_item.open && !m_item.active) {            // tiny dot: this favourite has a live tab
+        if (m_item.badge > 0) {                          // unread count, top-right corner
+            const QString t = m_item.badge > 99 ? QStringLiteral("99+") : QString::number(m_item.badge);
+            QFont bf = th->uiFont(10, QFont::Bold);
+            const int bw = std::max(16, QFontMetrics(bf).horizontalAdvance(t) + 8);
+            const QRectF br(width() - bw - 3, 3, bw, 16);
+            p.setPen(QPen(th->surface(), 1.5));
+            p.setBrush(QColor("#EF4444"));
+            p.drawRoundedRect(br, 8, 8);
+            p.setFont(bf); p.setPen(Qt::white);
+            p.drawText(br, Qt::AlignCenter, t);
+        } else if (m_item.open && !m_item.active) {     // tiny dot: this favourite has a live tab
             p.setPen(Qt::NoPen);
             p.setBrush(th->muted());
             p.drawEllipse(QPointF(width() - 8, 8), 2.5, 2.5);
@@ -116,10 +127,11 @@ void FavoritesGrid::setItems(const QList<FavItem>& items) {
     m_items = items;
     qDeleteAll(m_tiles);
     m_tiles.clear();
-    m_geom = favGeometry(int(items.size()));
+    m_geom = m_rail ? favGeometryRail(int(items.size())) : favGeometry(int(items.size()));
     for (const auto& it : items) {
         auto* t = new FavTile(this, it, this);
         t->style = m_geom.style;
+        t->setToolTip(it.badge > 0 ? QString("%1 (%2)").arg(it.title).arg(it.badge) : it.title);
         t->show();
         m_tiles << t;
     }

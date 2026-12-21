@@ -345,6 +345,25 @@ QWidget* SettingsDialog::generalPage() {
         appearance->row(tr("Mica window backdrop"), tr("Translucent Windows 11 material. Applies after a restart."), m_mica);
         v->addWidget(appearance);
 
+        auto* look = new CardBox;
+        m_layout = new SegmentedControl({tr("Sidebar"), tr("Icons only"), tr("Tabs on top")});
+        m_layout->setCurrentIndex(Database::setting("ui.topTabs", false).toBool() ? 2
+                                  : Database::setting("ui.sidebarRail", false).toBool() ? 1 : 0);
+        connect(m_layout, &SegmentedControl::currentIndexChanged, this, [this] { changed(); });
+        look->row(tr("Layout"), tr("Ctrl+Shift+S switches tabs on top. Double-click the sidebar edge for icons only."), m_layout);
+        m_letters = new ToggleSwitch;
+        m_letters->setChecked(Database::setting("ui.letterFavicons", false).toBool());
+        connect(m_letters, &QAbstractButton::toggled, this, [this] { changed(); });
+        look->row(tr("Favicons as letters"), tr("Show a clean monogram instead of each site's icon."), m_letters);
+        m_wall = new SegmentedControl({tr("White"), tr("Dawn"), tr("Mist"), tr("Sand"), tr("Sage")});
+        static const char* walls[] = {"", "dawn", "mist", "sand", "sage"};
+        const QString wk = Database::setting("newtab.wall", QString()).toString();
+        int wi = 0; for (int i = 0; i < 5; ++i) if (wk == QLatin1String(walls[i])) wi = i;
+        m_wall->setCurrentIndex(wi);
+        connect(m_wall, &SegmentedControl::currentIndexChanged, this, [this] { changed(); });
+        look->row(tr("Wall for new tabs"), tr("Or drag any image onto a new tab."), m_wall);
+        v->addWidget(look);
+
         auto* tabs = new CardBox;
         m_suspend = new SegmentedControl({tr("15 min"), tr("30 min"), tr("1 hr"), tr("Never")});
         const int sm = Database::setting("tabs.suspendMinutes", 15).toInt();
@@ -355,6 +374,15 @@ QWidget* SettingsDialog::generalPage() {
         m_restore->setChecked(Database::setting("tabs.restore", true).toBool());
         connect(m_restore, &QAbstractButton::toggled, this, [this] { changed(); });
         tabs->row(tr("Reopen tabs from last time"), {}, m_restore);
+        m_autoClose = new SegmentedControl({tr("Never"), tr("12 h"), tr("24 h")});
+        const int ah = Database::setting("tabs.autoCloseHours", 0).toInt();
+        m_autoClose->setCurrentIndex(ah == 12 ? 1 : ah == 24 ? 2 : 0);
+        connect(m_autoClose, &SegmentedControl::currentIndexChanged, this, [this] { changed(); });
+        tabs->row(tr("Close tabs you leave alone"), tr("Pinned tabs and favourites are never closed."), m_autoClose);
+        m_autoPip = new ToggleSwitch;
+        m_autoPip->setChecked(Database::setting("media.autoPip", true).toBool());
+        connect(m_autoPip, &QAbstractButton::toggled, this, [this] { changed(); });
+        tabs->row(tr("Float videos when you leave their tab"), tr("A playing video pops into a floating window."), m_autoPip);
         m_feed = new SegmentedControl({tr("15 min"), tr("30 min"), tr("1 hr")});
         const int fm = Database::setting("feeds.minutes", 30).toInt();
         m_feed->setCurrentIndex(fm <= 15 ? 0 : fm <= 30 ? 1 : 2);
@@ -543,6 +571,15 @@ void SettingsDialog::apply() {
     if (m_mica->isChecked() != Theme::instance()->micaEnabled()) Theme::instance()->setMicaEnabled(m_mica->isChecked());
     Database::setSetting("tabs.suspendMinutes", suspendMins[m_suspend->currentIndex()]);
     Database::setSetting("tabs.restore", m_restore->isChecked());
+    Database::setSetting("ui.topTabs", m_layout->currentIndex() == 2);
+    Database::setSetting("ui.sidebarRail", m_layout->currentIndex() == 1);
+    Database::setSetting("ui.letterFavicons", m_letters->isChecked());
+    { static const char* walls[] = {"", "dawn", "mist", "sand", "sage"};
+      const QString cur = Database::setting("newtab.wall", QString()).toString();
+      if (!(cur.startsWith("file:") && m_wall->currentIndex() == 0)) Database::setSetting("newtab.wall", QString::fromLatin1(walls[m_wall->currentIndex()])); }
+    static const int closeHours[] = {0, 12, 24};
+    Database::setSetting("tabs.autoCloseHours", closeHours[m_autoClose->currentIndex()]);
+    Database::setSetting("media.autoPip", m_autoPip->isChecked());
     Database::setSetting("feeds.minutes", feedMins[m_feed->currentIndex()]);
     Database::setSetting("translate.target", m_translateLang->text().trimmed());
     Database::setSetting("translate.template", m_translateTpl->text().trimmed());

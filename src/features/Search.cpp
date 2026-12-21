@@ -92,6 +92,29 @@ Search::Resolved Search::resolve(const QString& input) const {
         r.command = t.mid(1).trimmed();
         return r;
     }
+    // "@yt lofi", "@gh qt webview2", "@wiki typography", "@g ..." (and "@<keyword>" for any engine keyword).
+    if (t.startsWith('@') && t.size() > 1) {
+        const int s2 = t.indexOf(' ');
+        const QString kw = (s2 > 0 ? t.mid(1, s2 - 1) : t.mid(1)).toLower();
+        const QString q = s2 > 0 ? t.mid(s2 + 1).trimmed() : QString();
+        struct Site { const char* kw; const char* name; const char* home; const char* search; };
+        static const Site sites[] = {
+            {"yt", "YouTube", "https://www.youtube.com", "https://www.youtube.com/results?search_query=%s"},
+            {"gh", "GitHub", "https://github.com", "https://github.com/search?q=%s"},
+            {"wiki", "Wikipedia", "https://en.wikipedia.org", "https://en.wikipedia.org/w/index.php?search=%s"},
+            {"g", "Google", "https://www.google.com", "https://www.google.com/search?q=%s"},
+        };
+        for (const Site& st : sites) if (kw == QLatin1String(st.kw)) {
+            r.url = q.isEmpty() ? QUrl(st.home) : fill(st.search, q);
+            r.engineName = st.name;
+            return r;
+        }
+        for (const auto& e : m_engines) if (!e.keyword.isEmpty() && e.keyword.toLower() == kw && !q.isEmpty()) {
+            r.url = fill(e.urlTemplate, q);
+            r.engineName = e.name;
+            return r;
+        }
+    }
     // Site shortcut: "<keyword> <query>"
     const int sp = t.indexOf(' ');
     if (sp > 0) {

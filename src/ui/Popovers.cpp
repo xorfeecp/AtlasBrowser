@@ -199,7 +199,7 @@ BoostsPopover::BoostsPopover(QWidget* owner) : FloatCard(owner, 280) {
     m_css = new ToggleSwitch(this);
     body()->addWidget(toggleRow(tr("Hide Shorts & Distractions"), m_hide, this));
     body()->addWidget(toggleRow(tr("Custom Clean Font"), m_font, this));
-    body()->addWidget(toggleRow(tr("Force Clean Dark"), m_theme, this));
+    body()->addWidget(toggleRow(tr("Darken pages that stay light"), m_theme, this));
     body()->addWidget(toggleRow(tr("Custom CSS"), m_css, this));
 
     m_cssEdit = new QPlainTextEdit(this);

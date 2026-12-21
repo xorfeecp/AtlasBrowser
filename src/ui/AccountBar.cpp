@@ -56,6 +56,7 @@ public:
         for (const auto& pr : ws->profiles()) lay->addWidget(new Row(this, Row::Account, pr.id, pr.id == cur));
         lay->addWidget(new Row(this, Row::Divider, {}, false));
         lay->addWidget(new Row(this, Row::Rename, cur, false));
+        lay->addWidget(new Row(this, Row::Tint, cur, false));
         lay->addWidget(new Row(this, Row::Add, {}, false));
         setFixedWidth(std::max(owner->width() + 4, 236));
     }
@@ -76,17 +77,27 @@ protected:
 private:
     class Row : public QWidget {
     public:
-        enum Kind { Account, Divider, Rename, Add };
+        enum Kind { Account, Divider, Rename, Add, Tint };
         Row(AccountPopover* pop, Kind k, const QString& id, bool current) : QWidget(pop), m_pop(pop), m_kind(k), m_id(id), m_cur(current) {
             setFixedHeight(k == Divider ? 9 : 36);
             setAttribute(Qt::WA_Hover);
             setCursor(k == Divider ? Qt::ArrowCursor : Qt::PointingHandCursor);
+            if (k == Tint) { setToolTip(tr("Crisp White · Warm Sand · Mist Blue · Sage · Soft Lavender")); }
         }
     protected:
         void enterEvent(QEnterEvent*) override { m_hover = true; update(); }
         void leaveEvent(QEvent*) override { m_hover = false; update(); }
         void mouseReleaseEvent(QMouseEvent* e) override {
             if (e->button() != Qt::LeftButton || m_kind == Divider || !rect().contains(e->pos())) return;
+            if (m_kind == Tint) {                      // pick a pastel chrome tint for this profile; popover stays open
+                const int i = swatchAt(e->pos());
+                if (i < -1) return;
+                Theme::setProfileTintIndex(m_id, i);
+                const auto tints = Theme::spaceTints();
+                Theme::instance()->setTint(i >= 0 ? QColor(tints[i].hex) : QColor());
+                update();
+                return;
+            }
             QWidget* owner = m_pop->m_owner;
             const QString id = m_id;
             const Kind k = m_kind;
@@ -106,7 +117,22 @@ private:
             QPainter p(this);
             p.setRenderHint(QPainter::Antialiasing);
             if (m_kind == Divider) { p.setPen(th->hairline()); p.drawLine(8, 4, width() - 8, 4); return; }
-            if (m_hover) { p.setPen(Qt::NoPen); p.setBrush(th->fill()); p.drawRoundedRect(rect(), 8, 8); }
+            if (m_kind == Tint) {
+                p.setFont(th->uiFont(12));
+                p.setPen(th->text2());
+                p.drawText(QRect(14, 0, 80, height()), Qt::AlignVCenter | Qt::AlignLeft, tr("Space tint"));
+                const auto tints = Theme::spaceTints();
+                const int cur = Theme::profileTintIndex(m_id);
+                for (int i = 0; i < tints.size(); ++i) {
+                    const QRectF c = swatch(i);
+                    p.setPen(QPen(QColor("#D1D5DB"), 1));
+                    p.setBrush(QColor(tints[i].hex));
+                    p.drawEllipse(c);
+                    if (i == cur) { p.setBrush(Qt::NoBrush); p.setPen(QPen(th->accent(), 2)); p.drawEllipse(c.adjusted(-3, -3, 3, 3)); }
+                }
+                return;
+            }
+            if (m_hover && m_kind != Tint) { p.setPen(Qt::NoPen); p.setBrush(th->fill()); p.drawRoundedRect(rect(), 8, 8); }
             const QFont f = th->uiFont(13, m_cur ? QFont::DemiBold : QFont::Medium);
             p.setFont(f);
             p.setPen(th->text());
@@ -127,6 +153,12 @@ private:
             }
         }
     private:
+        QRectF swatch(int i) const { const int n = int(Theme::spaceTints().size()); return QRectF(width() - 14 - (n - i) * 24 + 4, (height() - 16) / 2.0, 16, 16); }
+        int swatchAt(const QPoint& p) const {          // -2 = miss; clicking the selected swatch again resets to default (-1)
+            for (int i = 0; i < Theme::spaceTints().size(); ++i)
+                if (swatch(i).adjusted(-4, -6, 4, 6).contains(p)) return i == Theme::profileTintIndex(m_id) ? -1 : i;
+            return -2;
+        }
         AccountPopover* m_pop; Kind m_kind; QString m_id; bool m_cur; bool m_hover = false;
     };
     friend class Row;
@@ -146,7 +178,10 @@ AccountBar::AccountBar(QWidget* parent) : QWidget(parent) {
     connect(Theme::instance(), &Theme::changed, this, qOverload<>(&QWidget::update));
 }
 
-QRect AccountBar::plusRect() const { return QRect(width() - 8 - 26, (height() - 26) / 2, 26, 26); }
+QRect AccountBar::plusRect() const {
+    if (width() < 120) return {};                       // icons-only rail: just the avatar
+    return QRect(width() - 8 - 26, (height() - 26) / 2, 26, 26);
+}
 
 void AccountBar::paintEvent(QPaintEvent*) {
     auto* th = Theme::instance();
@@ -154,6 +189,14 @@ void AccountBar::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const Profile pr = ws->profile(ws->currentSpace().profileId);
+    if (width() < 120) {
+        const QRect card((width() - 36) / 2, (height() - 36) / 2, 36, 36);
+        if (m_hover) { p.setPen(Qt::NoPen); p.setBrush(th->fill()); p.drawRoundedRect(card, 9, 9); }
+        drawAvatar(p, QRectF(card.center().x() - 12 + 0.5, card.center().y() - 12 + 0.5, 24, 24), pr);
+        setToolTip(pr.name);
+        return;
+    }
+    setToolTip({});
     const QRect card = rect().adjusted(8, 5, -8, -5);
     if (m_hover) { p.setPen(Qt::NoPen); p.setBrush(th->fill()); p.drawRoundedRect(card, 9, 9); }
     drawAvatar(p, QRectF(card.left() + 6, (height() - 24) / 2.0, 24, 24), pr);
@@ -170,14 +213,14 @@ void AccountBar::paintEvent(QPaintEvent*) {
 }
 
 void AccountBar::mouseMoveEvent(QMouseEvent* e) {
-    const bool hp = plusRect().contains(e->pos());
+    const bool hp = !plusRect().isNull() && plusRect().contains(e->pos());
     if (!m_hover || hp != m_hoverPlus) { m_hover = true; m_hoverPlus = hp; update(); }
 }
 void AccountBar::leaveEvent(QEvent*) { m_hover = m_hoverPlus = false; update(); }
 
 void AccountBar::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return;
-    if (plusRect().contains(e->pos())) addProfileInteractive(this);
+    if (!plusRect().isNull() && plusRect().contains(e->pos())) addProfileInteractive(this);
     else openPopover();
 }
 
