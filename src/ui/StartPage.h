@@ -58,6 +58,7 @@ private:
     QGridLayout* m_bmGrid = nullptr;
     bool m_useYoutube = false;
     int m_linkCols = 0;
+    int m_linkRows = 2;
     QWidget* m_sites = nullptr;          // @yt @gh @wiki @g shortcut chips
     QPushButton* m_wallBtn = nullptr;
     QLabel* m_footer = nullptr;

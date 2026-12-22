@@ -4,6 +4,7 @@
 #include "model/Workspace.h"
 #include "ui/Theme.h"
 #include "ui/Controls.h"
+#include <QAbstractButton>
 #include <QApplication>
 #include <QVariantAnimation>
 #include <QFrame>
@@ -48,6 +49,54 @@ static QColor mix(const QColor& a, const QColor& b, qreal t) {
                             a.blueF() + (b.blueF() - a.blueF()) * t, a.alphaF() + (b.alphaF() - a.alphaF()) * t);
 }
 
+// A favourite site on the New Tab page: a 56 px rounded square with the site's icon, its name underneath. Painted
+// in one widget (no style sheet), lifts a little on hover.
+class SiteTile : public QAbstractButton {
+public:
+    SiteTile(const QString& title, const QString& url, QWidget* parent) : QAbstractButton(parent), m_url(url) {
+        setText(title);
+        setToolTip(url);
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::NoFocus);
+        setFixedSize(84, 86);
+        m_icon = FaviconCache::instance()->icon(QUrl(url), 24);
+        m_anim.setDuration(Theme::instance()->motion(140));
+        m_anim.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&m_anim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) { m_hp = v.toReal(); update(); });
+    }
+    QString url() const { return m_url; }
+protected:
+    void enterEvent(QEnterEvent* e) override { animateTo(1); QAbstractButton::enterEvent(e); }
+    void leaveEvent(QEvent* e) override { animateTo(0); QAbstractButton::leaveEvent(e); }
+    void paintEvent(QPaintEvent*) override {
+        auto* th = Theme::instance();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF sq(width() / 2.0 - 28, 4 - 1.5 * m_hp, 56, 56);
+        QPainterPath path;
+        path.addRoundedRect(sq, 16, 16);
+        if (!th->dark()) {
+            p.fillPath(path.translated(0, 1 + m_hp), QColor(0, 0, 0, int(10 + 8 * m_hp)));
+            p.fillPath(path.translated(0, 0.5), QColor(0, 0, 0, 8));
+        }
+        p.fillPath(path, th->dark() ? th->surface().lighter(118 + int(10 * m_hp)) : th->surface());
+        p.setPen(QPen(th->hairline(), 1));
+        p.drawPath(path);
+        m_icon.paint(&p, QRect(int(sq.center().x()) - 12, int(sq.center().y()) - 12, 24, 24));
+        p.setFont(th->uiFont(12));
+        p.setPen(m_hp > 0.5 ? th->text() : th->text2());
+        const QFontMetrics fm(p.font());
+        p.drawText(QRect(0, int(sq.bottom()) + 6, width(), fm.height() + 2), Qt::AlignHCenter | Qt::AlignTop,
+                   fm.elidedText(text(), Qt::ElideRight, width() - 4));
+    }
+private:
+    void animateTo(qreal t) { m_anim.stop(); m_anim.setStartValue(m_hp); m_anim.setEndValue(t); m_anim.start(); }
+    QString m_url;
+    QIcon m_icon;
+    qreal m_hp = 0;
+    QVariantAnimation m_anim;
+};
+
 StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     setObjectName("StartPage");
     setAttribute(Qt::WA_StyledBackground);
@@ -58,22 +107,25 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(24, 14, 24, 14);
     // "Custom Wallpaper" pill, top centre
+    // Customise (wallpaper): a quiet icon in the top-right corner instead of a pill in the middle of the page.
     auto* top = new QHBoxLayout;
     top->addStretch(1);
-    m_wallBtn = new PillButton(tr("Custom Wallpaper"), this);
-    m_wallBtn->setFixedHeight(26);
+    m_wallBtn = new PillButton(this);
+    m_wallBtn->setFixedSize(30, 30);
+    m_wallBtn->setIcon(th->glyph(Theme::Image, 15, th->muted()));
+    m_wallBtn->setIconSize({15, 15});
+    m_wallBtn->setToolTip(tr("Wallpaper for new tabs"));
     m_wallBtn->setCursor(Qt::PointingHandCursor);
     m_wallBtn->setFocusPolicy(Qt::NoFocus);
     connect(m_wallBtn, &QPushButton::clicked, this, &StartPage::chooseWall);
     top->addWidget(m_wallBtn);
-    top->addStretch(1);
     outer->addLayout(top);
     outer->addStretch(5);
     m_col = new QWidget(this);
     m_col->setMaximumWidth(640);
     auto* col = new QVBoxLayout(m_col);
     col->setContentsMargins(0, 0, 0, 0);
-    col->setSpacing(18);
+    col->setSpacing(22);
     auto* row = new QHBoxLayout;
     row->addStretch(1);
     row->addWidget(m_col, 100);
@@ -83,6 +135,7 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     m_footer = new QLabel(tr("Press Ctrl+K to search  •  Drag any image here to set wallpaper  •  Atlas"), this);
     m_footer->setAlignment(Qt::AlignCenter);
     outer->addWidget(m_footer);
+    m_footer->hide();          // the placeholder and Ctrl+K say the same, quieter
 
     const bool dashboard = EditionManager::instance()->allows(Feature::DashboardNewTab);
     if (dashboard) {                                   // Balanced / Premium: time and date above a greeting
@@ -108,7 +161,7 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     fl->addWidget(glyph);
     m_edit = new QLineEdit(m_field);
     m_edit->setFrame(false);
-    m_edit->setPlaceholderText(tr("Ask anything, search, or paste link…  (@yt, @gh, @wiki)"));
+    m_edit->setPlaceholderText(tr("Search or enter an address"));
     m_edit->setStyleSheet("QLineEdit{background:transparent;border:none;padding:0;}");
     fl->addWidget(m_edit, 1);
     m_google = new PillButton(tr("Google"), m_field);
@@ -128,7 +181,9 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
                                       [this] {
                                           auto* t = Theme::instance();
                                           const QColor rest = m_field->underMouse() ? (t->dark() ? t->muted() : QColor("#D1D5DB")) : t->hairline();
-                                          return mix(rest, QColor("#93C5FD"), m_field->property("fp").toReal());
+                                          QColor ring = t->accent();
+                                          ring.setAlpha(150);
+                                          return mix(rest, ring, m_field->property("fp").toReal());
                                       },
                                       true, QMargins(4, 2, 4, 6)});
     auto* focusAnim = new QVariantAnimation(m_field);
@@ -178,6 +233,7 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     }
     sl->addStretch(1);
     col->addWidget(m_sites);
+    m_sites->hide();           // the @yt / @gh / @wiki keywords still work in the field; no row of chips
 
     // quick actions
     m_chips = new QWidget(m_col);
@@ -199,11 +255,13 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     }
     cl->addStretch(1);
     col->addWidget(m_chips);
+    m_chips->hide();           // Ctrl+K reaches all of these; the page stays calm
 
     m_links = new QWidget(m_col);
     m_linkGrid = new QGridLayout(m_links);
-    m_linkGrid->setContentsMargins(0, 4, 0, 0);
-    m_linkGrid->setSpacing(8);
+    m_linkGrid->setContentsMargins(0, 2, 0, 0);
+    m_linkGrid->setHorizontalSpacing(4);
+    m_linkGrid->setVerticalSpacing(6);
     col->addWidget(m_links);
     // Bookmarks row (off unless the user turns it on in Settings › Appearance or the bookmarks setting): Ctrl+K and
     // the bookmarks popover reach them either way.
@@ -227,7 +285,7 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
 void StartPage::refresh() {
     if (m_dash && isVisible()) fillDashboard();
     auto* th = Theme::instance();
-    m_title->setFont(th->headerFont(width() < 520 ? 24 : 32, QFont::Bold));
+    m_title->setFont(th->headerFont(width() < 520 ? 24 : 30, QFont::DemiBold));
     m_title->setStyleSheet(QString("color:%1;").arg(th->text().name()));
     if (m_clock) {
         m_clock->setFont(th->uiFont(13, QFont::Medium));
@@ -239,8 +297,10 @@ void StartPage::refresh() {
     m_youtube->setFont(th->uiFont(12, QFont::Medium));
     stylePill(m_google, !m_useYoutube);
     stylePill(m_youtube, m_useYoutube);
-    m_wallBtn->setFont(th->uiFont(11, QFont::Medium));
-    stylePill(m_wallBtn, false);
+    if (auto* pb = qobject_cast<PillButton*>(m_wallBtn)) {
+        pb->setIcon(th->glyph(Theme::Image, 15, th->muted()));
+        pb->setColors(QColor(Qt::transparent), th->fill(), QColor(Qt::transparent), th->text2());
+    }
     m_footer->setFont(th->uiFont(11));
     m_footer->setStyleSheet(QString("color:%1;background:transparent;").arg(th->muted().name()));
     for (auto* l : m_sites->findChildren<QLabel*>()) { l->setFont(th->uiFont(11)); l->setStyleSheet(QString("color:%1;").arg(th->muted().name())); }
@@ -306,44 +366,50 @@ void StartPage::rebuildLinks() {
     QList<L> links;
     for (const auto& f : Workspace::instance()->favorites(Workspace::instance()->currentSpaceId())) {
         links.push_back({f.title, f.url});
-        if (links.size() == 4) break;
+        if (links.size() == 8) break;
     }
     for (const L& d : {L{"Google", "https://www.google.com"}, L{"YouTube", "https://www.youtube.com"},
                        L{"Wikipedia", "https://www.wikipedia.org"}, L{"GitHub", "https://github.com"}}) {
-        if (links.size() >= 4) break;
+        if (links.size() >= 6) break;
         bool dup = false;
         for (const auto& l : links) dup |= QUrl(l.url).host().contains(QUrl(d.url).host().remove("www."));
         if (!dup) links.push_back(d);
     }
-    // Column count from the available width: tiles are >= 150px wide with 8px gaps.
-    const int avail = std::max(120, std::min(640, width() - 48));
-    m_linkCols = std::clamp((avail + 8) / (150 + 8), 1, 4);
-    auto* th = Theme::instance();
-    for (int i = 0; i < links.size(); ++i) {
-        auto* b = new PillButton(m_links);           // quick-pin card: 12px radius, lifts on hover (150 ms)
-        b->setRadius(12);
-        b->setElevate(true);
-        b->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        b->setFixedHeight(46);
-        b->setIcon(FaviconCache::instance()->icon(QUrl(links[i].url), 16));
-        b->setIconSize({16, 16});
-        b->setFont(th->uiFont(13, QFont::Medium));
-        b->setText(links[i].title);
-        b->setToolTip(links[i].url);
-        b->setColors(th->surface(), th->dark() ? th->fillHover() : QColor("#FFFFFF"), th->hairline(), th->text());
-        connect(b, &QPushButton::clicked, this, [this, u = links[i].url] { emit navigate(QUrl(u)); });
-        m_linkGrid->addWidget(b, i / m_linkCols, i % m_linkCols);
+    // Tiles: 84 px each with 4 px gaps, as many columns as fit (up to 8); one row when the page is short.
+    const int avail = std::max(120, std::min(720, width() - 48));
+    m_linkCols = std::clamp((avail + 4) / (84 + 4), 1, 8);
+    const int rows = height() < 560 ? 1 : 2;
+    const int count = std::min<int>(links.size(), m_linkCols * rows);
+    for (int i = 0; i < count; ++i) {
+        auto* b = new SiteTile(links[i].title, links[i].url, m_links);
+        connect(b, &QAbstractButton::clicked, this, [this, u = links[i].url] { emit navigate(QUrl(u)); });
+        m_linkGrid->addWidget(b, i / m_linkCols, i % m_linkCols, Qt::AlignHCenter);
     }
-    for (int c = 0; c < m_linkCols; ++c) m_linkGrid->setColumnStretch(c, 1);
+    m_linkGrid->setColumnStretch(0, 0);
 }
 
+// What fits, by priority: search field, then the title, then one row of sites, the clock, a second row, and the
+// dashboard cards last. A section that doesn't fit is hidden whole, never squeezed into the one below it.
 void StartPage::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
-    m_title->setFont(Theme::instance()->headerFont(width() < 520 ? 24 : 32, QFont::Bold));
-    const int avail = std::max(120, std::min(640, width() - 48));
+    m_title->setFont(Theme::instance()->headerFont(width() < 520 ? 24 : 30, QFont::DemiBold));
+    if (m_clock) m_clock->setVisible(height() >= 470);
+    m_title->setVisible(height() >= 360);
+    m_links->setVisible(height() >= 300);
+    if (m_dash) {
+        const bool want = height() >= 720 && width() >= 560
+                          && EditionManager::instance()->setting("ntp.layout", "standard").toString() != "minimal";
+        if (want != m_dash->isVisibleTo(m_col)) {
+            m_dash->setVisible(want);
+            if (want) QTimer::singleShot(0, this, [this] { fillDashboard(); });
+        }
+    }
+    const int avail = std::max(120, std::min(720, width() - 48));
+    const int cols = std::clamp((avail + 4) / (84 + 4), 1, 8);
+    const int rows = height() < 560 ? 1 : 2;
     // Never rebuild inside a resize: Qt can be in the middle of showing one of these buttons (a layout activation
     // reaches this resize), and deleting it there crashed. Re-grid on the next turn of the event loop instead.
-    if (std::clamp((avail + 8) / (150 + 8), 1, 4) != m_linkCols) m_relink.start();
+    if (cols != m_linkCols || rows != m_linkRows) { m_linkRows = rows; m_relink.start(); }
 }
 
 QString StartPage::wallpaper() { return Database::setting("newtab.wall", QString()).toString(); }

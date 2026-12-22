@@ -25,7 +25,9 @@ static bool defaultFor(const QString& id, Edition e) {
     if (id == "media") return true;
     if (id == "boosts") return false;
     if (e == Edition::Minimal) return false;
-    if (e == Edition::Balanced) return id == "ram" || id == "zen" || id == "extensions" || id == "extbar" || id == "split";
+    // A calm bar by default: the RAM readout and Zen live in the ⋯ menu (and Ctrl+Shift+M) unless turned on here.
+    if (id == "ram" || id == "zen") return false;
+    if (e == Edition::Balanced) return id == "extensions" || id == "extbar" || id == "split";
     return true;   // Premium
 }
 

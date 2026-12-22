@@ -171,15 +171,19 @@ bool NotificationCenter::isShowing(const QString& id) const {
 
 void NotificationCenter::relayout() {
     m_cards.removeIf([](const QPointer<NoticeCard>& c) { return !c; });
+    // Stacked from the top-right of the page area, each card measured for its width (wrapped text included). A card
+    // that would run past the bottom of the page area waits hidden until one above it closes, so none is cut off.
     const QRect area = anchorRect ? anchorRect() : m_window->geometry();
-    int y = area.top() - 2;
+    const int pad = FloatCard::kShadow;
+    int y = area.top() + 10 - pad;
     for (const auto& c : m_cards) {
         if (!c) continue;
-        c->adjustSize();
-        const QPoint tl(area.right() - c->width() + 2, y);
+        c->fitHeight(area.height() - 20 + 2 * pad);
+        const QPoint tl(area.right() - c->width() - 10 + pad, y);
         c->move(tl);
-        y += c->height() - 20;          // cards overlap their transparent shadow margins
-        if (m_window->isMinimized() || !m_window->isVisible()) c->hide(); else if (!c->isVisible()) c->show();
+        const bool fits = y + c->height() - pad <= area.bottom() - 10 || c == m_cards.first();
+        y += c->height() - 2 * pad + 8;
+        if (m_window->isMinimized() || !m_window->isVisible() || !fits) c->hide(); else if (!c->isVisible()) c->show();
     }
 }
 

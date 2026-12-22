@@ -135,13 +135,30 @@ void FloatCard::keyPressEvent(QKeyEvent* e) {
     QFrame::keyPressEvent(e);
 }
 
+// Height for the card's fixed width. adjustSize() asks each child for its single-line size hint, so a word-wrapped
+// label got one line's height and its text was cut at the top and bottom (notifications showed this most). The
+// layout's height-for-width is the real height; it is capped at `maxH` (the room on screen), never below the minimum.
+void FloatCard::fitHeight(int maxH) {
+    QLayout* l = layout();
+    if (!l) { adjustSize(); return; }
+    l->activate();
+    int h = l->hasHeightForWidth() ? l->totalHeightForWidth(width()) : l->totalSizeHint().height();
+    h = std::max(h, l->totalMinimumSize().height());
+    if (maxH > 0) h = std::min(h, maxH);
+    resize(width(), h);
+}
+
 void FloatCard::showAt(const QPoint& p) {
     // Single instance: opening any card popover first closes every other one (and any open QMenu / Qt popup).
     if (m_popover) {
         for (const auto& c : popovers()) if (c && c != this && c->isPopover() && c->isVisible()) c->hide();
         while (QWidget* w = QApplication::activePopupWidget()) { if (w == this) break; w->close(); }
     }
-    adjustSize();
+    {
+        int maxH = 0;
+        if (QScreen* s = QGuiApplication::screenAt(p)) maxH = s->availableGeometry().height() - 16 + 2 * kShadowPad;
+        fitHeight(maxH);
+    }
     // The card sits kShadowPad inside the window; keep the *card* 8px away from the screen edges.
     QPoint pos(p.x() - kShadowPad, p.y() - kShadowPad);
     if (QScreen* s = QGuiApplication::screenAt(p)) {
@@ -155,7 +172,6 @@ void FloatCard::showAt(const QPoint& p) {
 }
 
 void FloatCard::showAnchoredTopRight(const QRect& r, int margin) {
-    adjustSize();
     showAt(QPoint(r.right() - m_cardWidth - margin, r.top() + margin));
 }
 

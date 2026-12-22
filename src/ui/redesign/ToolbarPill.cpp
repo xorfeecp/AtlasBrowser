@@ -31,9 +31,11 @@ void ToolbarPill::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const qreal rad = 10;
-    QColor fill = Qt::transparent, border = pal.hairline;
-    if (m_active) { fill = pal.accentSoft; border = pal.accent; border.setAlpha(150); }
-    else if (m_hover || isDown()) fill = pal.hover;
+    // Ghost button like every other toolbar control: no outline at rest, a soft fill on hover, accent when on.
+    QColor fill = Qt::transparent, border = Qt::transparent;
+    if (m_active) { fill = pal.accentSoft; }
+    else if (isDown()) fill = pal.fillHover;
+    else if (m_hover) fill = pal.hover;
     p.setPen(QPen(border, 1));
     p.setBrush(fill);
     p.drawRoundedRect(r, rad, rad);
@@ -46,7 +48,7 @@ void ToolbarPill::paintEvent(QPaintEvent*) {
         p.drawText(QRectF(11 + 16 + 7, 0, width() - 11 - 16 - 7 - 8, height()), Qt::AlignLeft | Qt::AlignVCenter, m_label);
     }
     if (m_dot) {
-        p.setPen(QPen(pal.canvas, 1.5));
+        p.setPen(QPen(pal.canvasBase, 1.5));
         p.setBrush(pal.accent);
         p.drawEllipse(QPointF(width() - 8.5, 7.5), 3.2, 3.2);
     }

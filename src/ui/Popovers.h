@@ -42,6 +42,8 @@ public:
     // transparent), replacing QGraphicsDropShadowEffect + QSS border-radius.
     static void paintCardBehind(QWidget* host, QWidget* card, qreal radius = 12, const QColor& fill = {});
     void setCardMargins(int l, int t, int r, int b);   // padding inside the card (the shadow margin is added)
+    void fitHeight(int maxH = 0);                      // height for the fixed width (wrapped text measured right)
+    static constexpr int kShadow = 14;
 protected:
     void paintEvent(QPaintEvent*) override;
     void hideEvent(QHideEvent*) override;
