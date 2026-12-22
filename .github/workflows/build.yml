@@ -273,7 +273,8 @@ jobs:
           $exe = Join-Path $dir 'AtlasBrowser-Redesign.exe'
           if (-not (Test-Path $exe)) { Write-Host "installer exit $($inst.ExitCode); $exe missing"; exit 1 }
           Write-Host "after the new setup: $((Get-Item $exe).VersionInfo.ProductVersion) (was ${{ steps.upgrade.outputs.upgrade-before }})"
-          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print('settings after the upgrade:', dict(c.execute(\"SELECT key,value FROM settings WHERE key IN ('ui.sidebarWidth','appearance.accent','upgrade.marker')\").fetchall()))" (Join-Path $env:LOCALAPPDATA 'Atlas\browser.db')
+          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print('settings after the upgrade:', dict(c.execute('SELECT key,value FROM settings WHERE key IN (?,?,?)', ('ui.sidebarWidth','appearance.accent','upgrade.marker')).fetchall()))" (Join-Path $env:LOCALAPPDATA 'Atlas\browser.db')
+          $global:LASTEXITCODE = 0
           $rep = Join-Path $pwd 'smoke-installed.json'
           $started = Get-Date
           $p = Start-Process $exe -ArgumentList "--smoke-test=$rep", '--smoke-edition=balanced', '--smoke-label=installed', "--smoke-shots=$pwd" -PassThru
