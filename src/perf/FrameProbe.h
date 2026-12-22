@@ -44,7 +44,9 @@ public:
     // Event timing, called by AtlasApplication::notify while a probe runs. Self time: nested events are subtracted.
     static inline FrameProbe* s_active = nullptr;
     static void eventBegin();
-    static void eventEnd(QObject* receiver, QEvent* e);
+    // The receiver's class and name are read before the event is delivered: a handler may delete the receiver
+    // (deleteLater, a closed window), so nothing may touch it afterwards.
+    static void eventEnd(const char* className, const QString& objectName, int type);
     QJsonObject toJson() const;
 
 protected:

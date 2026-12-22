@@ -82,6 +82,21 @@ jobs:
             Write-Host "$dist bundled"
           }
 
+      # Windows Error Reporting keeps a dump of crashes the app's own handler can't see (heap corruption ends the
+      # process at once), in the same folder the crash-stack step reads. Runner only.
+      - name: Keep dumps of fail-fast crashes (runner only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Atlas\crashes'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\AtlasBrowser-Redesign.exe'
+          New-Item -Force $k | Out-Null
+          New-ItemProperty -Path $k -Name DumpFolder -PropertyType ExpandString -Value $dir -Force | Out-Null
+          New-ItemProperty -Path $k -Name DumpType -PropertyType DWord -Value 1 -Force | Out-Null
+          New-ItemProperty -Path $k -Name DumpCount -PropertyType DWord -Value 6 -Force | Out-Null
+          Write-Host "fail-fast dumps go to $dir"
+
       - name: WebView2 runtime present?
         id: wv2
         shell: pwsh
@@ -172,6 +187,24 @@ jobs:
         shell: pwsh
         run: ./tests/smoke/run-smoke.ps1 -Classic dist-classic\Atlas.exe -Redesign dist-redesign\AtlasBrowser-Redesign.exe -Out smoke-report.json
 
+      # One more balanced smoke run under full page heap (runner only, this step only): a heap overrun then stops the
+      # app at the line that writes past its block, and the crash-stack step prints that stack.
+      - name: Heap check (full page heap, one balanced run)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AtlasBrowser-Redesign.exe'
+          New-Item -Force $ifeo | Out-Null
+          New-ItemProperty -Path $ifeo -Name GlobalFlag -PropertyType DWord -Value 0x02000000 -Force | Out-Null
+          New-ItemProperty -Path $ifeo -Name PageHeapFlags -PropertyType DWord -Value 3 -Force | Out-Null
+          try {
+            $rep = Join-Path $pwd 'heapcheck.json'
+            $p = Start-Process dist-redesign\AtlasBrowser-Redesign.exe -ArgumentList "--smoke-test=$rep", '--smoke-edition=balanced', '--smoke-label=heapcheck' -PassThru
+            if (-not $p.WaitForExit(480000)) { Stop-Process -Id $p.Id -Force; Write-Host 'heap check run did not finish' }
+            Write-Host "heap check exit $($p.ExitCode)"
+            if (Test-Path $rep) { (Get-Content $rep -Raw | ConvertFrom-Json).checks | Where-Object { -not $_.ok -or $_.name -like 'feel*' } | ForEach-Object { Write-Host "$(if ($_.ok) {'PASS'} else {'FAIL'}) heapcheck $($_.name)" } }
+          } finally { Remove-Item -Force $ifeo -ErrorAction SilentlyContinue }
+
       # The smoke screenshots on their own branch (redesign-captures, replaced each run), so a review can read them with
       # git where the artifact store isn't reachable. Only the images and reports; nothing else goes there.
       - name: Store smoke screenshots on the redesign-captures branch
@@ -243,7 +276,7 @@ jobs:
         shell: pwsh
         run: |
           $dir = Join-Path $env:LOCALAPPDATA 'Atlas\crashes'
-          $dumps = Get-ChildItem $dir -Filter 'crash-*.dmp' -ErrorAction SilentlyContinue
+          $dumps = Get-ChildItem $dir -Filter '*.dmp' -ErrorAction SilentlyContinue
           if (-not $dumps) { Write-Host 'no crashes in this run'; exit 0 }
           $qtver = (& qmake -query QT_VERSION).Trim()
           $sym = Join-Path $env:RUNNER_TEMP 'qtsym'
@@ -254,8 +287,8 @@ jobs:
           foreach ($d in $dumps) {
             Write-Host "==== $($d.Name)"
             Get-Content ([IO.Path]::ChangeExtension($d.FullName, '.json')) -Raw -ErrorAction SilentlyContinue | Write-Host
-            & $cdb -z $d.FullName -y "$((Resolve-Path build).Path);$pdbDirs" -c '.ecxr; kn 40; dv /t; q' 2>&1 |
-              Select-String -Pattern '^\s*[0-9a-f]{2} ', 'ExceptionAddress', 'Attempt to', '^\S+ = ' | ForEach-Object { Write-Host $_.Line }
+            & $cdb -z $d.FullName -y "$((Resolve-Path build).Path);$pdbDirs" -c '.ecxr; kn 40; dv /t; !analyze -v; q' 2>&1 |
+              Select-String -Pattern '^\s*[0-9a-f]{2} ', 'ExceptionAddress', 'Attempt to', '^\S+ = ', 'FAILURE_BUCKET', 'STACK_TEXT', '^[0-9a-f`]{17} [0-9a-f`]{17} ' | ForEach-Object { Write-Host $_.Line }
           }
 
       - uses: actions/upload-artifact@v4

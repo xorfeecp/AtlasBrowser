@@ -79,7 +79,7 @@ QString Extensions::manifestOptions(const QString& folder) {
 static QWidget* serviceHolder();
 
 // ---------------------------------------------------------------- bridge
-// One hidden view per profile, used one request at a time: it opens the extension's _atlas/bridge.html with the
+// One hidden view per profile, used one request at a time: it opens the extension's atlas-compat/bridge.html with the
 // request in the fragment and polls window.__atlasResult (3 s at most).
 void Extensions::bridge(const QString& profileId, const QString& id, const QString& op, const QUrl& page,
                         const QString& command, std::function<void(const QJsonObject&)> done) {
@@ -225,14 +225,22 @@ void Extensions::refresh(const QString& profileId) {
 }
 
 void Extensions::install(const QString& profileId, const QString& folder, std::function<void(bool, const QString&)> done) {
-    ExtensionCompat::apply(folder);          // quiet shim for clicks / commands (store copies only); harmless if not
+    // Quiet shim for clicks / commands (store copies only). If the engine refuses the adapted copy, the shim comes off
+    // and the extension is loaded exactly as it came, so the layer can never cost someone an extension.
+    const bool shimmed = ExtensionCompat::apply(folder);
     QPointer<Extensions> self(this);
-    withProfileView(profileId, [self, profileId, folder, done](WebView* v) {
-        v->installExtension(folder, [self, profileId, folder, done](bool ok, const QString& id, const QString& nameOrErr) {
-            if (!self) return;
-            if (ok) self->remember(profileId, id, folder, true);
-            done(ok, nameOrErr);
-            self->refresh(profileId);
+    auto finish = [self, profileId, folder, done](bool ok, const QString& id, const QString& nameOrErr) {
+        if (!self) return;
+        if (ok) self->remember(profileId, id, folder, true);
+        done(ok, nameOrErr);
+        self->refresh(profileId);
+    };
+    withProfileView(profileId, [folder, shimmed, finish](WebView* v) {
+        QPointer<WebView> pv(v);
+        v->installExtension(folder, [pv, folder, shimmed, finish](bool ok, const QString& id, const QString& nameOrErr) {
+            if (ok || !shimmed || !pv || !ExtensionCompat::revert(folder)) { finish(ok, id, nameOrErr); return; }
+            qWarning("extension: engine refused the adapted copy (%s); loading it unchanged", qPrintable(nameOrErr));
+            pv->installExtension(folder, finish);
         });
     });
 }
@@ -285,8 +293,14 @@ void Extensions::syncOnLaunch(const QString& profileId) {
             if (folder.isEmpty() || !QFileInfo::exists(QDir(folder).filePath("manifest.json"))) continue;
             ++pending;
             self->withProfileView(profileId, [self, profileId, folder](WebView* v) {
-                v->installExtension(folder, [self, profileId, folder](bool ok2, const QString& id, const QString&) {
-                    if (self && ok2) self->remember(profileId, id, folder, true);
+                QPointer<WebView> pv(v);
+                v->installExtension(folder, [self, pv, profileId, folder](bool ok2, const QString& id, const QString&) {
+                    if (self && ok2) { self->remember(profileId, id, folder, true); return; }
+                    // Refused with the shim on: load it unchanged instead (see install()).
+                    if (self && pv && ExtensionCompat::revert(folder))
+                        pv->installExtension(folder, [self, profileId, folder](bool ok3, const QString& id3, const QString&) {
+                            if (self && ok3) self->remember(profileId, id3, folder, true);
+                        });
                 });
             });
         }

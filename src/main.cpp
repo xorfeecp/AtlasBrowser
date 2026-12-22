@@ -50,9 +50,13 @@ public:
     bool notify(QObject* o, QEvent* e) override {
         // Only the UI thread is timed: notify() also runs on worker threads, and the probe's tables are not shared.
         if (!sb::FrameProbe::s_active || QThread::currentThread() != thread()) return QApplication::notify(o, e);
+        // Read now: the handler may delete the receiver, and a posted event is freed once delivered.
+        const char* cls = o ? o->metaObject()->className() : nullptr;
+        const QString name = o ? o->objectName() : QString();
+        const int type = e ? int(e->type()) : 0;
         sb::FrameProbe::eventBegin();
         const bool r = QApplication::notify(o, e);
-        sb::FrameProbe::eventEnd(o, e);
+        sb::FrameProbe::eventEnd(cls, name, type);
         return r;
     }
 };

@@ -21,17 +21,17 @@ QElapsedTimer& clock() { static QElapsedTimer c; if (!c.isValid()) c.start(); re
 
 void FrameProbe::eventBegin() { stack().push_back({clock().nsecsElapsed(), 0}); }
 
-void FrameProbe::eventEnd(QObject* receiver, QEvent* e) {
+void FrameProbe::eventEnd(const char* className, const QString& objectName, int type) {
     if (stack().isEmpty()) return;
     const Frame f = stack().takeLast();
     const qint64 total = clock().nsecsElapsed() - f.start;
     if (!stack().isEmpty()) stack().last().child += total;
     const double selfMs = (total - f.child) / 1e6;
     FrameProbe* p = s_active;
-    if (!p || selfMs < 0.5 || !receiver) return;
-    QString key = QString::fromLatin1(receiver->metaObject()->className());
-    if (!receiver->objectName().isEmpty()) key += QStringLiteral("#") + receiver->objectName();
-    key += QStringLiteral(" / ") + QString::number(int(e->type()));
+    if (!p || selfMs < 0.5 || !className) return;
+    QString key = QString::fromLatin1(className);
+    if (!objectName.isEmpty()) key += QStringLiteral("#") + objectName;
+    key += QStringLiteral(" / ") + QString::number(type);
     for (const QString& label : {QStringLiteral("all"), p->m_current}) {
         if (label.isEmpty()) continue;
         p->m_sections[label].costBy[key] += selfMs;

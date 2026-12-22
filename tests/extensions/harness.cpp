@@ -666,7 +666,7 @@ void phase4(QWidget* host, PageServer& server, const QString& fixtures) {
             waitFor([&] { return bar->buttonCount() > 0; }, 8000);
             bar->activateForTest(cid);
             WebView* cext = makeView(kProfileP, host, {650, 320, 300, 200});
-            loadAndWait(cext, QUrl("chrome-extension://" + cid + "/_atlas/bridge.html#op=none"));
+            loadAndWait(cext, QUrl("chrome-extension://" + cid + "/atlas-compat/bridge.html#op=none"));
             QString clicked;
             waitFor([&] {
                 clicked = compact(evalAwait(cext, "new Promise(r=>chrome.storage.local.get('clicked',o=>r(String(o.clicked))))"));
