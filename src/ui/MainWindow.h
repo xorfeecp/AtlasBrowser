@@ -84,6 +84,7 @@ protected:
     bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
     void showEvent(QShowEvent*) override;
     void resizeEvent(QResizeEvent*) override;
+    void paintEvent(QPaintEvent*) override;
 
 private:
     // ---- redesign layer

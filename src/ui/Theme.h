@@ -24,7 +24,7 @@ public:
     enum class Mode { System, Light, Dark };
 
     struct Palette {
-        QColor canvas, surface, surface2, fill, fillHover, text, text2, muted, hairline, hover, selected;
+        QColor canvas, canvasBase, surface, surface2, fill, fillHover, text, text2, muted, hairline, hover, selected;
         QColor accent, accentHover, accentSoft, accentText, track, card, success, warning, danger;
         QColor ntpTop, ntpBottom;           // New Tab backdrop gradient
     };
@@ -94,8 +94,9 @@ public:
     int motion(int nominalMs) const;                 // edition + reduced-motion aware duration
     static double contrast(const QColor& a, const QColor& b);
 
-    QString headerFamily() const { return m_header; }  // Plus Jakarta Sans
-    QString uiFamily() const { return m_ui; }          // Inter
+    QString headerFamily() const { return m_header; }  // Segoe UI Variable Display (Segoe UI on Windows 10)
+    QString uiFamily() const { return m_ui; }          // Segoe UI Variable Text
+    static QFont tuned(QFont f, int px, int weight);
     QFont headerFont(int px, int weight = QFont::DemiBold) const;
     QFont uiFont(int px, int weight = QFont::Normal) const;
 
@@ -126,6 +127,7 @@ public:
 
 signals:
     void changed();
+    void canvasChanged();          // only the Space tint of the window canvas changed: repaint, nothing else
 
 private:
     Theme() = default;
@@ -138,6 +140,7 @@ private:
     Mode m_mode = Mode::System;
     QColor m_accent{"#E8A0AE"};
     QColor m_tint;
+    QString m_sheet;
     QString m_header, m_ui, m_baseUi;
     QString m_preset;
     Palette m_pal;

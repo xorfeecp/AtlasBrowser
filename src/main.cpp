@@ -18,6 +18,7 @@
 #include "InstanceLock.h"
 
 #include <QApplication>
+#include "perf/FrameProbe.h"
 #include <QDateTime>
 #include <QTimer>
 #include <QIcon>
@@ -40,6 +41,20 @@ static void waitForParent(const QStringList& args) {
     }
 }
 
+// QApplication that can time every event it delivers, only while a FrameProbe is recording (smoke run, or
+// Ctrl+K > Record Performance). Otherwise notify() is the plain Qt path plus one pointer check.
+class AtlasApplication : public QApplication {
+public:
+    using QApplication::QApplication;
+    bool notify(QObject* o, QEvent* e) override {
+        if (!sb::FrameProbe::s_active) return QApplication::notify(o, e);
+        sb::FrameProbe::eventBegin();
+        const bool r = QApplication::notify(o, e);
+        sb::FrameProbe::eventEnd(o, e);
+        return r;
+    }
+};
+
 int main(int argc, char* argv[]) {
     // Start-up is measured from the moment Windows created the process (DLL loading included), not from main().
     qint64 processStart = QDateTime::currentMSecsSinceEpoch();
@@ -56,7 +71,7 @@ int main(int argc, char* argv[]) {
     SetCurrentProcessExplicitAppUserModelID(L"Atlas.Redesign");
 
     QApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
-    QApplication app(argc, argv);
+    AtlasApplication app(argc, argv);
     QApplication::setApplicationName("Atlas");               // shared data folder name (%LOCALAPPDATA%\Atlas)
     QApplication::setApplicationDisplayName("Atlas");
     QApplication::setWindowIcon(AtlasLogo::appIcon());

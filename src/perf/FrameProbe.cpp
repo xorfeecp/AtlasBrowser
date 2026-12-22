@@ -13,9 +13,47 @@ namespace sb {
 FrameProbe::FrameProbe(QObject* parent) : QObject(parent) {}
 FrameProbe::~FrameProbe() { stop(); }
 
+namespace {
+struct Frame { qint64 start; qint64 child; };
+QVector<Frame>& stack() { static QVector<Frame> s; return s; }
+QElapsedTimer& clock() { static QElapsedTimer c; if (!c.isValid()) c.start(); return c; }
+}
+
+void FrameProbe::eventBegin() { stack().push_back({clock().nsecsElapsed(), 0}); }
+
+void FrameProbe::eventEnd(QObject* receiver, QEvent* e) {
+    if (stack().isEmpty()) return;
+    const Frame f = stack().takeLast();
+    const qint64 total = clock().nsecsElapsed() - f.start;
+    if (!stack().isEmpty()) stack().last().child += total;
+    const double selfMs = (total - f.child) / 1e6;
+    FrameProbe* p = s_active;
+    if (!p || selfMs < 0.5 || !receiver) return;
+    QString key = QString::fromLatin1(receiver->metaObject()->className());
+    if (!receiver->objectName().isEmpty()) key += QStringLiteral("#") + receiver->objectName();
+    key += QStringLiteral(" / ") + QString::number(int(e->type()));
+    for (const QString& label : {QStringLiteral("all"), p->m_current}) {
+        if (label.isEmpty()) continue;
+        p->m_sections[label].costBy[key] += selfMs;
+        if (label == QLatin1String("all") && p->m_current == QLatin1String("all")) break;
+    }
+}
+
+QString FrameProbe::topCosts(const QString& label, int n) const {
+    const auto it = m_sections.constFind(label);
+    if (it == m_sections.cend()) return {};
+    QList<QPair<double, QString>> v;
+    for (auto c = it->costBy.cbegin(); c != it->costBy.cend(); ++c) v << qMakePair(c.value(), c.key());
+    std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.first > b.first; });
+    QStringList out;
+    for (int i = 0; i < v.size() && i < n; ++i) out << QStringLiteral("%1 %2 ms").arg(v[i].second).arg(v[i].first, 0, 'f', 0);
+    return out.join(", ");
+}
+
 void FrameProbe::start() {
     if (m_running) return;
     m_running = true;
+    s_active = this;
     m_clock.start();
     m_sections.clear();
     m_order.clear();
@@ -43,6 +81,7 @@ void FrameProbe::stop() {
     m_sections[QStringLiteral("all")].wallMs = (m_clock.nsecsElapsed() - m_sections[QStringLiteral("all")].startedNs) / 1e6;
     disconnect(m_awake);
     disconnect(m_block);
+    if (s_active == this) s_active = nullptr;
     qApp->removeEventFilter(this);
     m_running = false;
 }
@@ -116,6 +155,8 @@ FrameProbe::Stats FrameProbe::stats(const QString& label) const {
     QVector<double> v = it->spans;
     st.spans = v.size();
     st.wallMs = it->wallMs;
+    if (m_running && (label == m_current || label == QLatin1String("all")))
+        st.wallMs += (m_clock.nsecsElapsed() - it->startedNs) / 1e6;
     st.paints = it->paints;
     st.paintMs = it->paintMs;
     double worst = 0;
@@ -146,7 +187,7 @@ QJsonObject FrameProbe::toJson() const {
     for (const QString& l : QStringList{QStringLiteral("all")} + m_order) {
         if (l == QLatin1String("all") && secs.size()) continue;
         const Stats s = stats(l);
-        secs.append(QJsonObject{{"label", l}, {"wallMs", s.wallMs}, {"busyMs", s.busyMs}, {"maxMs", s.maxMs},
+        secs.append(QJsonObject{{"label", l}, {"topCosts", topCosts(l, 8)}, {"wallMs", s.wallMs}, {"busyMs", s.busyMs}, {"maxMs", s.maxMs},
                                 {"p95Ms", s.p95Ms}, {"p50Ms", s.p50Ms}, {"longFrames", s.longFrames},
                                 {"over50ms", s.veryLong}, {"paints", s.paints}, {"paintMs", s.paintMs},
                                 {"slowestPaint", s.slowestPaint}, {"summary", summary(l)}});

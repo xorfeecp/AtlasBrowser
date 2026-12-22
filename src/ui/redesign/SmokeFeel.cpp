@@ -10,6 +10,8 @@
 #include "ui/BrowserTab.h"
 #include "ui/QuickSwitcher.h"
 #include <QApplication>
+#include <QElapsedTimer>
+#include <algorithm>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPointer>
@@ -19,13 +21,34 @@
 namespace sb {
 
 namespace {
-// Runs step(0..n-1) every `ms` milliseconds, then `then`.
+// Frame pacing of the last runSteps(): how late each tick came. A tick that should come every 16 ms but comes after
+// 40 ms means the UI thread was busy and the person saw a stutter.
+struct Pacing { QVector<double> gaps; int intervalMs = 16; };
+Pacing g_pacing;
+
+QString pacingText() {
+    QVector<double> v = g_pacing.gaps;
+    if (v.isEmpty()) return QStringLiteral("no frames");
+    std::sort(v.begin(), v.end());
+    int late = 0;
+    for (double d : v) if (d > g_pacing.intervalMs * 1.6) ++late;
+    return QStringLiteral("frame gap p50 %1 ms, p95 %2 ms, worst %3 ms; %4 of %5 late")
+        .arg(v[v.size() / 2], 0, 'f', 1).arg(v[std::min<int>(v.size() - 1, int(v.size() * 0.95))], 0, 'f', 1)
+        .arg(v.last(), 0, 'f', 1).arg(late).arg(v.size());
+}
+
+// Runs step(0..n-1) every `ms` milliseconds (precise timer), then `then`; records the real gap between steps.
 void runSteps(QObject* ctx, int n, int ms, std::function<void(int)> step, std::function<void()> then) {
     auto i = std::make_shared<int>(0);
+    auto clock = std::make_shared<QElapsedTimer>();
+    g_pacing = Pacing{{}, ms};
     auto* t = new QTimer(ctx);
+    t->setTimerType(Qt::PreciseTimer);
     t->setInterval(ms);
-    QObject::connect(t, &QTimer::timeout, ctx, [t, i, n, step, then] {
+    QObject::connect(t, &QTimer::timeout, ctx, [t, i, n, step, then, clock] {
+        if (clock->isValid()) g_pacing.gaps << clock->nsecsElapsed() / 1e6;
         if (*i >= n) { t->stop(); t->deleteLater(); then(); return; }
+        clock->start();
         step((*i)++);
     });
     t->start();
@@ -47,7 +70,11 @@ void MainWindow::smokeFeel(SmokeCheck check, std::function<void()> done) {
     auto report = [check, probe](const QString& label, const QString& what) {
         const FrameProbe::Stats s = probe->stats(label);
         // Reported, not a gate yet: the runner has no real GPU, so these are the UI thread's share of each frame.
-        check(QStringLiteral("feel: %1").arg(what), s.spans > 0, probe->summary(label));
+        // A tick's gap includes the step itself and the work it set off (layout, paint) before the next tick.
+        const QString pace = label == QLatin1String("all") ? QString() : pacingText() + QStringLiteral("; ");
+        g_pacing = Pacing{};
+        check(QStringLiteral("feel: %1").arg(what), s.spans > 0,
+              pace + probe->summary(label) + QStringLiteral("; top: ") + probe->topCosts(label, 5));
     };
     showNormal();
     resize(1400, 880);

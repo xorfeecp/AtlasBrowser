@@ -29,15 +29,13 @@ static QString pickFamily(const QStringList& wanted) {
 }
 
 void Theme::init() {
-    // Bundled static fonts (resources/fonts -> :/fonts): Inter 400/500/600, Plus Jakarta Sans 600/700.
-    QDirIterator it(":/fonts", {"*.ttf", "*.otf"}, QDir::Files);
-    while (it.hasNext()) QFontDatabase::addApplicationFont(it.next());
-
-    // Minimal keeps the original pairing (Plus Jakarta Sans headings); Balanced and Premium use Inter throughout.
-    m_baseUi = pickFamily({"Inter", "Segoe UI Variable Text", "Segoe UI"});
-    m_header = EditionManager::instance()->is(Edition::Minimal)
-        ? pickFamily({"Plus Jakarta Sans", "Segoe UI Variable Display", "Segoe UI"}) : m_baseUi;
-    applyFonts();          // macOS-like grayscale smoothing: no hinting, tight tracking; Premium may pick another family
+    // One typeface everywhere: Windows' own Segoe UI Variable (Windows 11; Segoe UI on Windows 10). It is drawn by
+    // DirectWrite with the system's ClearType and hinting, so it is crisp at 12-14 px, where the bundled Inter drawn
+    // without hinting and with tightened tracking looked soft and smeared. The optical sizes do the rest: "Text" for
+    // interface sizes, "Display" for headings. Nothing is bundled, so there is no font licence to carry.
+    m_baseUi = pickFamily({"Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI"});
+    m_header = pickFamily({"Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI"});
+    applyFonts();
 
     m_mode = Mode(Database::setting("ui.themeMode", 0).toInt());   // default: follow Windows
     m_mica = Database::setting("ui.mica", false).toBool();
@@ -48,8 +46,15 @@ void Theme::init() {
 void Theme::recompute() {
     const bool sysDark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
     m_dark = m_mode == Mode::Dark || (m_mode == Mode::System && sysDark);
+    const QColor oldCanvas = m_pal.canvas;
     buildTokens();
-    qApp->setStyleSheet(styleSheet());
+    const QString sheet = styleSheet();
+    if (sheet == m_sheet) {                 // only the canvas tint moved: repaint, don't re-style
+        if (oldCanvas != m_pal.canvas) emit canvasChanged();
+        return;
+    }
+    m_sheet = sheet;
+    qApp->setStyleSheet(sheet);
     emit changed();
 }
 
@@ -90,10 +95,11 @@ void Theme::setTint(const QColor& c) {
 QList<Theme::Preset> Theme::presets() {
     //            canvas     surface    text       text2      hairline   accent
     return {
+        // Meridian: warm stone and graphite, one restrained violet. The default for every edition.
         {"atlas", "Atlas",
-         {"#F7F7FB", "#FFFFFF", "#0F172A", "#475569", "#E5E7EB", "#7C3AED"},
-         {"#0E0F1A", "#171827", "#EEF0F8", "#A6ACC2", "#262840", "#8B5CF6"},
-         {"#EDE9FE", "#F7F7FB", "#1B1534", "#0E0F1A"}},
+         {"#EFEEEB", "#FFFFFF", "#18181B", "#5D5D66", "#E2E1DD", "#6E56CF"},
+         {"#151517", "#1D1D20", "#EDEDEF", "#A1A1AA", "#2B2B30", "#A08CF8"},
+         {"#F3F1ED", "#ECEAE5", "#1A191D", "#131315"}},
         {"aurora", "Aurora",
          {"#F3F6FA", "#FFFFFF", "#0B1324", "#43506B", "#E2E8F0", "#6366F1"},
          {"#0A1020", "#121A2E", "#E8EEFC", "#9FB0D0", "#22304D", "#818CF8"},
@@ -191,13 +197,10 @@ int Theme::motion(int nominalMs) const { return EditionManager::instance()->moti
 void Theme::applyFonts() {
     m_ui = m_baseUi;
     const QString want = custom("font").toString();
-    if (!want.isEmpty() && QFontDatabase::families().contains(want, Qt::CaseInsensitive)) m_ui = want;
-    QFont f(m_ui);
-    f.setPixelSize(13);
-    f.setHintingPreference(QFont::PreferNoHinting);
-    f.setStyleStrategy(QFont::PreferAntialias);
-    f.setLetterSpacing(QFont::AbsoluteSpacing, -0.2);
-    qApp->setFont(f);
+    // Inter and Plus Jakarta Sans were earlier choices: they no longer ship, so a saved pick falls back to the default.
+    if (!want.isEmpty() && !want.startsWith("Inter") && !want.startsWith("Plus Jakarta")
+        && QFontDatabase::families().contains(want, Qt::CaseInsensitive)) m_ui = want;
+    qApp->setFont(tuned(QFont(m_ui), 13, QFont::Normal));
 }
 
 void Theme::buildTokens() {
@@ -205,25 +208,9 @@ void Theme::buildTokens() {
     const Edition ed = em->edition();
     Palette p;
     Metrics m;
-    if (ed == Edition::Minimal) {
-        // The original Atlas look, unchanged: Minimal is the classic interface at its leanest.
-        if (m_dark) {
-            p.canvas = QColor("#1b1b1e"); p.surface = QColor("#232327"); p.surface2 = QColor("#2A2A2F");
-            p.fill = QColor(255, 255, 255, 18); p.fillHover = QColor(255, 255, 255, 30);
-            p.text = QColor("#ECECEF"); p.text2 = QColor("#B4B8C2"); p.muted = QColor("#8C92A0");
-            p.hairline = QColor(255, 255, 255, 22); p.hover = QColor(255, 255, 255, 18); p.selected = QColor(255, 255, 255, 30);
-            p.track = QColor(255, 255, 255, 36); p.card = QColor(255, 255, 255, 10);
-        } else {
-            p.canvas = m_tint.isValid() ? m_tint : QColor("#F6F7F9"); p.surface = QColor("#FFFFFF"); p.surface2 = QColor("#FAFAFB");
-            p.fill = QColor("#F3F4F6"); p.fillHover = QColor("#E5E7EB");
-            p.text = QColor("#111318"); p.text2 = QColor("#5E6472"); p.muted = QColor("#8C92A0");
-            p.hairline = QColor("#E5E7EB"); p.hover = QColor("#F3F4F6"); p.selected = QColor("#FFFFFF");
-            p.track = QColor("#E9EAEE"); p.card = QColor("#F9F9FB");
-        }
-        p.accent = QColor("#4F46E5");
-        p.ntpTop = p.canvas; p.ntpBottom = p.canvas;
-        m = {6, 8, 12, 14, 28, 30, 8, true, false};
-    } else {
+    {
+        // Minimal shares the design: editions differ in features and effects, not in how well Atlas is drawn.
+        (void)ed;
         QString pid = em->setting("appearance.preset").toString();
         const auto all = presets();
         Preset pr = all.first();
@@ -232,7 +219,6 @@ void Theme::buildTokens() {
         const char* const* c = m_dark ? pr.dark : pr.light;
         p.canvas = QColor(c[0]); p.surface = QColor(c[1]); p.text = QColor(c[2]); p.text2 = QColor(c[3]);
         p.hairline = QColor(c[4]); p.accent = QColor(c[5]);
-        if (!m_dark && m_tint.isValid()) p.canvas = mix(p.canvas, m_tint, 0.6);
         // Premium overrides (each one individually resettable)
         if (em->allows(Feature::CustomTheme)) {
             const QColor cc(custom("canvas").toString()), cs(custom("surface").toString()), ct(custom("text").toString());
@@ -250,8 +236,8 @@ void Theme::buildTokens() {
         p.card = m_dark ? QColor(255, 255, 255, 8) : mix(p.surface, p.canvas, 0.6);
         p.ntpTop = QColor(m_dark ? pr.ntp[2] : pr.ntp[0]);
         p.ntpBottom = QColor(m_dark ? pr.ntp[3] : pr.ntp[1]);
-        if (ed == Edition::Balanced) m = {8, 10, 12, 16, 32, 32, 8, true, false};
-        else m = {8, 12, 14, 18, 34, 34, 8, true, true};
+        if (ed == Edition::Premium) m = {8, 10, 12, 16, 32, 32, 8, true, true};
+        else m = {8, 10, 12, 16, 32, 32, 8, ed != Edition::Minimal, false};
         if (em->allows(Feature::CustomTheme)) {
             const QVariant r = custom("radius");
             if (r.isValid()) {
@@ -286,22 +272,29 @@ void Theme::buildTokens() {
     m.controlH = std::max(m.controlH, 24);
     m.rowH = std::max(m.rowH, 26);
     if (em->leanActive()) { m.shadows = false; m.gradients = false; }
+    // The Space's colour tints only the canvas (painted by MainWindow). Every other token comes from the untinted
+    // canvas, so switching Spaces never rebuilds the style sheet: that rebuild re-styled every widget (230-300 ms).
+    p.canvasBase = p.canvas;
+    if (m_tint.isValid()) p.canvas = mix(p.canvas, m_tint, m_dark ? 0.10 : 0.16);
     m_pal = p;
     m_met = m;
 }
 
+// System rendering: DirectWrite's default hinting and ClearType, normal tracking. Pixel sizes keep text the same
+// physical size at every scale factor.
+QFont Theme::tuned(QFont f, int px, int weight) {
+    f.setPixelSize(px);
+    f.setWeight(QFont::Weight(weight));
+    f.setHintingPreference(QFont::PreferDefaultHinting);
+    f.setStyleStrategy(QFont::PreferDefault);
+    f.setLetterSpacing(QFont::PercentageSpacing, 100);
+    return f;
+}
 QFont Theme::headerFont(int px, int weight) const {
-    QFont f(m_header); f.setPixelSize(px); f.setWeight(QFont::Weight(weight));
-    f.setHintingPreference(QFont::PreferNoHinting); f.setStyleStrategy(QFont::PreferAntialias);
-    f.setLetterSpacing(QFont::AbsoluteSpacing, -0.3);
-    return f;
+    // Display optical size from 18 px up; below that the Text cut reads better.
+    return tuned(QFont(px >= 18 ? m_header : m_ui), px, weight);
 }
-QFont Theme::uiFont(int px, int weight) const {
-    QFont f(m_ui); f.setPixelSize(px); f.setWeight(QFont::Weight(weight));
-    f.setHintingPreference(QFont::PreferNoHinting); f.setStyleStrategy(QFont::PreferAntialias);
-    f.setLetterSpacing(QFont::AbsoluteSpacing, -0.2);
-    return f;
-}
+QFont Theme::uiFont(int px, int weight) const { return tuned(QFont(m_ui), px, weight); }
 
 void Theme::drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color) {
     SvgIconFactory::paint(p, g, r, color);
@@ -375,7 +368,7 @@ QString Theme::styleSheet() const {
     QString s = QStringLiteral(R"(
 * { outline: none; }
 QDialog:focus, QFrame:focus, QWidget#Main:focus { border: none; }
-QWidget#Main { background: %CANVAS%; }
+QWidget#Main { background: transparent; }
 QToolTip { color: %TEXT%; background: %SURFACE%; border: 1px solid %HAIR%; padding: 5px 9px; border-radius: 8px; }
 QMenu { background: %SURFACE%; color: %TEXT%; border: 1px solid %HAIR%; border-radius: 12px; padding: 6px; }
 QMenu::item { padding: 7px 24px 7px 12px; border-radius: 7px; }
@@ -388,14 +381,14 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 QScrollBar:horizontal { height: 0; }
 
 /* shell */
-#Sidebar { background: %CANVAS%; }
-#TopBar { background: %CANVAS%; }
+#Sidebar { background: transparent; }
+#TopBar { background: transparent; }
 /* the tab list sits straight on the chrome surface: no white inner box (QTreeWidget's default base colour) */
 QTreeWidget#Tree, QTreeWidget#Tree > QWidget { background: transparent; border: none; }
 /* #ContentFrame is painted by RoundedSurface (antialiased 12px card); QSS would clip its corners without AA */
 #ContentFrame { background: transparent; border: none; }
-#SpaceBar { background: %CANVAS%; border-top: 1px solid %HAIR%; }
-#AccountBar { background: %CANVAS%; border: none; }
+#SpaceBar { background: transparent; border-top: 1px solid %HAIR%; }
+#AccountBar { background: transparent; border: none; }
 QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 12px; border-top-right-radius: 12px; }
 QPushButton#BoostZap { border: 1px solid %HAIR%; border-radius: 8px; background: %FILL%; text-align: left; padding: 6px 12px; font-weight: 500; }
 QPushButton#BoostZap:hover { background: %FILLHOVER%; }
@@ -413,7 +406,7 @@ QLineEdit#Omnibox { background: transparent; color: %TEXT%; border: 1px solid tr
   padding: 0 6px 0 8px; min-height: 26px; max-height: 26px; selection-background-color: #DBEAFE; selection-color: #1E3A8A; }
 QLineEdit#Omnibox:hover, QLineEdit#Omnibox:focus { background: transparent; border: 1px solid transparent; }
 /* one continuous chrome surface: no divider under the header, the page card carries its own border */
-#Header { background: %CANVAS%; border: none; }
+#Header { background: transparent; border: none; }
 QFrame#HeaderDivider { background: %HAIR%; border: none; }
 QToolButton#Caption { border: none; border-radius: 0; background: transparent; }
 QToolButton#Caption:hover { background: %FILLHOVER%; }
@@ -463,7 +456,7 @@ QTableWidget { gridline-color: %HAIR%; }
 
 /* settings */
 QFrame#SettingsCard { background: %CARD%; border: 1px solid %HAIR%; border-radius: 12px; }
-QFrame#NavRail { background: %CANVAS%; border: none; border-right: 1px solid %HAIR%; border-top-left-radius: 14px; border-bottom-left-radius: 14px; }
+QFrame#NavRail { background: %CANVASBASE%; border: none; border-right: 1px solid %HAIR%; border-top-left-radius: 14px; border-bottom-left-radius: 14px; }
 QPushButton#NavItem { background: transparent; color: %TEXT2%; text-align: left; border-radius: 8px; padding: 8px 10px; font-weight: 500; }
 QPushButton#NavItem:hover { background: %FILL%; }
 QPushButton#NavItem:checked { background: %TRACK%; color: %TEXT%; font-weight: 600; }
@@ -506,7 +499,7 @@ QRadioButton, QCheckBox { color: %TEXT%; }
 )");
     const auto& p = m_pal;
     const auto& m = m_met;
-    s.replace("%CANVAS%", c(p.canvas)).replace("%SURFACE%", c(p.surface)).replace("%FILLHOVER%", c(p.fillHover))
+    s.replace("%CANVASBASE%", c(p.canvasBase)).replace("%CANVAS%", c(p.canvasBase)).replace("%SURFACE%", c(p.surface)).replace("%FILLHOVER%", c(p.fillHover))
      .replace("%FILL%", c(p.fill)).replace("%TEXT2%", c(p.text2)).replace("%TEXT%", c(p.text)).replace("%MUTED%", c(p.muted))
      .replace("%HAIR%", c(p.hairline)).replace("%SELECTED%", c(p.selected))
      .replace("%ACCENTHOVER%", c(p.accentHover)).replace("%ACCENTSOFT%", c(p.accentSoft)).replace("%ACCENTTEXT%", c(p.accentText))

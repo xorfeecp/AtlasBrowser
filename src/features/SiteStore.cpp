@@ -159,7 +159,7 @@ QString SiteStore::styleScript() const {
                    "div[id*='cookie' i],div[class*='cookie-banner' i]{display:none!important}";
         if (bf & CleanFont)
             css += "\nbody,body *:not(code):not(pre):not(kbd):not(samp):not([class*='icon' i]):not(i){"
-                   "font-family:'Inter','Segoe UI',system-ui,sans-serif!important}";
+                   "font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif!important}";
         if (bf & ForceLight) css += "\nhtml{filter:none!important;color-scheme:light!important}";
         if (bf & ForceDark)  css += "\nhtml{filter:invert(1) hue-rotate(180deg)!important;background:#fff}"
                                     "\nimg,video,picture,canvas,svg image,[style*='background-image']{filter:invert(1) hue-rotate(180deg)!important}";

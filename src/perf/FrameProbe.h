@@ -39,6 +39,12 @@ public:
     Stats stats(const QString& label) const;
     QStringList labels() const { return m_order; }
     QString summary(const QString& label) const;      // one line, for reports
+    QString topCosts(const QString& label, int n) const;   // where the UI thread's time went: receiver + event, self time
+
+    // Event timing, called by AtlasApplication::notify while a probe runs. Self time: nested events are subtracted.
+    static inline FrameProbe* s_active = nullptr;
+    static void eventBegin();
+    static void eventEnd(QObject* receiver, QEvent* e);
     QJsonObject toJson() const;
 
 protected:
@@ -46,7 +52,7 @@ protected:
 
 private:
     struct Section { QVector<double> spans; double wallMs = 0; qint64 startedNs = 0; int paints = 0; double paintMs = 0;
-                     QHash<QString, double> paintBy; };
+                     QHash<QString, double> paintBy; QHash<QString, double> costBy; };
     void closeSection();
     void chargePaint(qint64 nowNs);
     bool m_auto = false;

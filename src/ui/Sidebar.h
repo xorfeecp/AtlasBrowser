@@ -17,6 +17,7 @@ namespace sb {
 class BrowserTab;
 class FavoritesGrid;
 class AccountBar;
+class SpaceSwitcher;
 
 enum ItemKind { KindSection = 1, KindFolder, KindPin, KindFeedItem, KindGroup, KindTab, KindNewTab };
 enum ItemRole {
@@ -181,6 +182,7 @@ private:
     QWidget* m_wsRow = nullptr;          // workspace pills at the top of the sidebar
     QHBoxLayout* m_wsLay = nullptr;
     QList<QWidget*> m_wsPills;
+    SpaceSwitcher* m_switcher = nullptr;
     QStringList m_expandedState;
     bool m_bookmarksOpen = true;
     QPushButton* m_updatePill = nullptr;

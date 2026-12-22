@@ -200,7 +200,7 @@ QWidget* SettingsDialog::themeCard() {
         });
         card->row(tr("Density"), tr("Row and control heights across Atlas."), density);
         auto* font = new QComboBox;
-        font->addItems({tr("Inter (default)"), "Segoe UI Variable", "Segoe UI", "Plus Jakarta Sans"});
+        font->addItems({tr("Segoe UI Variable (default)"), "Segoe UI", "Bahnschrift", "Consolas"});
         const QString f = th->custom("font").toString();
         if (int i = font->findText(f); i > 0) font->setCurrentIndex(i);
         connect(font, &QComboBox::currentIndexChanged, this, [font](int i) {

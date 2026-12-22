@@ -997,13 +997,13 @@ void WebView::showCrashCard(bool unresponsive) {
                                      : tr("Something went wrong while showing %1. Your other tabs are fine.").arg(host);
     const QString html = QStringLiteral(
         "<!doctype html><html><head><meta charset='utf-8'><title>%1</title><style>"
-        "html,body{height:100%;margin:0;background:#F9FAFB;font-family:Inter,'Segoe UI',sans-serif;color:#111827}"
+        "html,body{height:100%;margin:0;background:#F9FAFB;font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;color:#111827}"
         "body{display:flex;align-items:center;justify-content:center}"
         ".c{background:#fff;border:1px solid #E5E7EB;border-radius:12px;padding:28px 32px;max-width:420px;"
         "box-shadow:0 8px 24px rgba(15,23,42,.06);text-align:left}"
-        "h1{font-family:'Plus Jakarta Sans',Inter,'Segoe UI',sans-serif;font-size:19px;margin:0 0 8px}"
+        "h1{font-family:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;font-size:19px;margin:0 0 8px}"
         "p{font-size:13px;line-height:1.5;color:#4B5563;margin:0 0 18px}"
-        "button{font:600 13px Inter,'Segoe UI',sans-serif;background:#4F46E5;color:#fff;border:0;border-radius:8px;"
+        "button{font:600 13px 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;background:#4F46E5;color:#fff;border:0;border-radius:8px;"
         "padding:9px 18px;cursor:pointer}button:hover{background:#4338CA}"
         ".i{width:36px;height:36px;border-radius:10px;background:#FEF2F2;display:flex;align-items:center;"
         "justify-content:center;margin-bottom:14px;font-size:18px;color:#DC2626}</style></head><body>"

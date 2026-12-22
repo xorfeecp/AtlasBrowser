@@ -180,11 +180,24 @@ private:
     bool m_left = false;
 };
 
+// The window canvas: one fill (the Space-tinted stone or graphite) with a faint light from the top. Every chrome
+// panel (sidebar, header, tab strip) is transparent over it, so a Space switch repaints and never re-styles.
+void MainWindow::paintEvent(QPaintEvent* e) {
+    QPainter p(this);
+    const QColor c = Theme::instance()->canvas();
+    if (!Theme::instance()->metrics().gradients && !Theme::instance()->dark()) { p.fillRect(e->rect(), c); return; }
+    QLinearGradient g(0, 0, 0, height());
+    g.setColorAt(0, Theme::instance()->dark() ? c.lighter(106) : c.lighter(102));
+    g.setColorAt(1, c);
+    p.fillRect(e->rect(), g);
+}
+
 // ======================================================================= ctor
 MainWindow::MainWindow() {
     setWindowTitle("Atlas");
     setObjectName("Main");
-    setAttribute(Qt::WA_StyledBackground);
+    setAttribute(Qt::WA_OpaquePaintEvent);  // paintEvent fills every pixel: the canvas is painted once, here
+    connect(Theme::instance(), &Theme::canvasChanged, this, [this] { update(); });
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     setMinimumSize(760, 520);
     setFocusPolicy(Qt::NoFocus);          // no blue focus ring around the window after closing modals

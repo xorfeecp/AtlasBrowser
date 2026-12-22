@@ -3,6 +3,7 @@
 #include <QRegularExpression>
 #include "ui/BrowserTab.h"
 #include "ui/Theme.h"
+#include "ui/redesign/SpaceSwitcher.h"
 #include "model/Workspace.h"
 #include "features/FaviconCache.h"
 #include "ui/AccountBar.h"
@@ -482,6 +483,11 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_wsLay = new QHBoxLayout(m_wsRow);
     m_wsLay->setContentsMargins(0, 0, 0, 0);
     m_wsLay->setSpacing(4);
+    m_switcher = new SpaceSwitcher(m_wsRow);
+    m_wsLay->addWidget(m_switcher);
+    connect(m_switcher, &SpaceSwitcher::switchSpace, this, &Sidebar::switchSpace);
+    connect(m_switcher, &SpaceSwitcher::editSpace, this, &Sidebar::editSpace);
+    connect(m_switcher, &SpaceSwitcher::newSpace, this, &Sidebar::newSpace);
     m_root->addWidget(m_wsRow);
 
     m_favs = new FavoritesGrid(this);
@@ -715,7 +721,8 @@ void Sidebar::setMode(Mode m) {
     for (int i = 0; i < m_dots->count(); ++i)
         if (auto* w = m_dots->itemAt(i)->widget()) w->setVisible(expanded);
     m_tree->setCompact(!expanded);
-    if (m_wsRow) m_wsRow->setVisible(expanded && !m_topTabs);
+    if (m_wsRow) m_wsRow->setVisible(!m_topTabs);
+    if (m_switcher) m_switcher->setVertical(!expanded);
     m_root->setContentsMargins(expanded ? 10 : 4, 0, expanded ? 10 : 4, 0);
     setFixedWidth(m == Mode::Compact ? kCompactWidth : m_expandedWidth);
     if (m_railNav) m_railNav->setVisible(!expanded && m != Mode::Hidden && !m_topTabs && !m_headerMode);
@@ -744,64 +751,16 @@ static QIcon dotIcon(const QColor& c) {
 }
 
 QList<QRect> Sidebar::workspacePillRects() const {
-    QList<QRect> out;
-    if (!m_wsRow || !m_wsRow->isVisible()) return out;
-    for (auto* w : m_wsPills)
-        if (w->isVisible() && w->property("wsPill").toBool()) out << QRect(w->mapToGlobal(QPoint(0, 0)), w->size());
-    return out;
+    if (!m_wsRow || !m_wsRow->isVisible() || !m_switcher) return {};
+    return m_switcher->chipRects();
 }
 
 void Sidebar::buildSpaces() {
     auto* ws = Workspace::instance();
     const Space cur = ws->currentSpace();
-    // ---- workspace pills (first three spaces; the rest live behind "+N")
-    if (m_wsLay) {
-        // deleteLater: this runs from inside a pill's own clicked() (switch -> currentSpaceChanged -> rebuild)
-        while (auto* item = m_wsLay->takeAt(0)) delete item;
-        for (auto* w : std::as_const(m_wsPills)) { w->hide(); w->deleteLater(); }
-        m_wsPills.clear();
-        auto* th = Theme::instance();
-        const auto spaces = ws->spaces();
-        for (int i = 0; i < spaces.size() && i < 3; ++i) {
-            const Space& s = spaces[i];
-            auto* b = new PillButton(dotIcon(s.color), s.name, m_wsRow);
-            b->setProperty("wsPill", true);
-            b->setCheckable(true);
-            b->setChecked(s.id == cur.id);
-            b->setFixedHeight(24);
-            b->setPadding(9);
-            b->setIconSize({8, 8});
-            b->setFont(th->uiFont(12, s.id == cur.id ? QFont::DemiBold : QFont::Medium));
-            b->setFocusPolicy(Qt::NoFocus);
-            b->setCursor(Qt::PointingHandCursor);
-            b->setColors(QColor(Qt::transparent), th->dark() ? th->hover() : QColor("#ECEEF2"), QColor(Qt::transparent),
-                         th->text2());
-            b->setCheckedColors(th->surface(), th->dark() ? th->hairline() : QColor("#E5E7EB"), th->text());
-            b->setToolTip(tr("%1 workspace · Ctrl+%2 · right-click to edit").arg(s.name).arg(i + 1));
-            b->setContextMenuPolicy(Qt::CustomContextMenu);
-            connect(b, &QPushButton::clicked, this, [this, id = s.id] { emit switchSpace(id); });
-            connect(b, &QWidget::customContextMenuRequested, this, [this, id = s.id] { emit editSpace(id); });
-            m_wsLay->addWidget(b);
-            m_wsPills << b;
-        }
-        auto* more = new QToolButton(m_wsRow);
-        more->setObjectName("Chrome");
-        more->setFocusPolicy(Qt::NoFocus);
-        more->setFixedSize(24, 24);
-        more->setPopupMode(QToolButton::InstantPopup);
-        if (spaces.size() > 3) { more->setText(QString("+%1").arg(spaces.size() - 3)); more->setFont(th->uiFont(11, QFont::DemiBold)); }
-        else { more->setIcon(th->glyph(Theme::Add, 12, th->muted())); more->setIconSize({12, 12}); }
-        auto* menu = new QMenu(more);
-        for (int i = 3; i < spaces.size(); ++i)
-            menu->addAction(dotIcon(spaces[i].color), spaces[i].name, this, [this, id = spaces[i].id] { emit switchSpace(id); });
-        if (spaces.size() > 3) menu->addSeparator();
-        menu->addAction(tr("New Workspace…"), this, &Sidebar::newSpace);
-        more->setMenu(menu);
-        m_wsLay->addWidget(more);
-        m_wsPills << more;
-        m_wsLay->addStretch(1);
-        m_wsRow->setVisible(m_mode == Mode::Expanded && !m_topTabs);
-    }
+    // The Space switcher paints itself and adapts to the width (names when they fit, dots otherwise).
+    if (m_switcher) m_switcher->refresh();
+    if (m_wsRow) m_wsRow->setVisible(!m_topTabs);
     m_spaceLabel->setText(cur.name);
     m_spaceDot->setStyleSheet(QString("background:%1;border-radius:5px;").arg(cur.color.name()));
     while (auto* item = m_dots->takeAt(0)) { if (auto* w = item->widget()) { w->hide(); w->deleteLater(); } delete item; }

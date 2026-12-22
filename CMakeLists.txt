@@ -48,7 +48,7 @@ function(atlas_add_browser target)
   qt_add_executable(${target} WIN32 ${_srcs} ${A_QRC} ${A_RC}
     ${CMAKE_SOURCE_DIR}/shared/InstanceLock.cpp ${CMAKE_SOURCE_DIR}/shared/InstanceLock.h)
   target_include_directories(${target} PRIVATE ${A_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/shared "${WEBVIEW2_INCLUDE_DIR}")
-  if(SB_FONTS)
+  if(SB_FONTS AND target STREQUAL "Atlas")   # the redesign uses Windows' Segoe UI Variable; only classic Atlas.exe bundles fonts
     qt_add_resources(${target} ${target}_fonts PREFIX "/fonts" BASE ${CMAKE_SOURCE_DIR}/resources/fonts FILES ${SB_FONTS})
   endif()
   target_compile_definitions(${target} PRIVATE
