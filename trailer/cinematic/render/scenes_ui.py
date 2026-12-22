@@ -75,8 +75,9 @@ def tabs(r, t):
     off = part(WL(FN), name="ContentFrame"); ox = (off[0] + off[2] / 2 - 720) * U; oy = (450 - off[1] - off[3] / 2) * U; dock = inout(seg(t, 21.72, 22.0), 2.6)
     for i in range(8):
         L = T(ox * dock, oy * dock, 0) @ B0 @ R("x", -45 * i) @ T(0, 0, Rr); nz = L[:3, 2]; vis = float(np.dot(nz, norm(r.eye - L[:3, 3])))
-        if vis < .02 or (dock > 0 and i != 7): continue
-        k = WL(seq[i]); st.add(L, lambda L=L, k=k, vis=vis: r.panel(L, (w, h), tex(r, k, True), (pg[0] / 1440, pg[1] / 900, pg[2] / 1440, pg[3] / 900), 12 * U, gloss=.3, bright=mix(.80, 1.0, smooth(vis * 1.4)), edge=.006, edge_col=(.6, .58, .7)))
+        al = 1 if i == 7 else 1 - smooth(seg(t, 21.70, 21.88))
+        if vis < .02 or al <= 0: continue
+        k = WL(seq[i]); st.add(L, lambda L=L, k=k, vis=vis, al=al: r.panel(L, (w, h), tex(r, k, True), (pg[0] / 1440, pg[1] / 900, pg[2] / 1440, pg[3] / 900), 12 * U, al, gloss=.3, bright=mix(.80, 1.0, smooth(vis * 1.4)), edge=.006, edge_col=(.6, .58, .7)))
     
     if dock > 0: M = Sc(mix(1.35, 1, dock)); window(r, T(0, 0, -.004) @ M, WL(FN), alpha=smooth(dock * 1.5), shadow=.3, sig=.2, full=True)
     st.flush(); return post()
@@ -171,14 +172,18 @@ def keys(r, t):
     return post(ca=.010 * pulse(t, K["k"], .3))
 def palette(r, t):
     """the camera reads along with the caret, then steps back for the results"""
-    v = r.asp < 1; i = pal_i(t); fl = snap(t, C.QUERIES[i][2], .28, .17) if i else 1; lit(r)
-    hs = sum(size(pal_key(pal_i(t + .05 * n), t + .05 * n))[1] * (1 - abs(n) / 9) for n in range(-8, 9)) / 9; cy = (.62 * PS * .92 - hs / 2 * PS) * smooth(seg(t, 27.7, 28.0)); zm = mix(1.0, mix(.74, 1.02, cl((hs - .44) / .75)), smooth(seg(t, 27.7, 28.1)))
-    def typing(x): j = pal_i(x); s, t0 = C.QUERIES[j][1], C.QUERIES[j][2]; return (1.0, len(s[:max(0, min(len(s), int((x - t0) / C.CHAR + 1)))]) ) if t0 - .05 < x < t0 + len(s) * C.CHAR + .02 else (0.0, len(s) if x > t0 else 0)
-    W_n = range(-9, 10); wt = [1 - abs(n) / 10 for n in W_n]; ty = [typing(t + .028 * n) for n in W_n]; near = sum(a * b[0] for a, b in zip(wt, ty)) / sum(wt); cx = sum(a * b[1] for a, b in zip(wt, ty)) / sum(wt); w1, h1, P1 = palette_size(pal_key(i, t)); near *= smooth(seg(t, 27.8, 28.2)); sw = .5 * math.sin((t - 27.7) * 1.25)
-    fh = size(pal_key(i, t))[1]; ky = P1[1, 3] + fh / 2 * PS - 60 * U * PS; at = np.array([mix(0, (46 + cx * 7.1 * .62 + 34 - 304) * U * PS, near), mix(cy, ky, near), 0]); D = (4.75 * zm if not v else 9.2) * mix(1, .30 if not v else .33, near)
-    e = at + np.array([sw * D * mix(.22, .50, near) * (1 if i % 2 == 0 else -1), D * .10 * near, D * mix(1, .88, near)]); r.camera(e, at, 32, roll=-6 * sw * near * (1 if i % 2 == 0 else -1), focus=at + np.array([.0, 0, 0]), aperture=.012 + .022 * near); white(r)
+    v = r.asp < 1; tf = math.floor(t * 60 + 1e-4) / 60; i = pal_i(tf); fl = snap(t, C.QUERIES[i][2], .28, .17) if i else 1; lit(r)
+    def ease_(f, w):
+        """moving average over a fixed time grid: the camera glides although letters and list sizes jump"""
+        m0, m1 = math.ceil((t - w) / .02), math.floor((t + w) / .02); g = [(m * .02, 1 - abs(m * .02 - t) / w) for m in range(m0, m1 + 1)]; return sum(k * np.asarray(f(x), float) for x, k in g) / sum(k for _, k in g)
+    def typing(x):
+        j = pal_i(x); s, t0 = C.QUERIES[j][1], C.QUERIES[j][2]; on = float(t0 - .05 < x < t0 + len(s) * C.CHAR + .02); return on, on * cl((x - t0) / C.CHAR + 1, 0, len(s)), on * (1 if j % 2 == 0 else -1)
+    hs = float(ease_(lambda x: size(pal_key(pal_i(x), x))[1], .42)); cy = (.62 * PS * .92 - hs / 2 * PS) * smooth(seg(t, 27.7, 28.0)); zm = mix(1.0, mix(.74, 1.02, cl((hs - .44) / .75)), smooth(seg(t, 27.7, 28.1)))
+    n0, c0, d0 = ease_(typing, .30); cx, side = (c0 / n0, d0 / n0) if n0 > 1e-6 else (0, 0); near = smooth(n0) * smooth(seg(t, 27.8, 28.2)); sw = .5 * math.sin((t - 27.7) * 1.25)
+    w1, h1, P1 = palette_size(pal_key(i, tf)); fh = size(pal_key(i, tf))[1]; ky = P1[1, 3] + fh / 2 * PS - 60 * U * PS; at = np.array([mix(0, (46 + cx * 7.1 * .62 + 34 - 304) * U * PS, near), mix(cy, ky, near), 0]); D = (4.75 * zm if not v else 9.2) * mix(1, .30 if not v else .33, near)
+    e = at + np.array([sw * D * mix(.22, .50, near) * mix(1, side, near), D * .10 * near, D * mix(1, .88, near)]); r.camera(e, at, 32, roll=-6 * sw * near * side, focus=at + np.array([.0, 0, 0]), aperture=.012 + .022 * near); white(r)
     if fl < .5: palette_panel(r, T(0, 0, -.8 * math.sin(math.pi * fl)) @ R("x", -180 * fl), pal_key(i - 1, C.QUERIES[i][2] - .18))
-    else: palette_panel(r, T(0, 0, -.8 * math.sin(math.pi * fl)) @ R("x", 180 * (1 - fl)), pal_key(i, t))
+    else: palette_panel(r, T(0, 0, -.8 * math.sin(math.pi * fl)) @ R("x", 180 * (1 - fl)), pal_key(i, tf))
     return post()
 def endless(r, t):
     """the words echo away into depth and snap shut again"""
