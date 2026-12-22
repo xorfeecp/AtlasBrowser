@@ -60,7 +60,8 @@ def logo(r, t):
     shift = 0 if v else inout(seg(t, 7.62, 8.35), 2.8); dive = inE(seg(t, 9.02, 10.0), 4.2); em = .92 if not v else .74; Wm = r.layout(SEMI, "ATLAS", .06)[1] * em; ox = -(Wm + .46) / 2 * shift
     D = mix(2.7, 6.6, outE(seg(t, 6, 7.2), 5)) * (1.62 if v else 1) + .12 * (t - 7); D *= (1 - dive); cx = mix(0, ox, inout(seg(t, 8.95, 9.7), 2.4)); turn = 540 * math.exp(-q * 2.5) - 30 * math.exp(-q * 1.0) * math.cos(q * 1.3) * (1 - smooth(seg(t, 7.3, 7.9)))
     r.lights(studio_white(1, tilt=-.8 + min(q * .5, 1.1) + 1.4 * math.exp(-q * 2)), *AMB_W)
-    r.camera((cx + sx + (.8 if not v else .2) * math.exp(-q * 1.1), sy + .25 * math.exp(-q), max(D, -.6) + .02), (cx + sx, sy, max(D, -.6) - 3), 30, roll=-14 * math.exp(-q * 2.2) + 150 * dive, focus=max(D, .3), aperture=.03 * (1 - dive)); white(r)
+    cy = .52 * inout(seg(t, 8.9, 9.6), 2.4) if v else 0
+    r.camera((cx + sx + (.8 if not v else .2) * math.exp(-q * 1.1), sy + cy + .25 * math.exp(-q), max(D, -.6) + .02), (cx + sx, sy + cy, max(D, -.6) - 3), 30, roll=-14 * math.exp(-q * 2.2) + 150 * dive, focus=max(D, .3), aperture=.03 * (1 - dive)); white(r)
     M = T(ox, 0 if not v else .52) @ R("y", turn) @ R("x", 14 * math.exp(-q * 1.6)); inv, R_ = violet_hit(r, t, 6.0, (ox, 0 if not v else .52, 0), 7.6)
     needle = mark.HEADING + 330 * math.exp(-q * 1.7) * math.cos(q * 6.4) * (1 - smooth(seg(t, 7.2, 7.75)))
     if v: wordmark(r, T(-Wm / 2, -1.36), em, t, (8.0, 8.06, 8.12, 8.18, 8.24), track=.06)
