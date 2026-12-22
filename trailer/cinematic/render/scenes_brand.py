@@ -79,5 +79,5 @@ def final(r, t):
     compass(r, M, ang, (.12 + q * .5, .07, .8 * math.exp(-q * 1.1) * (1 - inv) + .9 * lock, 1), glow=.10 + .6 * lock, light=True, inv=inv)
     em = .70; W = r.layout(SEMI, "ATLAS", .12)[1]; wordmark(r, T(-W / 2 * em, -.60), em, t, (65.25, 65.44, 65.62, 65.81, 66.0), track=.12, dx=0)
     line(r, T(0, -1.06), "Your browser. Your way.", .235, t, 66.75, font=MED, track=-.01, col=GREY, stagger=.012, dur=.8)
-    line(r, T(0, -1.50), "EXPERIENCE ATLAS.", .092, t, 68.0, font=SEMI, track=.22, col=VI, stagger=.016, dur=.8)
-    return post(ca=.012 * math.exp(-q * 6), flash=(smooth(seg(t, 69.7, 70.8)) * .5,) * 3)
+    line(r, T(0, -1.50), "EXPERIENCE ATLAS.", .092, t, 67.3 if v else 68.0, font=SEMI, track=.22, col=VI, stagger=.016, dur=.8)
+    return post(ca=.012 * math.exp(-q * 6), flash=((smooth(seg(t, 68.75, 69.4)) if v else smooth(seg(t, 69.8, 70.8))) * 1.0,) * 3)
