@@ -34,6 +34,7 @@ jobs:
           "redesignPublished=$($published.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           Write-Host "redesign-v$version already published: $published"
           Write-Host "classic sources changed: $classic; redesign version: $version"
+          exit 0                                # "release not found" above is an answer, not a failure
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
