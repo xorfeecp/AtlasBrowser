@@ -402,7 +402,7 @@ void ExtensionToolbar::rebuild() {
         if (m_badges.contains(e.id)) b->setBadge(m_badges.value(e.id), {});
         b->setFocusPolicy(Qt::NoFocus);
         b->setCursor(Qt::PointingHandCursor);
-        b->setIcon(e.icon.isNull() ? Theme::letterIcon(e.name, QColor("#6366F1"), 18) : e.icon);
+        b->setIcon(e.icon.isNull() ? Theme::instance()->glyph(Theme::Puzzle, 18, Theme::instance()->text2()) : e.icon);
         b->setAccessibleName(e.name);
         b->setToolTip(e.actionShortcut.isEmpty() ? e.name
                       : QStringLiteral("%1 (%2)").arg(e.name, chromeKey(e.actionShortcut).toString(QKeySequence::NativeText)));
@@ -434,7 +434,7 @@ void ExtensionToolbar::rebuild() {
         connect(more, &QToolButton::clicked, this, [this, more, extra, fillMenu] {
             QMenu m(more);
             for (const Extensions::Info& e : extra) {
-                const QIcon ic = e.icon.isNull() ? Theme::letterIcon(e.name, QColor("#6366F1"), 18) : e.icon;
+                const QIcon ic = e.icon.isNull() ? Theme::instance()->glyph(Theme::Puzzle, 18, Theme::instance()->text2()) : e.icon;
                 const QString badge = m_badges.value(e.id);
                 const QString label = badge.isEmpty() ? e.name : QStringLiteral("%1   %2").arg(e.name, badge);
                 if (!e.options.isEmpty() || !e.sidePanel.isEmpty()) {

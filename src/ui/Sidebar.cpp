@@ -591,14 +591,15 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_dots->setSpacing(6);
     sb->addLayout(m_dots);
     m_spaceBar->hide();   // Spaces stay reachable from the palette; the footer is now the account / profile switcher
-    m_updatePill = new QPushButton(Theme::instance()->glyph(Theme::Download, 14, QColor("#4F46E5")), tr("  Update Ready"), this);
+    m_updatePill = new QPushButton(Theme::instance()->glyph(Theme::Download, 14, Theme::instance()->accent()), tr("  Update Ready"), this);
     m_updatePill->setObjectName("UpdatePill");
     m_updatePill->setCursor(Qt::PointingHandCursor);
     m_updatePill->setFocusPolicy(Qt::NoFocus);
     m_updatePill->setFont(Theme::instance()->uiFont(12, QFont::Medium));
-    m_updatePill->setStyleSheet("QPushButton#UpdatePill{background:#EEF2FF;color:#4338CA;border:1px solid #E0E7FF;"
+    m_updatePill->setStyleSheet(QString("QPushButton#UpdatePill{background:%1;color:%2;border:none;"
                                 "border-radius:14px;padding:5px 12px;text-align:left;margin:0 10px;}"
-                                "QPushButton#UpdatePill:hover{background:#E0E7FF;}");
+                                "QPushButton#UpdatePill:hover{background:%3;}")
+                                    .arg(Theme::instance()->accentSoft().name(), Theme::instance()->accent().name(), Theme::instance()->accentSoft().darker(106).name()));
     m_updatePill->hide();
     connect(m_updatePill, &QPushButton::clicked, this, &Sidebar::updateClicked);
     m_root->addWidget(m_updatePill);

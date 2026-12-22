@@ -220,8 +220,7 @@ bool TabToSearch::eventFilter(QObject* o, QEvent* e) {
         if (!m_pill) {
             m_pill = new QLabel(m_edit);
             m_pill->setAttribute(Qt::WA_TransparentForMouseEvents);
-            m_pill->setStyleSheet(QString("QLabel{background:#EEF2FF;color:#4338CA;border:1px solid #E0E7FF;"
-                                          "border-radius:8px;padding:1px 8px;}"));
+            m_pill->setStyleSheet(QString("QLabel{background:%1;color:%2;border:none;border-radius:8px;padding:1px 8px;}").arg(th->accentSoft().name(), th->accent().name()));
         }
         m_pill->setFont(th->uiFont(12, QFont::DemiBold));
         m_pill->setText(tr("Search %1:").arg(name));
@@ -246,18 +245,19 @@ bool TabToSearch::eventFilter(QObject* o, QEvent* e) {
 Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
     setObjectName("Omnibox");
     setPlaceholderText(tr("Search or enter address"));
-    // A rounded pill on the canvas, as on the Mac: the page's white (a raised tone in dark) with a hairline at rest,
-    // the hairline a shade deeper on hover, and an accent ring while you type in it.
+    // Part of the toolbar, not a box on it: at rest a soft tinted field in the canvas's own tone with no outline,
+    // a shade deeper under the pointer, and only while you type the page's white with an accent ring.
     RoundedSurface::install(this, {[] { return 12.0; },
-                                   [] {
-                                       auto* t = Theme::instance();
-                                       return t->dark() ? t->surface().lighter(118) : t->surface();
-                                   },
                                    [this] {
                                        auto* t = Theme::instance();
-                                       if (hasFocus()) { QColor a = t->accent(); a.setAlpha(160); return a; }
-                                       QColor h = t->hairline();
-                                       return underMouse() ? (t->dark() ? h.lighter(140) : h.darker(112)) : h;
+                                       if (hasFocus()) return t->dark() ? t->surface().lighter(118) : t->surface();
+                                       return underMouse() ? t->fillHover() : t->fill();
+                                   },
+                                   [this] {
+                                       if (!hasFocus()) return QColor(Qt::transparent);
+                                       QColor a = Theme::instance()->accent();
+                                       a.setAlpha(160);
+                                       return a;
                                    }});
     setClearButtonEnabled(false);
     setFont(Theme::instance()->uiFont(13));

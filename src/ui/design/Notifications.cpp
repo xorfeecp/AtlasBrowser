@@ -70,6 +70,7 @@ NoticeCard::NoticeCard(QWidget* owner, const Notice& n) : FloatCard(owner, 340, 
     }
     if (!n.actions.isEmpty()) {
         auto* btns = new QHBoxLayout;
+        m_btns = btns;
         btns->setSpacing(8);
         btns->setContentsMargins(0, 8, 0, 0);
         for (const Notice::Action& a : n.actions) {
@@ -136,12 +137,27 @@ QString NoticeCard::clipReport() const {
         QString name = qobject_cast<QLabel*>(w) ? static_cast<QLabel*>(w)->text().left(24) : static_cast<QAbstractButton*>(w)->text();
         if (name.isEmpty()) name = w->metaObject()->className();
         if (!inner.contains(g)) bad << QStringLiteral("'%1' outside the card").arg(name);
+        if (auto* b = qobject_cast<QAbstractButton*>(w); b && !b->text().isEmpty() && b->width() + 1 < b->sizeHint().width())
+            bad << QStringLiteral("'%1' label cut: needs %2 px, has %3").arg(name).arg(b->sizeHint().width()).arg(b->width());
         if (auto* l = qobject_cast<QLabel*>(w); l && l->wordWrap() && l->heightForWidth(l->width()) > l->height() + 1)
             bad << QStringLiteral("'%1' needs %2 px, has %3").arg(name).arg(l->heightForWidth(l->width())).arg(l->height());
         for (const QRect& o : rects) if (o.intersects(g)) { bad << QStringLiteral("'%1' overlaps another item").arg(name); break; }
         rects << g;
     }
     return bad.join("; ");
+}
+
+int NoticeCard::widthFor(int preferred, int maxW) {
+    ensurePolished();
+    if (m_btns) m_btns->setDirection(QBoxLayout::LeftToRight);
+    layout()->invalidate();
+    int need = layout()->minimumSize().width();
+    if (need > maxW && m_btns) {
+        m_btns->setDirection(QBoxLayout::TopToBottom);
+        layout()->invalidate();
+        need = layout()->minimumSize().width();
+    }
+    return std::max(preferred, need);
 }
 
 void NoticeCard::closeAnimated() {
@@ -229,7 +245,8 @@ void NotificationCenter::relayout() {
         // 340 px wide where there is room; a narrow window gets a narrower card (never past the page's edges), and
         // the height follows the wrapped text either way.
         const int cardW = std::clamp(area.width() - 20, 200, 340);
-        if (c->width() != cardW + 2 * pad) c->setFixedWidth(cardW + 2 * pad);
+        const int w = c->widthFor(cardW + 2 * pad, area.width() - 20 + 2 * pad);   // never narrower than its labels
+        if (c->width() != w) c->setFixedWidth(w);
         c->fitHeight(area.height() - 20 + 2 * pad);
         const QPoint tl(area.right() - c->width() - 10 + pad, y);
         c->move(tl);

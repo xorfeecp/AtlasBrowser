@@ -82,6 +82,29 @@ jobs:
             Write-Host "$dist bundled"
           }
 
+      # MiSans (their pick), from Xiaomi's own download. Its licence lets an app embed it, asks the app to say it uses
+      # MiSans (Settings > Updates does), to keep the font unmodified and its notice and licence with every copy (the
+      # PDF goes in the same folder). Fetched at build time and never committed: the licence bars handing the files out
+      # on their own.
+      - name: Bundle MiSans for the redesign (Xiaomi's official download)
+        shell: pwsh
+        run: |
+          $t = $env:RUNNER_TEMP
+          Invoke-WebRequest 'https://hyperos.mi.com/font-download/MiSans.zip' -OutFile "$t\MiSans.zip"
+          Invoke-WebRequest 'https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf' -OutFile "$t\MiSans-License.pdf"
+          7z x "$t\MiSans.zip" "-o$t\misans" -y | Out-Null
+          Get-ChildItem "$t\misans" -Recurse -File -Include *.ttf, *.otf | ForEach-Object { "{0,10}  {1}" -f $_.Length, $_.FullName.Substring("$t\misans".Length) }
+          $fonts = New-Item -ItemType Directory -Force dist-redesign\fonts
+          foreach ($w in @(@('Regular'), @('Medium'), @('Semibold', 'Demibold'), @('Bold'))) {
+            $f = $null
+            foreach ($n in $w) { $f = Get-ChildItem "$t\misans" -Recurse -File -Include "MiSans-$n.ttf", "MiSans-$n.otf" | Where-Object { $_.FullName -notmatch 'VF|Latin|TC' } | Select-Object -First 1; if ($f) { break } }
+            if (-not $f) { throw "MiSans-$($w[0]) is not in Xiaomi's download" }
+            Copy-Item $f.FullName $fonts
+          }
+          Copy-Item "$t\MiSans-License.pdf" $fonts
+          "Interface font: MiSans, (c) Xiaomi Inc., used unmodified under the MiSans font licence (MiSans-License.pdf)." | Set-Content "$fonts\README.txt"
+          Get-ChildItem $fonts | ForEach-Object { "{0,10}  {1}" -f $_.Length, $_.Name }
+
       # Windows Error Reporting keeps a dump of crashes the app's own handler can't see (heap corruption ends the
       # process at once), in the same folder the crash-stack step reads. Runner only.
       - name: Keep dumps of fail-fast crashes (runner only)

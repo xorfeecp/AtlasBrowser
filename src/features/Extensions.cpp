@@ -196,6 +196,9 @@ void Extensions::list(const QString& profileId, std::function<void(bool, const Q
             if (!self) return;
             QList<Info> out;
             for (const auto& e : list) {
+                // The engine's own component extensions (Edge's clipboard helper and PDF viewer) are part of WebView2:
+                // they have no icon, can't really be removed, and aren't something the user installed.
+                if (e.id == "dgiklkfkllikcanfonkcabmbdfmgleag" || e.id == "mhjfbmdgcfjbbpaeojofohoefgiehjai") continue;
                 Info i;
                 i.id = e.id;
                 i.enabled = e.enabled;

@@ -30,6 +30,10 @@
 #include "core/ComUtil.h"
 #include <QScreen>
 #include <QImage>
+#include <QDir>
+#include <QFontDatabase>
+#include <QFontInfo>
+#include "ui/design/FitAudit.h"
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -603,8 +607,10 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                                 const QPoint o = f->mapToGlobal(QPoint(0, 0)) - scr->geometry().topLeft();
                                 const QColor acc = Theme::instance()->accent();
                                 auto onRing = [&](int x, int y) {   // logical point on the edge; either device row/column
-                                    for (int d = 0; d < 2; ++d) for (int e = 0; e < 2; ++e) {
-                                        const QColor c = img.pixelColor(int((o.x() + x) * dpr) + d, int((o.y() + y) * dpr) + e);
+                                    for (int d = 0; d < 4; ++d) for (int e = 0; e < 4; ++e) {   // the outline sits 0.75 px in
+                                        const int px = int((o.x() + x) * dpr) + (x > 2 ? -d : d), py = int((o.y() + y) * dpr) + (y > 2 ? -e : e);
+                                        if (px < 0 || py < 0 || px >= img.width() || py >= img.height()) continue;
+                                        const QColor c = img.pixelColor(px, py);
                                         if (std::abs(c.red() - acc.red()) + std::abs(c.green() - acc.green())
                                             + std::abs(c.blue() - acc.blue()) < 90) return true;
                                     }
@@ -649,7 +655,28 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                         d.openPage("appearance");
                         QCoreApplication::processEvents();
                         shoot(&d, s->shots, tag + "-settings-appearance");
+                        // Every label on every page fits, measured in the font in use, at the size the user had
+                        // (about 1000 px) and at a small one (the window keeps to its pages' measured minimum).
+                        QStringList cut;
+                        for (const QSize sz : {QSize(1000, 720), QSize(820, 560)}) {
+                            d.resize(sz);
+                            for (const char* key : {"general", "mode", "appearance", "toolbar", "search", "privacy", "spaces",
+                                                    "extensions", "downloads", "performance", "intelligence", "shortcuts",
+                                                    "import", "data", "updates"}) {
+                                d.openPage(key);
+                                QCoreApplication::processEvents();
+                                for (const QString& c : FitAudit::cutText(&d, 4))
+                                    if (cut.size() < 16) cut << QStringLiteral("%1@%2x%3: %4").arg(key).arg(d.width()).arg(d.height()).arg(c);
+                            }
+                        }
+                        s->check("settings: no cut or hidden text on any page (2 sizes)", cut.isEmpty(), cut.join(" | "));
                         d.close();
+                        const QFontInfo fi(Theme::instance()->uiFont(13));
+                        const bool shipsMiSans = QDir(QCoreApplication::applicationDirPath() + "/fonts").exists();
+                        s->check("font: interface text is MiSans when the build carries it",
+                                 !shipsMiSans || fi.family().startsWith("MiSans"),
+                                 fi.family() + " | MiSans styles: " + QFontDatabase::styles("MiSans").join(",")
+                                     + " | families: " + QFontDatabase::families().filter("MiSans").join(","));
                         s->check("settings window builds (all pages)", true, "mode + appearance shown");
                     }
                     openLibrary("downloads");

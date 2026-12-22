@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
 #include <QOperatingSystemVersion>
 #include <QPointer>
 #include <QPushButton>
@@ -112,6 +113,16 @@ void installFor(QWidget* w) {
                 return pb->underMouse() ? t->fill() : clear();
             };
             if (pinned) st.border = [pb] { return pb && pb->isChecked() ? Theme::instance()->hairline() : clear(); };
+        } else if (name == QLatin1String("Caption") || name == QLatin1String("CaptionClose")) {
+            // Window buttons as round 24 px discs, Linux desktop style: always a quiet disc, deeper on hover.
+            st.radius = [] { return 12.0; };
+            st.inset = QMargins(3, 3, 3, 3);
+            st.fill = [pb] {
+                auto* t = Theme::instance();
+                if (!pb) return clear();
+                if (pb->isDown()) return t->fillHover().darker(110);
+                return pb->underMouse() ? t->fillHover() : t->fill();
+            };
         } else if (name == QLatin1String("WinClose")) {
             st.radius = [] { return 8.0; };
             st.fill = [pb] {
@@ -164,6 +175,8 @@ void installFor(QWidget* w) {
     Q_UNUSED(pw);
 }
 
+constexpr int kMenuShadow = 10;   // keep in step with the QMenu margin in the theme sheet
+
 // Windows 11 rounds the window of a menu, tooltip or drop-down list itself (antialiased, with its system border and
 // shadow); the sheet then draws no border or radius of its own for them.
 void roundTopLevel(QWidget* w) {
@@ -200,8 +213,36 @@ bool SmoothSurfaces::eventFilter(QObject* o, QEvent* e) {
         if (!w->property("smoothSurface").toBool() && themed(w)) installFor(w);
     } else if (e->type() == QEvent::Show && o->isWidgetType()) {
         auto* w = static_cast<QWidget*>(o);
-        if (w->isWindow() && (qobject_cast<QMenu*>(w) || exactly(w, "QTipLabel") || exactly(w, "QComboBoxPrivateContainer")))
+        if (auto* m = qobject_cast<QMenu*>(w); m && m->property("roundMenu").toBool()) {
+            m->move(m->pos() - QPoint(kMenuShadow, kMenuShadow - 2));   // the panel, not its shadow margin, sits where asked
+        } else if (w->isWindow() && (exactly(w, "QTipLabel") || exactly(w, "QComboBoxPrivateContainer"))) {
             roundTopLevel(w);
+        }
+    } else if (e->type() == QEvent::Paint) {
+        // Menus paint their own panel: a 10 px antialiased rounded card with a soft shadow, the same on Windows 10
+        // and 11 (the sheet leaves the menu background clear; QMenu then draws its items on top).
+        if (auto* m = qobject_cast<QMenu*>(o); m && m->property("roundMenu").toBool()) {
+            auto* t = Theme::instance();
+            QPainter p(m);
+            p.setRenderHint(QPainter::Antialiasing);
+            const QRectF panel = QRectF(m->rect()).adjusted(kMenuShadow, kMenuShadow - 2, -kMenuShadow, -kMenuShadow - 2);
+            p.setPen(Qt::NoPen);
+            for (int i = kMenuShadow; i > 0; --i) {
+                p.setBrush(QColor(0, 0, 0, t->dark() ? 9 : 5));
+                p.drawRoundedRect(panel.adjusted(-i, -i + 2, i, i + 2), 10 + i, 10 + i);
+            }
+            p.setBrush(t->dark() ? t->surface().lighter(112) : t->surface());
+            p.setPen(QPen(t->hairline(), 1));
+            p.drawRoundedRect(panel.adjusted(0.5, 0.5, -0.5, -0.5), 10, 10);
+        }
+    }
+    if (e->type() == QEvent::Polish) {
+        if (auto* m = qobject_cast<QMenu*>(o); m && !m->property("roundMenu").toBool() && !m->isVisible()) {
+            m->setProperty("roundMenu", true);
+            m->setAttribute(Qt::WA_TranslucentBackground);
+            m->setWindowFlag(Qt::FramelessWindowHint);
+            m->setWindowFlag(Qt::NoDropShadowWindowHint);
+        }
     }
     return false;
 }

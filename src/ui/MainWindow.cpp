@@ -1556,7 +1556,7 @@ void MainWindow::showTabMenu(BrowserTab* t, const QPoint& pos) {
     QMenu* spaces = m.addMenu(tr("Move to Space"));
     for (const auto& s : ws->spaces()) {
         if (s.id == t->spaceId()) continue;
-        spaces->addAction(Theme::letterIcon(s.name, s.color, 14), s.name, [this, t, s] {
+        spaces->addAction(Theme::letterIcon(QString(), s.color, 14), s.name, [this, t, s] {
             if (t->profileId() != s.profileId) {
                 // Different profile = different cookie jar: reopen there instead of moving the page.
                 const QUrl u = t->url();
@@ -1775,7 +1775,7 @@ void MainWindow::refreshTopTabBar() {
     }
     auto* menu = new QMenu(m_topSpaceBtn);
     for (const auto& s : Workspace::instance()->spaces())
-        menu->addAction(Theme::letterIcon(s.name, s.color, 14), s.name,
+        menu->addAction(Theme::letterIcon(QString(), s.color, 14), s.name,
                         [id = s.id] { Workspace::instance()->setCurrentSpace(id); });
     menu->addSeparator();
     menu->addAction(tr("New Space…"), [] { Commands::instance()->run("new space"); });

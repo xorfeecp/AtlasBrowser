@@ -24,6 +24,7 @@
 #include <QGraphicsDropShadowEffect>
 #include <QMouseEvent>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QStackedWidget>
 #include <QWindow>
 #include <functional>
@@ -387,6 +388,17 @@ void SettingsDialog::filterNav(const QString& text) {
 
 void SettingsDialog::paintEvent(QPaintEvent*) {}
 
+void SettingsDialog::showEvent(QShowEvent* e) {
+    // Each page is as wide as its content measures in the font in use (cards, rows, labels): the window grows to the
+    // widest page instead of the page sliding sideways under the nav rail when a control takes focus.
+    for (int i = 0; i < m_stack->count(); ++i)
+        if (auto* s = qobject_cast<QScrollArea*>(m_stack->widget(i)); s && s->widget()) {
+            s->widget()->ensurePolished();
+            s->setMinimumWidth(s->widget()->minimumSizeHint().width() + s->verticalScrollBar()->sizeHint().width());
+        }
+    QDialog::showEvent(e);
+}
+
 void SettingsDialog::mousePressEvent(QMouseEvent* e) {
     if (e->button() == Qt::LeftButton && e->position().y() < 24 + 44 && windowHandle()) windowHandle()->startSystemMove();
 }
@@ -643,7 +655,7 @@ QWidget* SettingsDialog::profilesPage() {
         auto fill = [this] {
             m_profiles->clear();
             for (const auto& p : Workspace::instance()->profiles()) {
-                auto* it = new QListWidgetItem(Theme::letterIcon(p.name, p.color, 16), p.name);
+                auto* it = new QListWidgetItem(Theme::letterIcon(QString(), p.color, 16), p.name);
                 it->setData(Qt::UserRole, p.id);
                 m_profiles->addItem(it);
             }
@@ -767,7 +779,7 @@ QWidget* SettingsDialog::appearancePage() {
         previewSw->setFixedSize(64, 36);
         auto paint = [](QWidget* w, const QString& a, const QString& b, bool selected) {
             w->setStyleSheet(QString("background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 %1,stop:1 %2);"
-                                     "border:%3;border-radius:10px;").arg(a, b, selected ? "2px solid #4F46E5" : "1px solid #E5E7EB"));
+                                     "border:%3;border-radius:10px;").arg(a, b, selected ? "2px solid " + Theme::instance()->accent().name() : "1px solid " + Theme::instance()->hairline().name()));
         };
         auto save = [hexA, hexB, previewSw, paint] {
             if (!hexA->hasAcceptableInput() || !hexB->hasAcceptableInput()) return;
@@ -965,7 +977,7 @@ void SettingsDialog::reloadExtensions() {
             rl->setContentsMargins(0, 6, 0, 6);
             rl->setSpacing(10);
             auto* ic = new QLabel(row);
-            ic->setPixmap((e.icon.isNull() ? Theme::letterIcon(e.name, QColor("#6366F1"), 24) : e.icon).pixmap(24, 24));
+            ic->setPixmap((e.icon.isNull() ? Theme::instance()->glyph(Theme::Puzzle, 24, Theme::instance()->text2()) : e.icon).pixmap(24, 24));
             rl->addWidget(ic);
             auto* col = new QVBoxLayout;
             col->setSpacing(0);

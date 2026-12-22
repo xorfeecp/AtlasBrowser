@@ -26,7 +26,7 @@ namespace sb {
 namespace {
 
 constexpr int kCardW = 600, kCardH = 500, kPad = 18;   // kPad = room for the soft shadow around the card
-const QColor kIndigo("#4F46E5");
+static QColor accentNow() { return Theme::instance()->accent(); }   // follows the chosen accent
 const QColor kInk("#111827");
 const QColor kBody("#4B5563");
 const QColor kMuted("#6B7280");
@@ -42,7 +42,7 @@ QLabel* label(const QString& text, const QFont& f, const QColor& c, QWidget* par
 
 // Small pill with a 1.5px line icon: "Instant Tabs" etc.
 QWidget* featurePill(Theme::Glyph g, const QString& text, QWidget* parent) {
-    auto* b = new PillButton(Theme::instance()->glyph(g, 14, kIndigo), text, parent);
+    auto* b = new PillButton(Theme::instance()->glyph(g, 14, accentNow()), text, parent);
     b->setEnabled(true);
     b->setFocusPolicy(Qt::NoFocus);
     b->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -50,7 +50,7 @@ QWidget* featurePill(Theme::Glyph g, const QString& text, QWidget* parent) {
     b->setPadding(12);
     b->setIconSize({14, 14});
     b->setFont(Theme::instance()->uiFont(12, QFont::Medium));
-    b->setColors(QColor("#F5F6FF"), QColor("#F5F6FF"), QColor("#E0E7FF"), QColor("#3730A3"));
+    b->setColors(Theme::instance()->accentSoft().lighter(104), Theme::instance()->accentSoft().lighter(104), Theme::instance()->accentSoft().darker(106), Theme::instance()->accent().darker(130));
     return b;
 }
 
@@ -79,7 +79,7 @@ protected:
         QPainterPath path;
         path.addRoundedRect(card, 12, 12);
         p.fillPath(path, m_selected ? QColor("#F7F7FF") : underMouse() ? QColor("#FAFAFB") : QColor("#FFFFFF"));
-        p.setPen(QPen(m_selected ? kIndigo : kHair, m_selected ? 1.5 : 1.0));
+        p.setPen(QPen(m_selected ? accentNow() : kHair, m_selected ? 1.5 : 1.0));
         p.drawPath(path);
 
         // wireframe: a tiny browser window
@@ -99,7 +99,7 @@ protected:
             }
         } else if (m_id == "optimized") {
             for (int i = 0; i < 4; ++i) {
-                p.setBrush(i == 0 ? kIndigo : QColor("#D1D5DB"));
+                p.setBrush(i == 0 ? accentNow() : QColor("#D1D5DB"));
                 p.drawEllipse(QPointF(win.left() + 7, win.top() + 18 + i * 13), 2.6, 2.6);
             }
         } else {                                     // hover edge hint
@@ -136,7 +136,7 @@ protected:
             const QRectF b(card.right() - w - 8, card.top() + 7, w, 18);
             QPainterPath bp;
             bp.addRoundedRect(b, 9, 9);
-            p.fillPath(bp, kIndigo);
+            p.fillPath(bp, accentNow());
             p.setPen(Qt::white);
             p.setFont(bf);
             p.drawText(b, Qt::AlignCenter, t);
@@ -144,7 +144,7 @@ protected:
         if (m_selected) {                            // check mark, bottom-right
             const QPointF c(card.right() - 16, card.bottom() - 16);
             p.setPen(Qt::NoPen);
-            p.setBrush(kIndigo);
+            p.setBrush(accentNow());
             p.drawEllipse(c, 8, 8);
             p.setPen(QPen(Qt::white, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p.setBrush(Qt::NoBrush);
@@ -174,8 +174,8 @@ QWidget* bento(Theme::Glyph g, const QString& title, const QString& keys, const 
     auto* icon = new QLabel(w);
     icon->setFixedSize(28, 28);
     icon->setAlignment(Qt::AlignCenter);
-    icon->setPixmap(th->glyph(g, 16, kIndigo).pixmap(16, 16));
-    icon->setStyleSheet("background:#EEF2FF;border-radius:8px;");
+    icon->setPixmap(th->glyph(g, 16, accentNow()).pixmap(16, 16));
+    icon->setStyleSheet(QString("background:%1;border-radius:8px;").arg(Theme::instance()->accentSoft().name()));
     top->addWidget(icon);
     top->addStretch(1);
     auto* chip = label(keys, th->uiFont(11, QFont::DemiBold), QColor("#374151"), w);
@@ -189,7 +189,7 @@ QWidget* bento(Theme::Glyph g, const QString& title, const QString& keys, const 
 
 PillButton* primaryButton(const QString& text, QWidget* parent) {
     auto* b = new PillButton(text, parent);
-    b->setColors(kIndigo, QColor("#4338CA"), kIndigo, Qt::white);
+    b->setColors(accentNow(), Theme::instance()->accent().darker(112), accentNow(), Qt::white);
     b->setFont(Theme::instance()->uiFont(13, QFont::DemiBold));
     b->setFixedHeight(34);
     b->setPadding(18);
@@ -328,10 +328,10 @@ QWidget* OnboardingDialog::buildImport(const QList<Browser>& browsers) {
         bp.setRenderHint(QPainter::Antialiasing);
         QPainterPath c;
         c.addEllipse(QRectF(0.5, 0.5, 43, 43));
-        bp.fillPath(c, QColor("#F5F6FF"));
-        bp.setPen(QPen(QColor("#E0E7FF"), 1));
+        bp.fillPath(c, Theme::instance()->accentSoft().lighter(104));
+        bp.setPen(QPen(Theme::instance()->accentSoft().darker(106), 1));
         bp.drawPath(c);
-        AtlasLogo::paint(bp, QRectF(9, 9, 26, 26), kIndigo, 1.6);
+        AtlasLogo::paint(bp, QRectF(9, 9, 26, 26), accentNow(), 1.6);
         bp.end();
         badge->setPixmap(pm);
         head->addWidget(badge);
@@ -405,7 +405,7 @@ QWidget* OnboardingDialog::buildImport(const QList<Browser>& browsers) {
     m_progress->setTextVisible(false);
     m_progress->setFixedHeight(4);
     m_progress->setStyleSheet("QProgressBar{background:#EEF0F4;border:none;border-radius:2px;}"
-                              "QProgressBar::chunk{background:#4F46E5;border-radius:2px;}");
+                              "QProgressBar::chunk{background:" + Theme::instance()->accent().name() + ";border-radius:2px;}");
     m_progress->hide();
     v->addWidget(m_progress);
     m_importStatus = label(QString(), th->uiFont(12, QFont::Medium), kBody, w, true);
@@ -522,7 +522,7 @@ QWidget* OnboardingDialog::buildStyleAndTint() {
     const int cur = Theme::profileTintIndex(profileId);
     auto swatchStyle = [](const QString& hex, bool on) {
         return QString("QPushButton{background:%1;border:%2;border-radius:11px;}QPushButton:hover{border:2px solid #A5B4FC;}")
-            .arg(hex, on ? QStringLiteral("2px solid #4F46E5") : QStringLiteral("1px solid #D1D5DB"));
+            .arg(hex, on ? QString("2px solid " + Theme::instance()->accent().name()) : QStringLiteral("1px solid #D1D5DB"));
     };
     for (int i = -1; i < int(tints.size()); ++i) {
         auto* b = new QPushButton(m_tintRow);
@@ -537,7 +537,7 @@ QWidget* OnboardingDialog::buildStyleAndTint() {
         connect(b, &QPushButton::clicked, this, [this, i, b] {
             for (auto* o : m_tintRow->findChildren<QPushButton*>())
                 o->setStyleSheet(QString("QPushButton{background:%1;border:%2;border-radius:11px;}QPushButton:hover{border:2px solid #A5B4FC;}")
-                                     .arg(o->property("hex").toString(), o == b ? QStringLiteral("2px solid #4F46E5")
+                                     .arg(o->property("hex").toString(), o == b ? QString("2px solid " + Theme::instance()->accent().name())
                                                                                : QStringLiteral("1px solid #D1D5DB")));
             emit tintChosen(i);
         });
@@ -581,8 +581,8 @@ QWidget* OnboardingDialog::buildSmart() {
         auto* icon = new QLabel(card);
         icon->setFixedSize(28, 28);
         icon->setAlignment(Qt::AlignCenter);
-        icon->setPixmap(th->glyph(d.glyph, 16, kIndigo).pixmap(16, 16));
-        icon->setStyleSheet("background:#EEF2FF;border-radius:8px;");
+        icon->setPixmap(th->glyph(d.glyph, 16, accentNow()).pixmap(16, 16));
+        icon->setStyleSheet(QString("background:%1;border-radius:8px;").arg(Theme::instance()->accentSoft().name()));
         h->addWidget(icon, 0, Qt::AlignTop);
         auto* tv = new QVBoxLayout;
         tv->setSpacing(1);
@@ -612,7 +612,7 @@ void OnboardingDialog::goTo(int step) {
     m_step = step;
     m_pages->setCurrentIndex(step);
     for (int i = 0; i < m_dots.size(); ++i)
-        m_dots[i]->setStyleSheet(QString("background:%1;border-radius:2px;").arg(i <= step ? "#4F46E5" : "#E5E7EB"));
+        m_dots[i]->setStyleSheet(QString("background:%1;border-radius:2px;").arg(i <= step ? Theme::instance()->accent().name() : Theme::instance()->hairline().name()));
     m_back->setVisible(step > 0);
     m_skip->setVisible(step < 3);
     m_next->setText(step == 3 ? tr("Start Browsing") : tr("Continue"));

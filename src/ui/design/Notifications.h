@@ -1,5 +1,6 @@
 #pragma once
 #include "ui/Popovers.h"
+#include <QBoxLayout>
 #include <QList>
 #include <QPointer>
 #include <QTimer>
@@ -56,6 +57,8 @@ public:
     void closeAnimated();
     // Empty when every text and button is fully inside the card and nothing overlaps; else what is cut (tests).
     QString clipReport() const;
+    // Width that shows every label whole: the measured buttons row, stacked when even maxW can't hold it in one line.
+    int widthFor(int preferred, int maxW);
 signals:
     void closed();
     void needsLayout();          // its text or style changed size: the center measures it again
@@ -65,6 +68,7 @@ protected:
 private:
     QString m_id;
     Notice::Kind m_kind;
+    QBoxLayout* m_btns = nullptr;
     QTimer m_timer;
 };
 

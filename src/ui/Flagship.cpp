@@ -39,7 +39,7 @@ static QPushButton* pillButton(const QString& text, bool primary, QWidget* paren
     b->setFont(th->uiFont(12, QFont::Medium));
     b->setStyleSheet(primary
         ? QString("QPushButton{background:%1;color:white;border:none;border-radius:8px;padding:5px 12px;}"
-                  "QPushButton:hover{background:#4338CA;}QPushButton:disabled{background:#C7D2FE;}").arg(th->accent().name())
+                  "QPushButton:hover{background:%2;}QPushButton:disabled{background:%3;}").arg(th->accent().name(), th->accent().darker(112).name(), th->accentSoft().name())
         : QString("QPushButton{background:%1;color:%2;border:1px solid %3;border-radius:8px;padding:5px 12px;}"
                   "QPushButton:hover{background:%4;}QPushButton:disabled{color:%5;}")
               .arg(th->surface().name(), th->text().name(), th->hairline().name(QColor::HexArgb),

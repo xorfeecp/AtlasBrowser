@@ -66,7 +66,7 @@ QIcon FaviconCache::icon(const QUrl& url, int px) {
             }
         });
     }
-    return Theme::letterIcon(host, hostColor(host), px);
+    return Theme::instance()->glyph(Theme::Globe, px, Theme::instance()->muted());   // until the site's own icon arrives
 }
 
 void FaviconCache::store(const QUrl& url, const QIcon& icon) {

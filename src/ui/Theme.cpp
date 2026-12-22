@@ -34,8 +34,9 @@ void Theme::init() {
     // DirectWrite with the system's ClearType and hinting, so it is crisp at 12-14 px, where the bundled Inter drawn
     // without hinting and with tightened tracking looked soft and smeared. The optical sizes do the rest: "Text" for
     // interface sizes, "Display" for headings. Nothing is bundled, so there is no font licence to carry.
-    m_baseUi = pickFamily({"Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI"});
-    m_header = pickFamily({"Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI"});
+    // MiSans when the build carries it (their choice); Windows' Segoe UI Variable otherwise.
+    m_baseUi = pickFamily({"MiSans", "MiSans Normal", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI"});
+    m_header = m_baseUi.startsWith("MiSans") ? m_baseUi : pickFamily({"Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI"});
     applyFonts();
 
     m_mode = Mode(Database::setting("ui.themeMode", 0).toInt());   // default: follow Windows
@@ -318,9 +319,17 @@ static int typeWeight(int px, int weight) {
     if (weight >= QFont::DemiBold && px <= 12) return QFont::Medium;       // small semibold reads heavy on Windows
     return weight;
 }
+// MiSans may register each weight as a family of its own ("MiSans Medium"); ask for that one when it is so.
+static QString weighted(const QString& family, int weight) {
+    if (!family.startsWith("MiSans") || QFontDatabase::styles("MiSans").contains("Medium")) return family;
+    static const QStringList have = QFontDatabase::families();
+    const char* name = weight >= QFont::Bold ? "MiSans Bold" : weight >= QFont::DemiBold ? "MiSans Semibold"
+                     : weight >= QFont::Medium ? "MiSans Medium" : "MiSans Regular";
+    return have.contains(name) ? QString(name) : family;
+}
 static QFont typed(const QString& family, int px, int weight) {
     const int size = typeStep(px);
-    QFont f = Theme::tuned(QFont(family), size, typeWeight(size, weight));
+    QFont f = Theme::tuned(QFont(weighted(family, typeWeight(size, weight))), size, typeWeight(size, weight));
     if (size >= 20) f.setLetterSpacing(QFont::PercentageSpacing, 98.5);
     else if (size <= 11) f.setLetterSpacing(QFont::AbsoluteSpacing, 0.2);
     return f;
@@ -390,6 +399,11 @@ QIcon Theme::letterIcon(const QString& text, const QColor& bg, int px) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setBrush(bg);
     p.setPen(Qt::NoPen);
+    if (text.trimmed().isEmpty()) {   // a colour swatch: a round dot, as the Spaces show it in the sidebar
+        const qreal d = px * 0.62;
+        p.drawEllipse(QRectF((px - d) / 2, (px - d) / 2, d, d));
+        return QIcon(pm);
+    }
     p.drawRoundedRect(QRectF(0, 0, px, px), px * 0.25, px * 0.25);
     QFont f = instance()->uiFont(int(px * 0.6), QFont::Bold);
     p.setFont(f);
@@ -405,9 +419,10 @@ QString Theme::styleSheet() const {
 QDialog:focus, QFrame:focus, QWidget#Main:focus { border: none; }
 QWidget#Main { background: transparent; }
 QToolTip { color: %TEXT%; background: %SURFACE%; border: %POPBORDER%; padding: 5px 9px; border-radius: 0; }
-QMenu { background: %SURFACE%; color: %TEXT%; border: %POPBORDER%; border-radius: 0; padding: 6px; }
+QMenu { background: transparent; color: %TEXT%; border: none; padding: 6px; margin: 8px 10px 12px 10px; }
 QMenu::item { padding: 7px 24px 7px 12px; border-radius: 6px; }
 QMenu::item:selected { background: %FILL%; }
+QMenu::item:disabled { color: %MUTED%; }
 QMenu::separator { height: 1px; background: %HAIR%; margin: 5px 8px; }
 QMenu::right-arrow { image: url(:/icons/chevron-right.svg); width: 12px; height: 12px; margin-right: 6px; }
 QScrollBar:vertical { width: 8px; background: transparent; margin: 2px; }
@@ -425,7 +440,7 @@ QTreeWidget#Tree, QTreeWidget#Tree > QWidget { background: transparent; border: 
 #ContentFrame { background: transparent; border: none; }
 #SpaceBar { background: transparent; border-top: 1px solid %HAIR%; }
 #AccountBar { background: transparent; border: none; }
-QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 10px; border-top-right-radius: 10px; }
+QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 9px; border-top-right-radius: 9px; }
 QPushButton#BoostZap { border: 1px solid transparent; border-radius: 8px; background: transparent; text-align: left; padding: 6px 12px; font-weight: 500; }
 QPushButton#BoostZap:hover { background: transparent; }
 QToolButton#Chrome { border: none; border-radius: 8px; padding: 4px; color: %TEXT%; background: transparent; }
@@ -445,11 +460,11 @@ QLineEdit#Omnibox:hover, QLineEdit#Omnibox:focus { background: transparent; bord
 #Header { background: transparent; border: none; }
 QFrame#HeaderDivider { background: %HAIR%; border: none; }
 QToolButton#Caption { border: none; border-radius: 0; background: transparent; }
-QToolButton#Caption:hover { background: %FILLHOVER%; }
-QToolButton#Caption:pressed { background: #D1D5DB; }
+QToolButton#Caption:hover { background: transparent; }
+QToolButton#Caption:pressed { background: transparent; }
 QToolButton#CaptionClose { border: none; border-radius: 0; background: transparent; }
-QToolButton#CaptionClose:hover { background: #E81123; }
-QToolButton#CaptionClose:pressed { background: #F1707A; }
+QToolButton#CaptionClose:hover { background: transparent; }
+QToolButton#CaptionClose:pressed { background: transparent; }
 QPushButton#Flat { text-align: left; border: none; border-radius: 8px; padding: 7px 10px; color: %TEXT2%; background: transparent; }
 QPushButton#Flat:hover { background: transparent; color: %TEXT%; }
 QFrame#Card { background: transparent; border: 1px solid transparent; border-radius: 14px; }

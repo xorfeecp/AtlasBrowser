@@ -59,7 +59,7 @@ FirefoxImportCard::FirefoxImportCard(const FirefoxImporter::Detection& det, QWid
     auto* head = new QHBoxLayout;
     head->setSpacing(12);
     auto* badge = new QLabel(this);
-    badge->setPixmap(Theme::letterIcon("F", FirefoxImporter::firefoxColor(), 36).pixmap(36, 36));
+    badge->setPixmap(Theme::instance()->glyph(Theme::Inbox, 36, FirefoxImporter::firefoxColor()).pixmap(36, 36));
     head->addWidget(badge);
     auto* titles = new QVBoxLayout;
     titles->setSpacing(1);
@@ -98,7 +98,7 @@ FirefoxImportCard::FirefoxImportCard(const FirefoxImporter::Detection& det, QWid
     m_target = new QComboBox(this);
     const QString curProfile = Workspace::instance()->currentSpace().profileId;
     for (const auto& p : Workspace::instance()->profiles()) {
-        m_target->addItem(Theme::letterIcon(p.name, p.color, 16), p.name, p.id);
+        m_target->addItem(Theme::letterIcon(QString(), p.color, 16), p.name, p.id);
         if (p.id == curProfile) m_target->setCurrentIndex(m_target->count() - 1);
     }
     column(tr("Select Firefox Profile"), m_fxProfile);

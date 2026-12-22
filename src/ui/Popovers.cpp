@@ -203,9 +203,9 @@ ZoomPopover::ZoomPopover(QWidget* owner) : FloatCard(owner, 248, true) {
         b->setFixedHeight(28);
         b->setFocusPolicy(Qt::NoFocus);
         b->setCursor(Qt::PointingHandCursor);
-        b->setStyleSheet("QToolButton#ZoomText{background:transparent;color:#374151;border:none;border-radius:8px;padding:0 9px;}"
-                         "QToolButton#ZoomText:hover{background:#F3F4F6;}"
-                         "QToolButton#ZoomText:checked{background:#EEF2FF;color:#4338CA;}");
+        b->setStyleSheet(QStringLiteral("QToolButton#ZoomText{background:transparent;color:#374151;border:none;border-radius:8px;padding:0 9px;}"
+                         "QToolButton#ZoomText:hover{background:#F3F4F6;}")
+                         + QString("QToolButton#ZoomText:checked{background:%1;color:%2;}").arg(Theme::instance()->accentSoft().name(), Theme::instance()->accent().name()));
         row->addWidget(b);
         return b;
     };
@@ -744,7 +744,7 @@ void ExtensionsPopover::reload() {
             const QString dir = CrxInstaller::folderForId(e.id);
             const QIcon real = dir.isEmpty() ? QIcon() : CrxInstaller::manifestIcon(dir);
             auto* ic = new QLabel(row);
-            ic->setPixmap((real.isNull() ? Theme::letterIcon(e.name, QColor("#6366F1"), 20) : real).pixmap(20, 20));
+            ic->setPixmap((real.isNull() ? Theme::instance()->glyph(Theme::Puzzle, 20, Theme::instance()->text2()) : real).pixmap(20, 20));
             rl->addWidget(ic);
             auto* name = new QLabel(e.name, row);
             name->setFont(th->uiFont(13, QFont::Medium));

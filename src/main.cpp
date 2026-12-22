@@ -19,6 +19,9 @@
 #include "InstanceLock.h"
 
 #include <QApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QFontDatabase>
 #include <QThread>
 #include "perf/FrameProbe.h"
 #include <QDateTime>
@@ -149,6 +152,9 @@ int main(int argc, char* argv[]) {
         Engine::instance()->setExtraBrowserArgs(args.trimmed());
     }
     MainWindow::s_startupMarks << qMakePair(QStringLiteral("database open"), QDateTime::currentMSecsSinceEpoch());
+    // Interface font shipped beside the exe (MiSans, fetched from Xiaomi at build time); Windows' own font otherwise.
+    for (const QFileInfo& fi : QDir(QCoreApplication::applicationDirPath() + "/fonts").entryInfoList({"*.ttf", "*.otf"}, QDir::Files))
+        QFontDatabase::addApplicationFont(fi.absoluteFilePath());
     sb::SmoothSurfaces::install();          // antialiased rounded backgrounds for themed widgets (see the header)
     Theme::instance()->init();
     Workspace::instance()->load();

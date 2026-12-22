@@ -139,7 +139,7 @@ QList<QuickEntry> buildQuickEntries(const QString& raw, const QStringList& sugge
         for (const auto& sp : ws->spaces())
             if (sp.id != ws->currentSpaceId() && fuzzyScore(sp.name, lower) >= 50)
                 out.push_back({QuickEntry::Space, QObject::tr("Switch to %1").arg(sp.name), QObject::tr("Space"), sp.id,
-                               Theme::letterIcon(sp.name, sp.color, 16)});
+                               Theme::letterIcon(QString(), sp.color, 16)});
     }
     // Recently closed tabs (Ctrl+Shift+T reopens the newest): the last three when empty, matches otherwise.
     if (includeTabs && g_closedTabsProvider) {

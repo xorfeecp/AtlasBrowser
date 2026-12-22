@@ -477,6 +477,8 @@ QWidget* SettingsDialog::updatesPage() {
         const QString db = Paths::dataRoot() + "/browser.db";
         v->addWidget(note(tr("Data schema v%1. Upgrades keep a copy of your data first and never remove anything.")
                               .arg(Migrations::latestVersion())));
+        if (Theme::instance()->uiFamily().startsWith("MiSans"))   // its licence asks the app to say it uses MiSans
+            v->addWidget(note(tr("Interface font: MiSans by Xiaomi, used under the MiSans font licence (in the fonts folder).")));
         Q_UNUSED(db);
     });
 }

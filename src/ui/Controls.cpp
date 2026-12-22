@@ -57,7 +57,7 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const QColor off = th->dark() ? QColor(255, 255, 255, 50) : QColor("#E5E7EB");
-    const QColor on("#4F46E5");
+    const QColor on = th->accent();
     QColor track(int(off.red() + (on.red() - off.red()) * pos), int(off.green() + (on.green() - off.green()) * pos),
                  int(off.blue() + (on.blue() - off.blue()) * pos), int(off.alpha() + (255 - off.alpha()) * pos));
     p.setPen(Qt::NoPen);
@@ -113,12 +113,12 @@ void ProgressRing::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const qreal d = std::min(width(), height()) - 3.0;
     const QRectF r(QPointF((width() - d) / 2.0, (height() - d) / 2.0), QSizeF(d, d));
-    QColor track("#4F46E5");
+    QColor track = Theme::instance()->accent();
     track.setAlpha(36);
     p.setPen(QPen(track, 1.5));
     p.setBrush(Qt::NoBrush);
     p.drawEllipse(r);
-    p.setPen(QPen(QColor("#4F46E5"), 1.5, Qt::SolidLine, Qt::RoundCap));
+    p.setPen(QPen(Theme::instance()->accent(), 1.5, Qt::SolidLine, Qt::RoundCap));
     if (m_target < 0) p.drawArc(r, int((90 - m_spin) * 16), -90 * 16);                  // unknown size: spinner
     else p.drawArc(r, 90 * 16, -int(360 * 16 * std::max(0.02, m_shown)));                 // clockwise from 12 o'clock
 }
@@ -178,12 +178,13 @@ void SegmentedControl::paintEvent(QPaintEvent*) {
 // Crisp 10x10 Lucide caption glyphs (minus / square / x), 1px strokes; close turns white on hover.
 static QIcon captionIcon(Theme::Glyph g, bool isClose) {
     const QColor ink = Theme::instance()->dark() ? QColor("#E5E7EB") : QColor("#374151");
-    return SvgIconFactory::caption(g, 10, ink, isClose ? QColor(Qt::white) : QColor());
+    Q_UNUSED(isClose);   // round discs: the close glyph keeps its ink on hover like the others
+    return SvgIconFactory::caption(g, 10, ink, QColor());
 }
 WindowControls::WindowControls(QWidget* window, QWidget* parent) : QWidget(parent), m_window(window) {
     auto* lay = new QHBoxLayout(this);
-    lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(0);
+    lay->setContentsMargins(0, 0, 10, 0);
+    lay->setSpacing(4);
     auto mk = [this, lay](Theme::Glyph g, const char* name) {
         auto* b = new QToolButton(this);
         b->setObjectName(qstrcmp(name, "close") == 0 ? "CaptionClose" : "Caption");
@@ -191,9 +192,10 @@ WindowControls::WindowControls(QWidget* window, QWidget* parent) : QWidget(paren
         b->setIcon(captionIcon(g, qstrcmp(name, "close") == 0));
         b->setIconSize({10, 10});
         b->setAutoRaise(true);
-        b->setFixedSize(46, 34);           // flush Windows caption buttons, full header height
+        b->setFixedSize(30, 30);           // a 24 px disc with a 3 px margin to aim at
         b->setFocusPolicy(Qt::NoFocus);
-        lay->addWidget(b);
+        b->setToolTip(qstrcmp(name, "close") == 0 ? tr("Close") : qstrcmp(name, "min") == 0 ? tr("Minimise") : tr("Maximise"));
+        lay->addWidget(b, 0, Qt::AlignVCenter);
         return b;
     };
     auto* min = mk(Theme::Minimize, "min");
@@ -222,7 +224,7 @@ void WindowControls::sync() {
 }
 
 void WindowControls::setButtonHeight(int h) {
-    for (auto* b : findChildren<QToolButton*>()) b->setFixedSize(46, h);
+    setFixedHeight(h);   // the discs stay 24 px, centred in the header's height
 }
 
 // -------------------------------------------------------------- PillButton

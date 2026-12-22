@@ -67,6 +67,7 @@ signals:
     void firefoxImportRequested(const sb::FirefoxImporter::Options& opts, sb::FirefoxImportCard* card);
 protected:
     void mousePressEvent(QMouseEvent*) override;
+    void showEvent(QShowEvent*) override;
     void paintEvent(QPaintEvent*) override;
     void done(int r) override { if (m_applyTimer.isActive()) { m_applyTimer.stop(); apply(); } QDialog::done(r); }
 private:

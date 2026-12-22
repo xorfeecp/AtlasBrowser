@@ -20,7 +20,9 @@ public:
         auto* v = new QVBoxLayout(this);
         // The outline is painted by the pane itself in this 2px band: anything behind the native page windows (the
         // split view, the splitter) is not flushed again when focus moves, which left the old outline half drawn.
-        v->setContentsMargins(2, 2, 2, 2);
+        // 3 px, the outline drawn 0.75 px in: at 125 % Windows places the page's native window up to a device pixel
+        // off from where Qt paints, which ate the outline's inner pixel when it sat on the band's very edge.
+        v->setContentsMargins(3, 3, 3, 3);
         v->setSpacing(0);
         m_header = new QWidget(this);
         m_header->setFixedHeight(28);
@@ -57,8 +59,8 @@ public:
         v->addWidget(m_header);
         v->addWidget(tab, 1);
         QObject::connect(tab, &BrowserTab::changed, this, [this] { sync(); });
-        if (tab->view()) tab->view()->setCornerRadius(10, false);
-        QObject::connect(tab, &BrowserTab::viewCreated, this, [](WebView* wv) { wv->setCornerRadius(10, false); });
+        if (tab->view()) tab->view()->setCornerRadius(9, false);
+        QObject::connect(tab, &BrowserTab::viewCreated, this, [](WebView* wv) { wv->setCornerRadius(9, false); });
         sync();
     }
     enum Ring { None, Hairline, Active };
@@ -89,8 +91,9 @@ protected:
         auto* th = Theme::instance();
         const qreal w = m_ring == Active ? 1.5 : 1.0;
         p.setPen(QPen(m_ring == Active ? th->accent() : th->hairline(), w));
-        p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(QRectF(rect()).adjusted(w / 2, w / 2, -w / 2, -w / 2), 12 - w / 2, 12 - w / 2);
+        p.setBrush(th->surface());   // the band inside the outline matches the header, not the canvas
+        const qreal in = w / 2 + 0.75;
+        p.drawRoundedRect(QRectF(rect()).adjusted(in, in, -in, -in), 12 - in, 12 - in);
     }
     void mousePressEvent(QMouseEvent* e) override {
         if (m_header->geometry().contains(e->pos())) for (QWidget* w = parentWidget(); w; w = w->parentWidget())
