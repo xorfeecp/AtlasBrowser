@@ -5,7 +5,7 @@ Everything in the film is made by the code in this folder, so any part can be ch
 | Folder | What it holds |
 | --- | --- |
 | `audio/` | The score (`score.py`, `synth.py`, `sampler.py`, `music.py`), the sound effects (`sfx.py`), the shared cue sheet (`cues.py`), the mix (`mix.py`) and the vertical edit (`vertical.py`) |
-| `render/` | The 3D renderer (`gl.py`), the compass and wordmark (`mark.py`, `scenes_brand.py`), the product scenes (`scenes_ui.py`), the vertical film (`scenes_vertical.py`) |
+| `render/` | The 3D renderer (`gl.py`), the white room, light and type (`kit.py`), the compass, hook and ending (`mark.py`, `scenes_brand.py`), the product scenes (`scenes_ui.py`), the vertical film (`scenes_vertical.py`) |
 | `capture/` | The code that photographs the real Atlas interface. It is compiled only into a throw-away build on GitHub (`.github/workflows/trailer-capture.yml`), never into the released app |
 | `pages/` | The demo websites shown inside the browser, with their art and fonts |
 | `storyboard/` | The storyboard PDF generator |
@@ -28,15 +28,19 @@ python3 ../render/prep.py shots ui
 cd ../render
 export ATLAS_UI=../audio/ui
 python3 still.py 8.7 28.9 59.5            # single frames
-./cut.sh main /tmp/main 1.5 ../audio/out/mix.wav Atlas_trailer_1080p.mp4
-./cut.sh vertical /tmp/vertical 1.5 ../audio/out/vertical_mix.wav Atlas_trailer_vertical_1080x1920.mp4
+./cut.sh main /tmp/main 1.0 ../audio/out/mix.wav Atlas_trailer_1080p.mp4
+./cut.sh vertical /tmp/vertical 1.0 ../audio/out/vertical_mix.wav Atlas_trailer_vertical_1080x1920.mp4
 ```
+
+## The look
+
+White room, ink type, one violet accent, one idea per shot. Dark appears only from 46.5 to 47.0 s and 47.5 to 48.0 s, to show dark mode. An earlier dark version of every scene is in the git history of this branch.
 
 ## Render settings
 
 - Main film: 1920 x 1080, 60 fps, 71 s, H.264 High, CRF 14, Rec.709, AAC 320 kbit/s 48 kHz.
 - Vertical film: 1080 x 1920, 60 fps, 29.5 s, same settings.
-- Every frame is the average of 18 to 64 sub-frames, chosen by how fast the picture moves. That gives motion blur, depth of field and anti-aliasing together.
+- Every frame is the average of 12 to about 170 sub-frames, chosen by how fast the picture moves. That gives motion blur, depth of field and anti-aliasing together.
 - Sound: 48 kHz, 24 bit stems. Master about -13 LUFS integrated, true peak below -1 dBTP.
 
 ## Where to change things
@@ -49,10 +53,12 @@ python3 still.py 8.7 28.9 59.5            # single frames
 
 - Every browser window, panel and palette is the real Atlas interface, painted by the app itself at 2x to 5x size on a Windows build machine. The capture build changes no layout or colour; it draws icons at a higher resolution, shortens two labels that were clipped, lets short button names use their full width, hides the menu arrow on the small + button and keeps the tab close buttons out of the tabs-on-top picture.
 - The websites (`fieldnotes`, `orbit`, `axiom`, `stillwave`, `specimen`, `almanac`) are demo pages with invented content.
-- The metal compass, the two keys, the flying layers and the camera moves are made for the film.
+- While text is typed into the search palette, the app is still settling its size; those frames are stacked to the resting layout that follows a moment later.
+- Two window shapes show the page picture of a normal-width window, because very wide pages could not be photographed in one piece.
+- The compass in 3D, the keyboard, the plain window backs with the compass on them, the globe and the camera moves are made for the film.
 
 ## Licences
 
 - Music and sound effects: original, synthesised by the code here. Orchestral layers use the MuseScore General soundfont (MIT licence).
-- Typeface: Inter (SIL Open Font Licence). Instrument Serif on one demo page (SIL Open Font Licence).
+- Typeface: Inter Display (SIL Open Font Licence), the closest open match to SF Pro. Apple licenses SF Pro only for mock-ups of app interfaces, so it is not used. Instrument Serif on one demo page (SIL Open Font Licence).
 - Mountain and album pictures: rendered for this film.

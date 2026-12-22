@@ -76,7 +76,7 @@ P("minimal_bloom", shimmer(1.6, 1760, 9), 34.0, .35, wet=.8); P("minimal_soft", 
 P("balanced_in", whoosh(.8, 200, 3200, .8, 81), 37.35, .42, wet=.2); P("balanced_lock", lock(16, 1.2), 38.0, .5, wet=.25)
 for i, t in enumerate((38.5, 39.0, 39.5, 40.0)): P(f"module_{i%2}", popup(2 + i % 2), t - .03, .26, (-1) ** i * .45, .25)
 P("premium_in", whoosh(1.0, 140, 4200, .86, 83, .8, .9), 41.15, .60, wet=.2); P("premium_steel", metal(330, 1.8, 35, 1.0, 20), 42.0, .30, wet=.5)
-for i in range(6): P(f"premium_panel_{i%3}", lock(20 + i % 3, .9), 42.0 + .25 * (i + 1), .34, (-1) ** i * .5, .22)
+for i in range(4): P(f"premium_panel_{i%3}", lock(20 + i % 3, .9), 42.0 + .25 * (i + 1), .34, (-1) ** i * .5, .22)
 # ---- details
 for i, (k, t) in enumerate(DETAILS):
     if k in ("light", "dark"): P(f"switch_{k}", toggle(k == "light"), t, .72, wet=.2); P("switch_wipe", whoosh(.24, 700, 5200, .45, 90, 1.0, .2), t - .06, .30, (-1) ** i * .5)
@@ -86,7 +86,7 @@ P("shield", metal(880, .7, 41, .8, 12), 51.0, .16, wet=.4); P("meter", data(.6, 
 for i, t in enumerate(PRESETS): P(f"preset_{i%3}", blip(520 * 2 ** (i / 6), 700 * 2 ** (i / 6), .06), t, .34, (-1) ** i * .5, .2); P("preset_tick", tick(60, 2200 + 150 * i), t, .30)
 # ---- climax
 for i, t in enumerate((54.35, 54.9, 55.5, 56.0, 56.6, 57.2, 57.7, 58.6, 59.2, 59.8)): P(f"flyby_{i%5}", whoosh(.62, 160, 1500 + 420 * (i % 5), .5, 100 + i % 5, .85, 1.1), t - .31, .40, (-1) ** i * .8, .12)
-P("world_flip", whoosh(.9, 260, 6200, .55, 108, .8, .6), 57.6, .5, wet=.2); P("world_flip_click", toggle(False), 58.0, .6, wet=.3)
+P("world_flip", whoosh(.9, 260, 6200, .55, 108, .8, .6), 57.6, .5, wet=.2); P("globe_lock", lock(24, 1.5), 58.02, .50, wet=.4); P("needle_out", whoosh(.5, 700, 5200, .35, 111, 1.0, .1, 9), 60.85, .30, wet=.3)
 P("gather", whoosh(2.1, 140, 5200, .97, 109, .9, .9, 11), 59.95, .60, wet=.15); P("hang_steel", metal(262, 1.7, 43, .9, 18), 62.0, .30, wet=.6); P("collapse", whoosh(.95, 200, 6800, .97, 110, 1.0, .5, 22), 63.02, .55, wet=.1)
 # ---- final
 P("logo_steel", metal(392, 2.6, 31, 1.13, 26), 64.0, .50, wet=.5); P("logo_glass", hp(metal(1244, 1.8, 32, .7, 18), 1500), 64.0, .5, wet=.6); P("logo_air", whoosh(1.4, 400, 6500, .06, 33, .7, .2), 63.96, .5, wet=.4)

@@ -3,25 +3,25 @@ python3 make.py frames <dir>   renders the frames;   python3 make.py pdf <dir> <
 import sys, os, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + "/../render")
 S = [  # start, end, title, frames (first = large), words on screen, picture, motion, sound, note
- (0, 6, "The needle wakes", [3.45, 1.4, 4.3, 5.35], "THE INTERNET / DESERVES / BETTER.", "Darkness. One small violet compass needle, alone, looking for north. No window, no logo yet.",
-  "The needle jumps with every click. The clicks speed up, the letters of BETTER. are pulled onto a circle and spin into a ring.", "A clock-like tick over a low note. It speeds up until everything stops: a quarter second of real silence."),
- (6, 10, "The mark", [8.7, 6.12, 7.4, 9.75], "ATLAS", "The compass from the app in polished metal. The Atlas needle settles and the name slides out from behind the ring.",
-  "Hard impact, one slow turn. Light runs around the ring. The camera then dives through the ring into a bright room.", "The first big hit on 6.0 s, then the four-note Atlas theme for the first time."),
- (10, 18, "The browser builds itself", [15.3, 10.75, 12.5, 13.6], "INTRODUCING ATLAS.", "The real interface arrives in pieces: window, page, sidebar, toolbar, tabs, address bar, buttons.",
-  "Every piece lands on a beat with real weight and shadow. At 14.0 s all layers snap flat and the finished window turns.", "Light plucks and soft clicks, one per piece. The groove starts when the window is complete."),
- (18, 26, "Your workspace, your rules", [18.42, 20.7, 23.65, 25.3], "YOUR WORKSPACE. / YOUR RULES.", "Personal, Work and Study spaces, tabs, Split View with two and four pages, then four sidebar layouts.",
-  "Spaces turn like a carousel, tabs flip on every quarter beat, pages fly into Split View, layouts roll as sides of one solid block.", "Full drums and bass. Each turn, flip and landing has its own sound."),
- (26, 34, "One shortcut", [29.45, 26.6, 27.25, 33.5], "ONE SHORTCUT. / ENDLESS POSSIBILITIES.", "Ctrl and K as two physical keys. The K key becomes the real search palette and answers four different requests.",
-  "Keys press with light under them. K lifts, turns and opens into the palette. Letters are typed in time with the music.", "Two deep key presses, then typing as percussion. The music thins out and builds again."),
- (34, 46, "Three ways to browse", [36.5, 40.6, 44.2, 43.0], "LESS DISTRACTION. / MORE CONTROL. / YOUR WAY.", "Atlas Minimal in white silence, Atlas Balanced with its dashboard lifted out, Atlas Premium with its tools around it.",
-  "Minimal hardly moves. Balanced opens in warm layers. Premium is dark and fast, with a new panel every quarter second.", "Almost nothing, then warm strings, then the heaviest beat so far. The music changes character with the mode."),
- (46, 54, "The details", [48.45, 46.6, 49.45, 53.7], "Media / Extensions / Bookmarks / Privacy / Memory / Themes", "Light and dark, then one real panel per second, and a stack of theme presets.",
-  "The window spins between light and dark twice a second. Panels enter from a new direction each time.", "Tight cuts on the beat. The drums drop out just before 54 s."),
- (54, 62, "Everything at once", [59.5, 54.9, 57.0, 61.3], "ONE BROWSER. / YOUR ENTIRE WORLD.", "Dozens of real Atlas windows fill the space. At 58.0 s they all turn from light to dark.",
-  "The camera flies through them. Then the windows gather and form the compass.", "The peak: full drums, brass, strings and the theme at its largest."),
- (62, 64, "The breath", [62.5, 61.6, 63.0, 63.4], "", "A compass made only of Atlas windows, hanging in the dark.", "It turns slowly, then falls into a single point.", "The music lets go. One held note and a rising breath."),
- (64, 71, "North", [68.9, 64.15, 65.6, 66.6], "ATLAS / Your browser. Your way. / EXPERIENCE ATLAS.", "The compass alone. The needle swings and finds north, the name settles under it.",
-  "Everything slows down. Light crosses the letters once, then a clean fade.", "Final impact, then the theme ends on a warm open chord and rings out to silence."),
+ (0, 6, "The needle wakes", [2.42, 1.4, 4.3, 5.2], "THE INTERNET / DESERVES / BETTER.", "White. One small violet compass needle, alone, looking for north. It turns out to be the I of INTERNET.",
+  "The needle jumps with every click and breaks out of the word. The letters of BETTER. are pulled onto a circle and spin faster and faster around it.", "A clock-like tick over a low note. It speeds up until everything stops: a quarter second of real silence."),
+ (6, 10, "The mark", [8.7, 6.08, 6.45, 9.75], "ATLAS", "The whole frame turns violet. The colour is swallowed by the compass from the app, and the name slides out from behind the ring.",
+  "Hard impact, one and a half turns, then calm. The camera dives through the ring, rolling.", "The first big hit on 6.0 s, then the four-note Atlas theme for the first time."),
+ (10, 18, "The browser builds itself", [15.3, 10.75, 12.6, 16.65], "INTRODUCING ATLAS.", "The real interface arrives in pieces: window, page, sidebar, toolbar, tabs, address bar, buttons.",
+  "Every piece lands on a beat. At 16 s the finished window makes one full turn, shows the compass on its back, and the camera falls into the page.", "Light plucks and soft clicks, one per piece. The groove starts when the window is complete."),
+ (18, 26, "Your workspace, your rules", [18.8, 18.57, 20.65, 23.17], "YOUR WORKSPACE. / YOUR RULES.", "Personal, Work and Study spaces, open pages on a turning drum, Split View with two and four pages, then four layouts.",
+  "An endless zoom: through the O of WORKSPACE into one space, and through its page into the next. A violet blade cuts the window in two, then in four.", "Full drums and bass. Each zoom, turn and cut has its own sound."),
+ (26, 34, "One shortcut", [26.75, 27.2, 28.5, 33.5], "ONE SHORTCUT. / ENDLESS POSSIBILITIES.", "A white keyboard without letters, except Ctrl and K. The K key becomes the real search palette and answers four requests.",
+  "Every press sends a wave to the horizon. The keyboard drops away and K opens into the palette. The camera reads along with the caret.", "Two deep key presses, then typing as percussion. The music thins out and builds again."),
+ (34, 46, "Three ways to browse", [36.5, 40.6, 44.2, 42.1], "LESS DISTRACTION. / MORE CONTROL. / YOUR WAY.", "Atlas Minimal folds its sidebar away, Atlas Balanced lifts its dashboard out, Atlas Premium throws out its tools.",
+  "Minimal hardly moves. Balanced opens in layers. Premium arrives spinning.", "Almost nothing, then warm strings, then the heaviest beat so far. The music changes character with the mode."),
+ (46, 54, "The details", [49.5, 46.75, 48.5, 53.8], "Media / Extensions / Bookmarks / Privacy / Memory / Themes", "Dark mode for two half seconds, because it is a feature. Then one real panel and one word per second.",
+  "The window and the room flip together. Then one long camera move whips from panel to panel.", "Tight cuts on the beat. The drums drop out just before 54 s."),
+ (54, 62, "One browser, your entire world", [59.3, 55.6, 57.95, 60.7], "ONE BROWSER. / YOUR ENTIRE WORLD.", "A flight through a spiral of real Atlas windows. At 58.0 s they close into a globe.",
+  "The globe turns, then opens. Its windows fly out into a ring.", "The peak: full drums, brass, strings and the theme at its largest."),
+ (62, 64, "The breath", [62.5, 61.2, 63.3, 63.55], "", "A compass made of Atlas windows, with the needle back in the middle.", "It hangs, then spins and falls into a single point. White.", "The music lets go. One held note and a rising breath."),
+ (64, 71, "North", [68.9, 64.15, 64.6, 66.2], "ATLAS / Your browser. Your way. / EXPERIENCE ATLAS.", "Violet once more, then the compass alone. The needle swings and finds north, the name settles under it.",
+  "Everything slows down and the picture fades to clean white.", "Final impact, then the theme ends on a warm open chord and rings out to silence."),
 ]
 def frames(d):
     from gl import Renderer; import film; from PIL import Image; os.makedirs(d, exist_ok=True); r = Renderer(1920, 1080); film.setup(r); part = int(os.environ.get("PART", 0)); of = int(os.environ.get("OF", 1)); L = [(t, i == 0) for s in S for i, t in enumerate(s[3])]
@@ -64,7 +64,7 @@ def pdf(d, wav, out):
         for s in S: c.drawString(x + s[0] / 71 * w, y - 14, f"{s[0]}")
         c.drawRightString(x + w, y - 14, "71 s")
     # overview
-    c.setFillColor(H("#0B0A10")); c.rect(0, 0, W, Hh, stroke=0, fill=1); c.drawImage(f"{d}/8.70.jpg", 0, 0, W, Hh); c.setFillColor(H("#FFFFFF")); c.setFont(MD, 21); c.drawString(64, 78, "Launch trailer: storyboard"); c.setFont(RG, 14); c.setFillColor(H("#A9A4BC")); c.drawString(64, 52, "71 seconds, 1920 x 1080, 60 frames per second. Every picture here comes from the film's own 3D scenes."); c.showPage()
+    c.setFillColor(H("#0B0A10")); c.rect(0, 0, W, Hh, stroke=0, fill=1); c.drawImage(f"{d}/8.70.jpg", 0, 0, W, Hh); c.setFillColor(H("#17151F")); c.setFont(MD, 21); c.drawString(64, 78, "Launch trailer: storyboard"); c.setFont(RG, 14); c.setFillColor(H("#6E6A7C")); c.drawString(64, 52, "71 seconds, 1920 x 1080, 60 frames per second. Every picture here is a frame of the film."); c.showPage()
     c.setFillColor(PAPER); c.rect(0, 0, W, Hh, stroke=0, fill=1); c.setFillColor(INK); c.setFont(SB, 34); c.drawString(64, 628, "One needle looks for north, and finds Atlas."); para("The film starts with a lost compass needle, builds the real browser around it, and ends when all the windows gather into the compass and the needle settles. The music is written first: 120 beats per minute, and every cut and landing sits on its beat grid.", 64, 594, 760, RG, 14.5, 22, SUB)
     w = 212; gx = 23.0
     for i, s in enumerate(S):
@@ -81,7 +81,7 @@ def pdf(d, wav, out):
             c.setStrokeColor(LINE); c.setLineWidth(1); c.line(x, y + 17, x + tw_, y + 17); c.setFont(RM, 11.5); c.setFillColor(SUB); c.drawString(x, y - 2, lab); y = para(tx.replace(" / ", "  ·  "), x + 66, y - 2, tw_ - 66, RM if lab == "Words" else RG, 14, 21.5, INK) - 15
         wave(40, 34, W - 80, 30, s0, s1); c.showPage()
     c.setFillColor(PAPER); c.rect(0, 0, W, Hh, stroke=0, fill=1); c.setFillColor(INK); c.setFont(SB, 32); c.drawString(64, 628, "Sound and the vertical version"); y = 580
-    for lab, tx in (("Music", "Original, written for this film: a four-note theme, electronic drums, bass, strings, brass and piano. The final chord turns from minor to major when the needle finds north."), ("Sound effects", "115 designed sounds: ticks, mechanical clicks, key presses, landings, air movement and impacts, all placed on the picture."), ("What is real", "Every browser screen is photographed from the redesigned Atlas itself, in light and dark. The websites inside it are demo pages made for the film. The metal compass, the two keys and the flying layers are built for the film."), ("Vertical version", "1080 x 1920, just under 30 seconds, recomposed and not cropped: needle, compass, Ctrl+K, spaces and tabs, three modes, the gathering, the logo. It uses tall Atlas windows and its own cut of the music.")):
+    for lab, tx in (("Music", "Original, written for this film: a four-note theme, electronic drums, bass, strings, brass and piano. The final chord turns from minor to major when the needle finds north."), ("Sound effects", "117 designed sounds: ticks, mechanical clicks, key presses, landings, air movement and impacts, all placed on the picture."), ("What is real", "Every browser screen is photographed from the redesigned Atlas itself, in light and dark. The websites inside it are demo pages made for the film. The 3D compass, the keyboard and the globe are built for the film."), ("Vertical version", "1080 x 1920, just under 30 seconds, recomposed and not cropped: needle, compass, Ctrl+K, spaces and tabs, three modes, the globe, the logo. It uses tall Atlas windows and its own cut of the music.")):
         c.setStrokeColor(LINE); c.line(64, y + 20, W - 64, y + 20); c.setFont(RM, 13); c.setFillColor(VIO); c.drawString(64, y, lab); y = para(tx, 220, y, 860, RG, 15, 23) - 24
     wave(64, 62, W - 128, 40); c.showPage(); c.save()
 if __name__ == "__main__": frames(sys.argv[2]) if sys.argv[1] == "frames" else pdf(*sys.argv[2:5])

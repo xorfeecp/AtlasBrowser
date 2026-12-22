@@ -207,7 +207,7 @@ def minimal(r, t):
 def balanced(r, t):
     q = t - 38; k = "balanced-win-newtab-light"; lit(r); e, a, f, ro = cam(t, [(38.0, (-3.4, 1.4, 3.4), (0, .1, 0), 32, -14), (38.6, (-2.4, .7, 5.0), (0, .18, 0), 31, -4), (39.6, (-1.3, .50, 5.5), (0, .20, .1), 31, -1), (40.8, (1.3, .40, 5.6), (0, .20, .1), 31, 1), (41.5, (1.8, .4, 5.3), (0, .18, .1), 31, 2), (42.02, (3.6, 1.0, 2.6), (.1, .1, .1), 32, 16)]); r.camera(e, a, f, roll=ro, focus=float(np.linalg.norm(a - e)) - .2, aperture=.012); white(r); M = T(0, -.27, 0); st = Stack(r)
     window(r, M, k, shadow=.36, gloss=.3, full=True, sig=.22); cards = [x[3] for x in LAY[k]["parts"] if x[1] == "RdCard"]; fg = part(k, "FavoritesGrid"); sf = part(k, name="StartField"); tr = part(k, name="Tree"); ys = [y for y in LAY[k]["rows"]]
-    P = [(sf, 38.5, .62, 16)] + [(c, 39.0 + .5 * i, .80 - .16 * i, 12) for i, c in enumerate(cards[:2])] + [([fg[0], fg[1], fg[2], fg[3]], 40.0, .60, 8), ([tr[0], tr[1], tr[2], (ys[-1] - tr[1] + 18) if ys else 300], 40.25, .80, 8)]
+    P = [(sf, 38.5, .62, 16)] + [(c, 39.0 + .5 * i, .36, 12) for i, c in enumerate(cards[:2])] + [([fg[0], fg[1], fg[2], fg[3]], 40.0, .60, 8), ([tr[0], tr[1], tr[2], (ys[-1] - tr[1] + 18) if ys else 300], 40.25, .80, 8)]
     for i, (b, t0, z, rad) in enumerate(P):
         g = spring(t - t0 + .08, 2.4, .42)
         if t < t0 - .08: continue
