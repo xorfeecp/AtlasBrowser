@@ -88,11 +88,18 @@ protected:
         p.setPen(QPen(edge, 1));
         p.drawPath(path);
         const int iconY = int(card.top()) + 16;
+        if (th->dark()) {
+            // Many site icons are drawn black (GitHub, Notion, X): on a dark card they sit on a light square, as app
+            // icons do, so every one stays visible.
+            QPainterPath chip;
+            chip.addRoundedRect(QRectF(card.center().x() - 19, iconY - 4, 38, 38), 10, 10);
+            p.fillPath(chip, QColor(244, 246, 250));
+        }
         m_icon.paint(&p, QRect(int(card.center().x()) - 15, iconY, 30, 30));
         p.setFont(th->uiFont(12, QFont::Medium));
         p.setPen(m_hp > 0.5 ? th->text() : th->text2());
         const QFontMetrics fm(p.font());
-        p.drawText(QRect(int(card.left()) + 4, iconY + 36, int(card.width()) - 8, fm.height() + 2), Qt::AlignHCenter | Qt::AlignTop,
+        p.drawText(QRect(int(card.left()) + 4, iconY + 39, int(card.width()) - 8, fm.height() + 2), Qt::AlignHCenter | Qt::AlignTop,
                    fm.elidedText(text(), Qt::ElideRight, int(card.width()) - 10));
     }
 private:
@@ -442,7 +449,10 @@ void StartPage::fitToSize() {
     if (m_clock) {
         m_clock->setVisible(width() >= 640 && height() >= 420);
         m_clock->adjustSize();
-        m_clock->move(width() - m_clock->width() - 28, 22);
+        // Under the wallpaper button (top-right corner), right-aligned with it.
+        const int right = m_wallBtn ? m_wallBtn->mapTo(this, QPoint(m_wallBtn->width(), 0)).x() : width() - 24;
+        const int top = m_wallBtn ? m_wallBtn->mapTo(this, QPoint(0, m_wallBtn->height())).y() + 8 : 22;
+        m_clock->move(right - m_clock->width(), top);
         m_clock->raise();
     }
     m_hero->setVisible(height() >= 420);
