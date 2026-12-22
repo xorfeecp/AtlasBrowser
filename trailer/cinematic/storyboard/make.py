@@ -17,7 +17,7 @@ S = [  # start, end, title, frames (first = large), words on screen, picture, mo
   "Minimal hardly moves. Balanced opens in layers. Premium arrives spinning.", "Almost nothing, then warm strings, then the heaviest beat so far. The music changes character with the mode."),
  (46, 54, "The details", [49.5, 46.75, 48.5, 53.8], "Media / Extensions / Bookmarks / Privacy / Memory / Themes", "Dark mode for two half seconds, because it is a feature. Then one real panel and one word per second.",
   "The window and the room flip together. Then one long camera move whips from panel to panel.", "Tight cuts on the beat. The drums drop out just before 54 s."),
- (54, 62, "One browser, your entire world", [59.3, 55.6, 57.95, 60.7], "ONE BROWSER. / YOUR ENTIRE WORLD.", "A flight through a spiral of real Atlas windows. At 58.0 s they close into a globe.",
+ (54, 62, "Your entire world", [59.3, 55.6, 57.95, 60.7], "ONE BROWSER. / YOUR ENTIRE WORLD.", "A flight through a spiral of real Atlas windows. At 58.0 s they close into a globe.",
   "The globe turns, then opens. Its windows fly out into a ring.", "The peak: full drums, brass, strings and the theme at its largest."),
  (62, 64, "The breath", [62.5, 61.2, 63.3, 63.55], "", "A compass made of Atlas windows, with the needle back in the middle.", "It hangs, then spins and falls into a single point. White.", "The music lets go. One held note and a rising breath."),
  (64, 71, "North", [68.9, 64.15, 64.6, 66.2], "ATLAS / Your browser. Your way. / EXPERIENCE ATLAS.", "Violet once more, then the compass alone. The needle swings and finds north, the name settles under it.",
