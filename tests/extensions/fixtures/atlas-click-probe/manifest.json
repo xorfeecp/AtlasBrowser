@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Atlas Click Probe",
+  "version": "1.0.0",
+  "description": "Fixture for Atlas's compatibility layer: a toolbar button with no popup, a keyboard command and a badge.",
+  "permissions": ["storage", "tabs"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Atlas Click Probe", "default_icon": { "32": "icon32.png" } },
+  "icons": { "32": "icon32.png" },
+  "commands": { "probe-cmd": { "suggested_key": { "default": "Alt+Shift+J" }, "description": "Probe command" } }
+}

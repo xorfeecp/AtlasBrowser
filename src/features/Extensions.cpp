@@ -1,4 +1,7 @@
 #include "features/Extensions.h"
+#include "core/ComUtil.h"
+#include <QUrlQuery>
+#include "features/ExtensionCompat.h"
 #include "features/CrxInstaller.h"
 #include "core/Engine.h"
 #include "core/WebView.h"
@@ -73,6 +76,66 @@ QString Extensions::manifestOptions(const QString& folder) {
     return p;
 }
 
+static QWidget* serviceHolder();
+
+// ---------------------------------------------------------------- bridge
+// One hidden view per profile, used one request at a time: it opens the extension's _atlas/bridge.html with the
+// request in the fragment and polls window.__atlasResult (3 s at most).
+void Extensions::bridge(const QString& profileId, const QString& id, const QString& op, const QUrl& page,
+                        const QString& command, std::function<void(const QJsonObject&)> done) {
+    m_bridgeQueue.push_back({profileId, id, op, page, command, std::move(done)});
+    if (m_bridgeQueue.size() == 1) runBridge();
+}
+
+void Extensions::runBridge() {
+    if (m_bridgeQueue.isEmpty()) return;
+    const BridgeReq r = m_bridgeQueue.first();
+    QPointer<WebView> v = m_bridgeView.value(r.profileId);
+    if (!v) {
+        WebView::Options o;
+        o.profileId = r.profileId;
+        o.fixedZoom = true;
+        v = new WebView(std::move(o), serviceHolder());
+        v->resize(64, 64);
+        m_bridgeView.insert(r.profileId, v);
+    }
+    QPointer<Extensions> self(this);
+    auto finish = [self](const QJsonObject& res) {
+        if (!self || self->m_bridgeQueue.isEmpty()) return;
+        auto req = self->m_bridgeQueue.takeFirst();
+        if (req.done) req.done(res);
+        QTimer::singleShot(0, self, [self] { if (self) self->runBridge(); });
+    };
+    auto go = [self, v, r, finish] {
+        if (!v) { finish({{"ok", false}, {"error", "no view"}}); return; }
+        QUrlQuery q;
+        q.addQueryItem("op", r.op);
+        q.addQueryItem("url", r.page.toString());
+        if (!r.command.isEmpty()) q.addQueryItem("command", r.command);
+        const QUrl u(QStringLiteral("chrome-extension://%1/%2#%3").arg(r.id, ExtensionCompat::bridgePath(),
+                                                                       q.toString(QUrl::FullyEncoded)));
+        v->navigate(u);
+        auto tries = std::make_shared<int>(0);
+        auto poll = std::make_shared<std::function<void()>>();
+        *poll = [v, tries, poll, finish] {
+            if (!v) { finish({{"ok", false}, {"error", "view gone"}}); return; }
+            v->executeScript(QStringLiteral("JSON.stringify(window.__atlasResult||null)"), [v, tries, poll, finish](const QString& json) {
+                const QJsonValue val = com::decodeScriptResult(json);
+                const QJsonObject o = QJsonDocument::fromJson(val.toString().toUtf8()).object();
+                if (!o.isEmpty()) { finish(o); return; }
+                if (++*tries > 30) { finish({{"ok", false}, {"error", "timed out"}}); return; }
+                QTimer::singleShot(100, v, *poll);
+            });
+        };
+        QTimer::singleShot(120, v, *poll);
+    };
+    if (v->isReady()) go();
+    else {
+        auto conn = std::make_shared<QMetaObject::Connection>();
+        *conn = connect(v, &WebView::ready, this, [conn, go] { QObject::disconnect(*conn); go(); });
+    }
+}
+
 // ---------------------------------------------------------------- service view
 static QWidget* serviceHolder() {
     static QPointer<QWidget> holder;
@@ -142,6 +205,9 @@ void Extensions::list(const QString& profileId, std::function<void(bool, const Q
                     i.options = manifestOptions(i.folder);
                     i.sidePanel = CrxInstaller::manifestSidePanel(i.folder);
                     i.actionShortcut = CrxInstaller::manifestActionShortcut(i.folder);
+                    i.commands = CrxInstaller::manifestCommands(i.folder);
+                    i.hasAction = CrxInstaller::manifestHasAction(i.folder);
+                    i.compat = ExtensionCompat::isApplied(i.folder);
                     i.icon = CrxInstaller::manifestIcon(i.folder);
                 }
                 if (i.name.isEmpty()) i.name = e.id;
@@ -159,6 +225,7 @@ void Extensions::refresh(const QString& profileId) {
 }
 
 void Extensions::install(const QString& profileId, const QString& folder, std::function<void(bool, const QString&)> done) {
+    ExtensionCompat::apply(folder);          // quiet shim for clicks / commands (store copies only); harmless if not
     QPointer<Extensions> self(this);
     withProfileView(profileId, [self, profileId, folder, done](WebView* v) {
         v->installExtension(folder, [self, profileId, folder, done](bool ok, const QString& id, const QString& nameOrErr) {
@@ -226,6 +293,9 @@ void Extensions::syncOnLaunch(const QString& profileId) {
         // Whatever the profile already has gets into the registry too, so the toolbar knows its folder next time.
         for (const auto& i : loaded)
             if (!reg.contains(i.id) && !i.folder.isEmpty()) self->remember(profileId, i.id, i.folder, i.enabled);
+        // Keep the compatibility shim on every store copy (an update replaces the folder); WebView2 reads the
+        // folder again at the next start, so an extension installed before this version gets it then.
+        for (const auto& i : loaded) if (!i.folder.isEmpty()) ExtensionCompat::apply(i.folder);
         if (pending) QTimer::singleShot(1500, self, [self, profileId] { if (self) self->refresh(profileId); });
         else emit self->changed(profileId);
     });

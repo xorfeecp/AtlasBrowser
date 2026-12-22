@@ -175,6 +175,27 @@ QString CrxInstaller::manifestActionShortcut(const QString& dir) {
     return {};
 }
 
+QList<QPair<QString, QString>> CrxInstaller::manifestCommands(const QString& dir) {
+    QList<QPair<QString, QString>> out;
+    QFile f(QDir(dir).filePath("manifest.json"));
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    const QJsonObject cmds = QJsonDocument::fromJson(f.readAll()).object().value("commands").toObject();
+    for (auto it = cmds.begin(); it != cmds.end(); ++it) {
+        if (it.key().startsWith("_execute_")) continue;
+        const QJsonObject key = it.value().toObject().value("suggested_key").toObject();
+        const QString k = key.value("windows").toString(key.value("default").toString());
+        if (!k.isEmpty()) out.push_back({it.key(), k});
+    }
+    return out;
+}
+
+bool CrxInstaller::manifestHasAction(const QString& dir) {
+    QFile f(QDir(dir).filePath("manifest.json"));
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const QJsonObject m = QJsonDocument::fromJson(f.readAll()).object();
+    return m.contains("action") || m.contains("browser_action");
+}
+
 // Largest manifest icon as a QIcon (empty when there is none).
 QIcon CrxInstaller::manifestIcon(const QString& dir) {
     QFile f(QDir(dir).filePath("manifest.json"));

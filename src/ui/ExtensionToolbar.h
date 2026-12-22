@@ -1,4 +1,5 @@
 #pragma once
+#include <QHash>
 #include <QKeySequence>
 #include <QPointer>
 #include <QUrl>
@@ -81,6 +82,9 @@ public:
     int buttonCount() const { return m_shown; }
     QStringList overflowNames() const { return m_overflowNames; }     // tests / diagnostics
     QStringList shortcutKeys() const;                                  // tests / diagnostics
+    void refreshBadges();
+    QString badgeFor(const QString& id) const;                          // last badge read (tests)
+    void activateForTest(const QString& id) { activate(id, nullptr); }
     static QKeySequence chromeKey(const QString& chromeSyntax);        // "Alt+Shift+Y", "Command+Shift+K" -> Qt
 
 signals:
@@ -94,6 +98,9 @@ private:
     void activate(const QString& id, QWidget* anchor);
     QString m_profile;
     QList<QAction*> m_shortcuts;
+    QHash<QString, QPointer<QToolButton>> m_buttons;
+    QHash<QString, QString> m_badges;
+    QTimer m_badgeTimer;
     QStringList m_overflowNames;
     QHBoxLayout* m_lay = nullptr;
     int m_shown = 0;

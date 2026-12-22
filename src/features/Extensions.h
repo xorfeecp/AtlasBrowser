@@ -5,6 +5,10 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <QUrl>
+#include <QJsonObject>
+#include <QList>
+#include <QPair>
 #include <functional>
 
 namespace sb {
@@ -29,6 +33,9 @@ public:
         QString id, name, folder, popup, options;
         QString sidePanel;          // side_panel.default_path (opened by Atlas in a peek window)
         QString actionShortcut;     // commands._execute_action suggested key, Chrome syntax
+        QList<QPair<QString, QString>> commands;   // other commands: name, suggested key (Chrome syntax)
+        bool hasAction = false;     // manifest has action / browser_action (a toolbar button in Chrome)
+        bool compat = false;        // the quiet compatibility shim is in place (clicks and commands reach it)
         QIcon icon;
         bool enabled = true;
     };
@@ -49,6 +56,12 @@ public:
 
     static QString manifestOptions(const QString& folder);
 
+    // Asks an extension's worker through the compatibility layer (see ExtensionCompat): op "click" runs its
+    // action.onClicked listeners for `page`, "command" runs commands.onCommand with `command`, "badge" reads the
+    // badge text and colour. `done` gets the bridge page's answer ({ok, listeners} / {ok, text, color} / {ok:false, error}).
+    void bridge(const QString& profileId, const QString& id, const QString& op, const QUrl& page,
+                const QString& command, std::function<void(const QJsonObject&)> done);
+
 signals:
     void changed(const QString& profileId);
 
@@ -59,6 +72,10 @@ private:
     void forget(const QString& profileId, const QString& id);
     QHash<QString, QPair<QString, bool>> registry(const QString& profileId) const;   // id -> (folder, enabled)
     void touchService(const QString& profileId);
+    void runBridge();
+    struct BridgeReq { QString profileId, id, op; QUrl page; QString command; std::function<void(const QJsonObject&)> done; };
+    QList<BridgeReq> m_bridgeQueue;
+    QHash<QString, QPointer<WebView>> m_bridgeView;
 
     QHash<QString, QList<Info>> m_cache;
     QHash<QString, QPointer<WebView>> m_service;

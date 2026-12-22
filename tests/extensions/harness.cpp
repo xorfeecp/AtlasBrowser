@@ -633,6 +633,65 @@ void phase4(QWidget* host, PageServer& server, const QString& fixtures) {
           waitFor([&] { return pop->view()->url().toString().contains(id); }, 8000),
           pop && pop->view() ? pop->view()->url().toString() : QStringLiteral("no popup"));
     ExtensionPopupHost::closeAll();
+
+    // Compatibility layer (features/ExtensionCompat): an extension with no popup gets its toolbar click, its keyboard
+    // command and its badge through the shim Atlas adds to store copies in its own Extensions folder.
+    {
+        const QString cdir = root + "/atlas-click-probe";
+        copyDir(fixtures + "/atlas-click-probe", cdir);
+        bool cdone = false, cok = false;
+        QString cres;
+        Extensions::instance()->install(kProfileP, cdir, [&](bool o, const QString& r) { cok = o; cres = r; cdone = true; });
+        waitFor([&] { return cdone; }, 30000);
+        listIds(kProfileP, nullptr, {});
+        QString cid;
+        bool compat = false;
+        for (const auto& i : Extensions::instance()->cached(kProfileP)) if (i.name == "Atlas Click Probe") { cid = i.id; compat = i.compat; }
+        check("compat: shim added at install, extension loads", cok && !cid.isEmpty() && compat,
+              (cok ? "id " + cid : cres) + (compat ? ", shim in place" : ", no shim"));
+        if (!cid.isEmpty()) {
+            pump(2500);                                       // onInstalled sets the badge
+            loadAndWait(page, server.url("/clicked"));
+            const QUrl pageUrl = page->url();
+            ExtensionPopupHost::activePageProvider = [pageUrl] { return pageUrl; };
+            QJsonObject br;
+            bool bdone = false;
+            Extensions::instance()->bridge(kProfileP, cid, "badge", pageUrl, {}, [&](const QJsonObject& r) { br = r; bdone = true; });
+            waitFor([&] { return bdone; }, 8000);
+            check("compat: badge read through the bridge", br.value("text").toString() == "5",
+                  QString::fromUtf8(QJsonDocument(br).toJson(QJsonDocument::Compact)));
+            // The toolbar shows it as a button and the click reaches action.onClicked with the page's tab.
+            bar->setProfile(QString());
+            bar->setProfile(kProfileP);
+            waitFor([&] { return bar->buttonCount() > 0; }, 8000);
+            bar->activateForTest(cid);
+            WebView* cext = makeView(kProfileP, host, {650, 320, 300, 200});
+            loadAndWait(cext, QUrl("chrome-extension://" + cid + "/_atlas/bridge.html#op=none"));
+            QString clicked;
+            waitFor([&] {
+                clicked = compact(evalAwait(cext, "new Promise(r=>chrome.storage.local.get('clicked',o=>r(String(o.clicked))))"));
+                return clicked == pageUrl.toString();
+            }, 8000);
+            check("compat: toolbar click reaches action.onClicked with the page's tab", clicked == pageUrl.toString(),
+                  "clicked=" + clicked + " page=" + pageUrl.toString());
+            QJsonObject cr;
+            bool cdn = false;
+            Extensions::instance()->bridge(kProfileP, cid, "command", pageUrl, "probe-cmd", [&](const QJsonObject& r) { cr = r; cdn = true; });
+            waitFor([&] { return cdn; }, 8000);
+            QString cmd;
+            waitFor([&] {
+                cmd = compact(evalAwait(cext, "new Promise(r=>chrome.storage.local.get('cmd',o=>r(String(o.cmd))))"));
+                return cmd == "probe-cmd";
+            }, 6000);
+            check("compat: keyboard command reaches commands.onCommand", cmd == "probe-cmd",
+                  "cmd=" + cmd + " bridge=" + QString::fromUtf8(QJsonDocument(cr).toJson(QJsonDocument::Compact)));
+            check("compat: command shortcut registered by the toolbar", bar->shortcutKeys().contains("Alt+Shift+J"),
+                  "[" + bar->shortcutKeys().join(", ") + "]");
+            bar->refreshBadges();
+            waitFor([&] { return bar->badgeFor(cid) == "6"; }, 8000);
+            check("compat: toolbar badge follows the extension", bar->badgeFor(cid) == "6", "badge=" + bar->badgeFor(cid));
+        }
+    }
 }
 
 } // namespace

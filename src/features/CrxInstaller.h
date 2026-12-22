@@ -1,6 +1,8 @@
 #pragma once
 #include <QObject>
 #include <QString>
+#include <QPair>
+#include <QList>
 #include <QUrl>
 #include <QIcon>
 #include <functional>
@@ -30,7 +32,9 @@ public:
     static QString manifestName(const QString& dir);     // resolves __MSG_*__ from _locales
     static QString manifestPopup(const QString& dir);
     static QString manifestSidePanel(const QString& dir);         // side_panel.default_path
-    static QString manifestActionShortcut(const QString& dir);    // commands._execute_action key ("Alt+Shift+Y")    // action / browser_action default_popup
+    static QString manifestActionShortcut(const QString& dir);    // commands._execute_action key ("Alt+Shift+Y")
+    static QList<QPair<QString, QString>> manifestCommands(const QString& dir);   // other commands: name, key
+    static bool manifestHasAction(const QString& dir);    // action / browser_action default_popup
     static QIcon manifestIcon(const QString& dir);
     static QString folderForId(const QString& id);       // Extensions/<id>[/<sub>] holding manifest.json
 

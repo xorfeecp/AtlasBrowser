@@ -5,6 +5,8 @@
 #include "ui/Theme.h"
 #include <QAction>
 #include <QHash>
+#include <QJsonObject>
+#include <QPointer>
 #include <QApplication>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -234,7 +236,56 @@ bool ExtensionPopupHost::eventFilter(QObject* o, QEvent* e) {
 }
 
 // ================================================================ toolbar
+namespace {
+// A toolbar button that also draws the extension's badge (text + colour read through the compatibility bridge).
+class ExtButton : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+    void setBadge(const QString& text, const QColor& color) {
+        if (text == m_badge && color == m_badgeColor) return;
+        m_badge = text; m_badgeColor = color; update();
+    }
+    QString badge() const { return m_badge; }
+protected:
+    void paintEvent(QPaintEvent* e) override {
+        QToolButton::paintEvent(e);
+        if (m_badge.isEmpty()) return;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QFont f = Theme::instance()->uiFont(9, QFont::Bold);
+        p.setFont(f);
+        const QString t = m_badge.left(4);
+        const int w = std::max(14, QFontMetrics(f).horizontalAdvance(t) + 6);
+        const QRectF r(width() - w, height() - 13, w, 12);
+        p.setPen(QPen(Theme::instance()->palette().canvasBase, 1.5));
+        p.setBrush(m_badgeColor.isValid() ? m_badgeColor : QColor("#5F6368"));
+        p.drawRoundedRect(r, 6, 6);
+        const QColor bg = m_badgeColor.isValid() ? m_badgeColor : QColor("#5F6368");
+        p.setPen(qGray(bg.rgb()) > 160 ? QColor("#111111") : QColor(Qt::white));
+        p.drawText(r, Qt::AlignCenter, t);
+    }
+private:
+    QString m_badge;
+    QColor m_badgeColor;
+};
+
+QColor colorFrom(const QJsonValue& v) {
+    if (v.isArray()) {
+        const QJsonArray a = v.toArray();
+        if (a.size() >= 3) return QColor(a[0].toInt(), a[1].toInt(), a[2].toInt(), a.size() > 3 ? a[3].toInt(255) : 255);
+    }
+    if (v.isString()) return QColor(v.toString());
+    return {};
+}
+} // namespace
+
 ExtensionToolbar::ExtensionToolbar(QWidget* parent) : QWidget(parent) {
+    // Badges are re-read every 20 s while the window is in use (and right after a click); never while minimised.
+    m_badgeTimer.setSingleShot(true);
+    connect(&m_badgeTimer, &QTimer::timeout, this, [this] {
+        if (window() && window()->isActiveWindow() && isVisible()) refreshBadges();
+        if (!m_buttons.isEmpty()) m_badgeTimer.start(20000);
+    });
     m_lay = new QHBoxLayout(this);
     m_lay->setContentsMargins(0, 0, 0, 0);
     m_lay->setSpacing(2);
@@ -273,21 +324,57 @@ void ExtensionToolbar::activate(const QString& id, QWidget* anchor) {
     if (!anchor) anchor = this;
     if (!e.popup.isEmpty())
         ExtensionPopupHost::open(m_profile, extUrl(e.popup), QRect(anchor->mapToGlobal(QPoint(0, 0)), anchor->size()), window());
+    else if (e.hasAction && e.compat) {
+        // No popup: Chrome would fire chrome.action.onClicked. The compatibility layer delivers it (and an
+        // extension with no listener at all falls back to its side panel or options, as before).
+        const QUrl page = ExtensionPopupHost::activePageProvider ? ExtensionPopupHost::activePageProvider() : QUrl();
+        QPointer<ExtensionToolbar> self(this);
+        const QString side = e.sidePanel, options = e.options;
+        Extensions::instance()->bridge(m_profile, id, QStringLiteral("click"), page, {}, [self, side, options, extUrl, id](const QJsonObject& r) {
+            if (!self) return;
+            if (r.value("listeners").toInt() == 0) {
+                if (!side.isEmpty()) emit self->openSidePanel(extUrl(side));
+                else if (!options.isEmpty()) emit self->openUrl(extUrl(options));
+            }
+            QTimer::singleShot(400, self, [self] { if (self) self->refreshBadges(); });
+        });
+    }
     else if (!e.sidePanel.isEmpty()) emit openSidePanel(extUrl(e.sidePanel));
     else if (!e.options.isEmpty()) emit openUrl(extUrl(e.options));
 }
+
+// Badges: read through the bridge for each shown extension that has the compatibility layer, one after another.
+void ExtensionToolbar::refreshBadges() {
+    QPointer<ExtensionToolbar> self(this);
+    for (auto it = m_buttons.cbegin(); it != m_buttons.cend(); ++it) {
+        const QString id = it.key();
+        bool compat = false;
+        for (const auto& i : Extensions::instance()->cached(m_profile)) if (i.id == id) compat = i.compat;
+        if (!compat) continue;
+        const QUrl page = ExtensionPopupHost::activePageProvider ? ExtensionPopupHost::activePageProvider() : QUrl();
+        Extensions::instance()->bridge(m_profile, id, QStringLiteral("badge"), page, {}, [self, id](const QJsonObject& r) {
+            if (!self || !r.value("ok").toBool()) return;
+            if (auto* b = static_cast<ExtButton*>(self->m_buttons.value(id).data())) b->setBadge(r.value("text").toString(), colorFrom(r.value("color")));
+            self->m_badges.insert(id, r.value("text").toString());
+        });
+    }
+}
+
+QString ExtensionToolbar::badgeFor(const QString& id) const { return m_badges.value(id); }
 
 void ExtensionToolbar::rebuild() {
     while (auto* it = m_lay->takeAt(0)) { if (auto* w = it->widget()) w->deleteLater(); delete it; }
     qDeleteAll(m_shortcuts);          // deleting an action takes it off the window too
     m_shortcuts.clear();
     m_overflowNames.clear();
+    m_buttons.clear();
 
-    // Extensions with something to open. One that only reacts to chrome.action.onClicked has nothing Atlas can open
-    // (WebView2 can't fire that event), so it stays in the puzzle popover instead of showing a dead button.
+    // Extensions with something to open. One that only reacts to chrome.action.onClicked gets a button when the
+    // compatibility layer is in place (store copies); otherwise it stays in the puzzle popover, as a dead button would.
     QList<Extensions::Info> items;
     for (const Extensions::Info& e : Extensions::instance()->cached(m_profile))
-        if (e.enabled && !(e.popup.isEmpty() && e.options.isEmpty() && e.sidePanel.isEmpty())) items << e;
+        if (e.enabled && (!e.popup.isEmpty() || !e.options.isEmpty() || !e.sidePanel.isEmpty() || (e.hasAction && e.compat)))
+            items << e;
     constexpr int kMax = 6;
     const bool overflow = items.size() > kMax;
     const int direct = overflow ? kMax - 1 : int(items.size());
@@ -308,11 +395,12 @@ void ExtensionToolbar::rebuild() {
 
     for (int n = 0; n < direct; ++n) {
         const Extensions::Info e = items.at(n);
-        auto* b = new QToolButton(this);
+        auto* b = new ExtButton(this);
         b->setObjectName("Chrome");
         b->setAutoRaise(true);
         b->setFixedSize(28, 28);
         b->setIconSize({18, 18});
+        if (m_badges.contains(e.id)) b->setBadge(m_badges.value(e.id), {});
         b->setFocusPolicy(Qt::NoFocus);
         b->setCursor(Qt::PointingHandCursor);
         b->setIcon(e.icon.isNull() ? Theme::letterIcon(e.name, QColor("#6366F1"), 18) : e.icon);
@@ -329,6 +417,7 @@ void ExtensionToolbar::rebuild() {
         });
         m_lay->addWidget(b);
         buttons.insert(id, b);
+        m_buttons.insert(id, b);
     }
     if (overflow) {
         more = new QToolButton(this);
@@ -387,9 +476,29 @@ void ExtensionToolbar::rebuild() {
             win->addAction(a);
             m_shortcuts << a;
         }
+        // The extension's other commands (chrome.commands.onCommand), through the compatibility layer.
+        for (const Extensions::Info& e : items) {
+            if (!e.compat) continue;
+            for (const auto& [name, key] : e.commands) {
+                const QKeySequence k = chromeKey(key);
+                if (k.isEmpty() || taken.contains(k)) continue;
+                taken << k;
+                auto* a = new QAction(e.name + " · " + name, this);
+                a->setShortcut(k);
+                a->setShortcutContext(Qt::WindowShortcut);
+                const QString id = e.id, cmd = name;
+                connect(a, &QAction::triggered, this, [this, id, cmd] {
+                    const QUrl page = ExtensionPopupHost::activePageProvider ? ExtensionPopupHost::activePageProvider() : QUrl();
+                    Extensions::instance()->bridge(m_profile, id, QStringLiteral("command"), page, cmd, [](const QJsonObject&) {});
+                });
+                win->addAction(a);
+                m_shortcuts << a;
+            }
+        }
     }
     m_shown = direct + (overflow ? 1 : 0);
     refreshVisibility();
+    if (!m_buttons.isEmpty()) m_badgeTimer.start(1500);      // first badge read shortly after the buttons exist
 }
 
 void ExtensionToolbar::refreshVisibility() { emit contentChanged(); }
