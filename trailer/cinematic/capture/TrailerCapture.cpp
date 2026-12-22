@@ -176,20 +176,6 @@ void MainWindow::trailerCapture(const QString& outDir) {
     k = 0;
     for (const char* t : {"Finish the launch plan", "Review lesson 7", "Call the hut"})
         Database::exec("INSERT INTO tasks(id,text,done,day,position) VALUES(?,?,?,?,?)", {Database::newId(), QString(t), k == 0 ? 1 : 0, QDate::currentDate().toString(Qt::ISODate), k}), ++k;
-    struct BM { const char *t, *u, *f; };
-    for (int i = 0; i < 3; ++i) {
-        const auto root = ws->ensureBookmarksRoot(sp[i]);
-        QHash<QString, QString> fold;
-        for (const BM& b : {BM{"The Long Light", "https://fieldnotes.example/fieldnotes.html", "Reading"}, BM{"Winter in Abisko", "https://fieldnotes.example/winter.html", "Reading"},
-                            BM{"Eigenvectors, visually", "https://axiom.example/axiom.html", "Study"}, BM{"Fourier, by hand", "https://axiom.example/fourier.html", "Study"},
-                            BM{"Launch plan", "https://orbit.example/orbit.html", ""}, BM{"Instrument Serif", "https://specimen.example/specimen.html", ""},
-                            BM{"Sky Almanac", "https://almanac.example/almanac.html", ""}, BM{"Focus Mix", "https://stillwave.example/stillwave.html", ""}}) {
-            QString f = root.id;
-            if (*b.f) { if (!fold.contains(b.f)) fold[b.f] = ws->addFolder(sp[i], b.f, root.id).id; f = fold[b.f]; }
-            ws->addBookmark(sp[i], b.t, b.u, f);
-        }
-    }
-
     showNormal();
     move(120, 40);
     resize(1440, 900);
@@ -316,15 +302,6 @@ void MainWindow::trailerCapture(const QString& outDir) {
                 d.close();
             }
         });
-        at(400, [=, this] { const QRect win(mapToGlobal(QPoint(0, 0)), size()); bookmarksPopover()->openAt(QRect(win.right() - 420, win.top() + 4, 28, 28), win); });
-        at(900, [=, this] {
-            if (auto* t = bookmarksPopover()->tree()) t->expandAll();
-            pump(4);
-            for (auto* e : bookmarksPopover()->findChildren<QLineEdit*>()) e->clearFocus();
-            snap(bookmarksPopover(), "pop-bookmarks" + tag, 5);
-            bookmarksPopover()->hide();
-        });
-        at(500, [=, this] { openLibrary("bookmarks"); pump(8); snap(m_library, "lib-bookmarks" + tag, 4); if (m_library) m_library->close(); });
         if (ed == Edition::Premium)
             at(500, [=, this] { openDiagnostics(); pump(8); snap(m_diag, "diag" + tag, 4); if (m_diag) m_diag->close(); });
         at(400, [=, this] {
@@ -374,6 +351,37 @@ void MainWindow::trailerCapture(const QString& outDir) {
         at(2500, [=, this] { snap(m_extPop, "pop-extensions" + tag, 5); if (m_extPop) m_extPop->hide(); });
         at(300, [=, this] { SettingsDialog d(this); d.openPage("extensions"); d.show(); pump(6); snap(&d, "set-extensions" + tag, 4); d.close(); });
     }
+    // Bookmarks go in last: with bookmarks the sidebar also lists them, and the windows above should show the tabs.
+    at(300, [=, this] {
+        struct BM { const char *t, *u, *f; };
+    for (int i = 0; i < 3; ++i) {
+        const auto root = ws->ensureBookmarksRoot(sp[i]);
+        QHash<QString, QString> fold;
+        for (const BM& b : {BM{"The Long Light", "https://fieldnotes.example/fieldnotes.html", "Reading"}, BM{"Winter in Abisko", "https://fieldnotes.example/winter.html", "Reading"},
+                            BM{"Eigenvectors, visually", "https://axiom.example/axiom.html", "Study"}, BM{"Fourier, by hand", "https://axiom.example/fourier.html", "Study"},
+                            BM{"Launch plan", "https://orbit.example/orbit.html", ""}, BM{"Instrument Serif", "https://specimen.example/specimen.html", ""},
+                            BM{"Sky Almanac", "https://almanac.example/almanac.html", ""}, BM{"Focus Mix", "https://stillwave.example/stillwave.html", ""}}) {
+            QString f = root.id;
+            if (*b.f) { if (!fold.contains(b.f)) fold[b.f] = ws->addFolder(sp[i], b.f, root.id).id; f = fold[b.f]; }
+            ws->addBookmark(sp[i], b.t, b.u, f);
+        }
+    }
+    });
+    for (const bool dark : {false, true}) {
+        const QString tag = dark ? "-dark" : "-light";
+        at(300, [=, this] { Theme::instance()->setMode(dark ? Theme::Mode::Dark : Theme::Mode::Light); delete m_bmPop.data(); });
+        at(900, [=, this] { quiet(); snap(this, "win-bookmarks" + tag, 3); });
+        at(400, [=, this] { const QRect win(mapToGlobal(QPoint(0, 0)), size()); bookmarksPopover()->openAt(QRect(win.right() - 420, win.top() + 4, 28, 28), win); });
+        at(900, [=, this] {
+            if (auto* t = bookmarksPopover()->tree()) t->expandAll();
+            pump(4);
+            for (auto* e : bookmarksPopover()->findChildren<QLineEdit*>()) e->clearFocus();
+            snap(bookmarksPopover(), "pop-bookmarks" + tag, 5);
+            bookmarksPopover()->hide();
+        });
+        at(500, [=, this] { openLibrary("bookmarks"); pump(8); snap(m_library, "lib-bookmarks" + tag, 4); if (m_library) m_library->close(); });
+    }
+    at(300, [=, this] { for (int i = 0; i < 3; ++i) { const auto roots = ws->bookmarkRoots(sp[i]); for (const auto& r : roots) ws->removeFolder(r.id); } });
     // Theme presets (Balanced, Premium)
     if (ed != Edition::Minimal) {
         for (const auto& p : Theme::presets())

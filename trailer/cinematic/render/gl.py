@@ -78,7 +78,7 @@ class Renderer:
         s.p = dict(panel=mk(VS, FS_PANEL), shadow=mk(VS, FS_SHADOW), mesh=mk(VS_MESH, FS_MESH), text=mk(VS, FS_TEXT), bg=mk(VS_FULL, FS_BG), copy=mk(VS_FULL, FS_COPY), down=mk(VS_FULL, FS_DOWN), post=mk(VS_FULL, FS_POST))
         q = c.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], F32).tobytes()); s.q = {k: c.vertex_array(p, [(q, "2f", "p")]) for k, p in s.p.items() if k != "mesh"}
         tx = lambda w, h, d="f2": c.texture((max(1, w), max(1, h)), 4, dtype=d)
-        s.sub = tx(s.W, s.H); s.fsub = c.framebuffer([s.sub], c.depth_renderbuffer((s.W, s.H))); s.acc = tx(s.W, s.H, "f2"); s.bgc = {}; s.bgpool = [c.framebuffer([tx(s.W, s.H)]) for _ in range(4)]; s.bgi = 0; s.facc = c.framebuffer([s.acc])
+        s.sub = tx(s.W, s.H); s.fsub = c.framebuffer([s.sub], c.depth_renderbuffer((s.W, s.H))); s.acc = tx(s.W, s.H, "f2"); s.bgp = None; s.comp = tx(s.W, s.H); s.fcomp = c.framebuffer([s.comp]); s.comp.repeat_x = s.comp.repeat_y = False; s.facc = c.framebuffer([s.acc])
         s.bl = []; w_, h_ = s.W // 2, s.H // 2
         for i in range(5): t = tx(w_, h_); t.repeat_x = t.repeat_y = False; s.bl.append((t, c.framebuffer([t]))); w_ //= 2; h_ //= 2
         s.out = c.framebuffer([c.texture((s.W, s.H), 4)]); s.acc.repeat_x = s.acc.repeat_y = False; s.tex = {}; s.glyph = {}; s.mesh = {}; s.fonts = {}
@@ -125,10 +125,8 @@ class Renderer:
         f = s.font(name, px); xs = [f.getlength(text[:i + 1]) - f.getlength(text[i]) for i in range(len(text))]; xs = [x / px + i * track for i, x in enumerate(xs)]; return xs, f.getlength(text) / px + (len(text) - 1) * track
     # ------------------------------------------------ drawing
     def bg(s, top, bot, g1=(0, 0, 1, 1), c1=(0, 0, 0), g2=(0, 0, 1, 1), c2=(0, 0, 0)):
-        k = (s.bgi, top[0] > .3); s.bgi += 1                                 # a background barely moves inside one frame: draw it once, then copy it
-        if k in s.bgc: s.ctx.copy_framebuffer(s.fsub, s.bgc[k]); s.fsub.use(); return
-        fb = s.bgc[k] = s.bgpool[len(s.bgc) % 4]; fb.use()
-        s._set(s.p["bg"], top=top, bot=bot, g1=g1, c1=c1, g2=g2, c2=c2, asp=s.asp); s.q["bg"].render(moderngl.TRIANGLE_STRIP); s.ctx.copy_framebuffer(s.fsub, fb); s.fsub.use()
+        # layers are premultiplied, so their average can be laid over one background at the end instead of redrawing it for every sub-frame
+        s.bgp = dict(top=top, bot=bot, g1=g1, c1=c1, g2=g2, c2=c2, asp=s.asp)
     def panel(s, M, size, tex=None, crop=(0, 0, 1, 1), radius=0, alpha=1, bright=1, gloss=0, rough=.25, edge=0, edge_col=(1, 1, 1), tint=(1, 1, 1), wipe=None, shade=0.0, rad4=None):
         if alpha <= .001: return
         p = s.p["panel"]; n = norm(M[:3, :3] @ np.array([0, 0, 1.0])); (tex or s.white).use(0); s._env(p)
@@ -151,14 +149,17 @@ class Renderer:
     # ------------------------------------------------ frame
     def frame(s, fn, t, fps=60, samples=16, shutter=.5, seed=0):
         """fn(r, t) draws one instant and returns post settings"""
-        g1, g2 = .7548776662466927, .5698402909980532; h1 = .6180339887498949; s.facc.use(); s.facc.clear(0, 0, 0, 0); post = {}; s.bgc = {}
+        g1, g2 = .7548776662466927, .5698402909980532; h1 = .6180339887498949; s.facc.use(); s.facc.clear(0, 0, 0, 0); post = {}; s.bgp = None
         for i in range(samples):
             j = i + .5 + (seed % 97) * 7; s.jit = ((j * g1) % 1 - .5, (j * g2) % 1 - .5); a = 2 * math.pi * ((j * h1) % 1); rr = math.sqrt((i + .5) / samples); s.lens = (rr * math.cos(a), rr * math.sin(a)); s.rnd = ((j * .7320508) % 1 - .5, (j * .2360679) % 1 - .5)
-            ts = t + (i + (seed * .618 % 1)) / samples * shutter / fps; s.bgi = 0; s.fsub.use(); s.fsub.clear(0, 0, 0, 0, 1.0); s.ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA; post = fn(s, ts) or {}
+            ts = t + (i + (seed * .618 % 1)) / samples * shutter / fps; s.fsub.use(); s.fsub.clear(0, 0, 0, 0, 1.0); s.ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA; post = fn(s, ts) or {}
             s.facc.use(); s.ctx.blend_func = moderngl.ONE, moderngl.ONE; s.sub.use(0); s._set(s.p["copy"], k=1.0 / samples); s.q["copy"].render(moderngl.TRIANGLE_STRIP)
-        s.ctx.disable(moderngl.BLEND); src = s.acc
+        s.fcomp.use(); s.fcomp.clear(0, 0, 0, 1)
+        if s.bgp: s._set(s.p["bg"], **s.bgp); s.ctx.disable(moderngl.BLEND); s.q["bg"].render(moderngl.TRIANGLE_STRIP); s.ctx.enable(moderngl.BLEND)
+        s.ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA; s.acc.use(0); s._set(s.p["copy"], k=1.0); s.q["copy"].render(moderngl.TRIANGLE_STRIP)
+        s.ctx.disable(moderngl.BLEND); src = s.comp
         for k, (tx, fb) in enumerate(s.bl): fb.use(); src.use(0); s._set(s.p["down"], px=(1.0 / src.width, 1.0 / src.height), th=post.get("threshold", 1.0) if k == 0 else 0.0); s.q["down"].render(moderngl.TRIANGLE_STRIP); src = tx
-        s.out.use(); p = s.p["post"]; s.acc.use(0)
+        s.out.use(); p = s.p["post"]; s.comp.use(0)
         for k in range(5): s.bl[k][0].use(k + 1); p[f"b{k}"].value = k + 1
         p["img"].value = 0; s._set(p, bloom=post.get("bloom", .8), vig=post.get("vig", .25), grain=post.get("grain", .008), seed=float((seed * .1373) % 1), fade=post.get("fade", 1.0), asp=s.asp, flash=post.get("flash", (0, 0, 0)), ca=post.get("ca", 0.0), sat=post.get("sat", 1.0)); s.q["post"].render(moderngl.TRIANGLE_STRIP); s.ctx.enable(moderngl.BLEND)
         return np.frombuffer(s.out.read(components=3, alignment=1), "u1").reshape(s.H, s.W, 3)[::-1]
