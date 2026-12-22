@@ -29,12 +29,17 @@ cd ../render
 export ATLAS_UI=../audio/ui
 python3 still.py 8.7 28.9 59.5            # single frames
 ./cut.sh main /tmp/main 1.0 ../audio/out/mix.wav Atlas_trailer_1080p.mp4
+python3 logo_assets.py /tmp/logo                 # transparent logo files
 ./cut.sh vertical /tmp/vertical 1.0 ../audio/out/vertical_mix.wav Atlas_trailer_vertical_1080x1920.mp4
 ```
 
 ## The look
 
 White room, ink type, one violet accent, one idea per shot. Dark appears only from 46.5 to 47.0 s and 47.5 to 48.0 s, to show dark mode. An earlier dark version of every scene is in the git history of this branch.
+
+## New screens for a newer Atlas
+
+The scenes never contain screenshots: they read them from the folder in `ATLAS_UI`. To show a newer interface, run the capture workflow on this branch, run `prep.py` into a new folder, point `ATLAS_UI` at it and render again. The hook, the logo and the ending do not show the app and can be kept.
 
 ## Render settings
 

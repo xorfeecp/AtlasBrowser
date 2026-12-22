@@ -42,7 +42,7 @@ WL = lambda n, e="balanced": f"{e}-win-{n}-light"
 def lit(r, tilt=0.0): r.lights(studio_light(1.0), (.55, .55, .6), (.30, .29, .36))
 def spaces(r, t):
     """an endless zoom: through the O of WORKSPACE into one space, and through its page into the next, a quarter turn each time"""
-    lit(r); r.camera((0, 0, 4.6), (0, 0, 0), 32, focus=4.6); white(r); v = r.asp < 1; em = .465 if not v else .222; wins = [FN, OR, AX]; fit = 1.10 if not v else .455
+    lit(r); r.camera((0, 0, 4.6), (0, 0, 0), 32, focus=4.6); white(r); v = r.asp < 1; em = .465 if not v else .208; wins = [FN, OR, AX]; fit = 1.10 if not v else .455
     if not v: s = "YOUR WORKSPACE."; xs, W = r.layout(SEMI, s, -.03); ii = 6; xO, yO = (-W / 2 + xs[ii] + .39) * em, 0.0
     else: s = "WORKSPACE."; xs, W = r.layout(SEMI, s, -.03); ii = 1; xO, yO = (-W / 2 + xs[ii] + .39) * em, -.10
     pg = part(WL(FN), name="ContentFrame"); pc = ((pg[0] + pg[2] / 2 - 720) * U, (450 - pg[1] - pg[3] / 2) * U); so = .44 * em / 3.2
