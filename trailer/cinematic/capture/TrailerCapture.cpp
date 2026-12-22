@@ -228,7 +228,7 @@ void MainWindow::trailerCapture(const QString& outDir) {
     auto palette = [=, this](const QString& tag, const QString& text, int settleMs, const QString& name) {
         at(200, [=, this] { m_palette->open(); snap(m_palette, name + "-00" + tag, 5); });
         for (int i = 1; i <= text.size(); ++i)
-            at(15, [=, this] {
+            at(110, [=, this] {
                 if (auto* e = m_palette->findChild<QLineEdit*>()) { if (i == 1) e->clear(); typeInto(e, text.mid(i - 1, 1)); }
                 snap(m_palette, QString("%1-%2%3").arg(name).arg(i, 2, 10, QChar('0')).arg(tag), 5);
             });
@@ -280,11 +280,11 @@ void MainWindow::trailerCapture(const QString& outDir) {
         at(1500, [=, this] { quiet(); snap(this, "win-newtab" + tag, 3); if (m_active && m_active->isBlank()) closeTab(m_active); });
         // layouts: icon rail, hidden sidebar, tabs on top, Zen
         at(400, [=, this] { if ((*tabs)["fieldnotes"]) activateTab((*tabs)["fieldnotes"]); setRail(true); });
-        at(1600, [=, this] { quiet(); snap(this, "win-rail" + tag, 3); grabPage(activeView(), "page-rail" + tag, 2.5); setRail(false); });
+        at(1600, [=, this] { quiet(); snap(this, "win-rail" + tag, 3); grabPage(activeView(), "page-rail" + tag, 2); setRail(false); });
         at(700, [=, this] { setTopTabs(true); for (auto* b : findChildren<QTabBar*>()) b->setTabsClosable(false); });
-        at(1600, [=, this] { quiet(); snap(this, "win-toptabs" + tag, 3); grabPage(activeView(), "page-toptabs" + tag, 2.5); setTopTabs(false); });
+        at(1600, [=, this] { quiet(); snap(this, "win-toptabs" + tag, 3); grabPage(activeView(), "page-toptabs" + tag, 2); setTopTabs(false); });
         at(700, [=, this] { setSidebarDrawer(true); });
-        at(1600, [=, this] { quiet(); snap(this, "win-hidden" + tag, 3); grabPage(activeView(), "page-hidden" + tag, 2.5); setSidebarDrawer(false); });
+        at(1600, [=, this] { quiet(); snap(this, "win-hidden" + tag, 3); grabPage(activeView(), "page-hidden" + tag, 2); setSidebarDrawer(false); });
         at(900, [=, this] { setZenMode(true); });
         at(4500, [=, this] { quiet(); snap(this, "win-zen" + tag, 3); setZenMode(false); });
         // Ctrl+K

@@ -40,12 +40,14 @@ def logo(r, t):
     v = r.asp < 1; q = t - 6.0; shake = math.exp(-q * 5.5) * .045; sx, sy = shake * math.sin(q * 83), shake * math.cos(q * 71)
     shift = 0 if v else inout(seg(t, 7.72, 8.5), 2.6); dive = inE(seg(t, 9.02, 10.0), 4.2); em = .80 if not v else .62; Wm = r.layout(SEMI, "ATLAS", .10)[1] * em; ox = -(Wm + .42) / 2 * shift
     turn = -34 * math.exp(-q * 1.15) * math.cos(q * .9); D = mix(3.9, 6.9, outE(seg(t, 6, 7.4), 5)) * (1.62 if v else 1) + .18 * (t - 7); D *= (1 - dive) ; cx = mix(0, ox, inout(seg(t, 8.95, 9.7), 2.4))
-    r.lights(studio_dark(1 + 1.2 * math.exp(-q * 3), tilt=-.7 + q * .32), (.018, .017, .027), (.004, .004, .007))
-    r.camera((cx + sx + .55 * math.exp(-q * .8), sy + .12 * math.exp(-q), max(D, -.6) + .02), (cx + sx, sy, max(D, -.6) - 3), 30, roll=-3 * math.exp(-q * 2.2) + 26 * dive, focus=max(D, .3), aperture=.035 * (1 - dive)); black(r, 1 + 2.5 * math.exp(-q * 3.4))
+    r.lights(studio_dark(1 + 1.2 * math.exp(-q * 3), tilt=-.7 + min(q * .32, .80)), (.018, .017, .027), (.004, .004, .007))
+    r.camera((cx + sx + (.55 if not v else .12) * math.exp(-q * .8), sy + .12 * math.exp(-q), max(D, -.6) + .02), (cx + sx, sy, max(D, -.6) - 3), 30, roll=-3 * math.exp(-q * 2.2) + 26 * dive, focus=max(D, .3), aperture=.035 * (1 - dive)); black(r, 1 + 2.5 * math.exp(-q * 3.4))
     rp = (.0 + q * .62, .05 + .05 * q, 1.9 * math.exp(-q * .9) + 1.6 * pulse(t, 7.0, .5), 1); mp = (seg(t, 7.36, 7.95) * 1.2 - .1, .10, 1.8 * seg(t, 7.3, 7.4) * (1 - seg(t, 7.9, 8.3)), 0)
     M = T(ox, 0 if not v else .45) @ R("y", turn) @ R("x", 5 * math.exp(-q)); needle = mark.HEADING + 210 * math.exp(-q * 2.1) * math.cos(q * 7.0) * (1 - smooth(seg(t, 7.2, 7.75)))
     if v: wordmark(r, T(-Wm / 2, -1.32), em, t, (8.0, 8.06, 8.12, 8.18, 8.24))
     else: wordmark(r, T(ox + 1.36, -.36 * em), em, t, (7.95, 8.02, 8.09, 8.16, 8.23), alpha=1 - seg(t, 9.45, 9.7))
+    po = smooth(seg(t, 9.12, 9.72))
+    if po > 0: r.panel(M @ T(0, 0, -.06), (1.96, 1.96), radius=.98, alpha=po, tint=tuple(lin("#EDEBF3") * mix(1.5, 1.0, po)))
     compass(r, M, needle, rp, mp, glow=.30 + 1.6 * math.exp(-q * 4) + .9 * pulse(t, 7.75, .4), mer=smooth(seg(t, 6.0, 6.2)), north=1 - .0 * dive)
     fl = math.exp(-q * 24) * .30
     return dict(bloom=.75 + 1.1 * math.exp(-q * 4), grain=.010, vig=.32, flash=tuple(VP * fl) if t >= 6 else (0, 0, 0), ca=.012 * math.exp(-q * 6))

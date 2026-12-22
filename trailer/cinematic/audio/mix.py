@@ -42,13 +42,20 @@ def _rel(g, r):
     o = g.copy(); s = 1.0
     for i in range(len(g)): s = min(g[i], 1 - (1 - s) * r); o[i] = s
     return o
-def master(x, target, tone=True):
-    x = x * db(-17 - lufs(x))
+BR = auto((0, -2), (6, 0), (54, -3.2), (62, -3.2), (64, -1.6))              # brightness ride: the loudest bars need less air
+def master(x, target, tone=True, BR=BR):
+    x = x * db(-17 - lufs(x)); x = x + sosfiltfilt(butter(1, [2300, 9500], 'band', fs=SR, output='sos'), x, axis=0) * (BR - 1)
     x = comp(x, -15, 1.6, 30, 180); h_ = sosfiltfilt(butter(2, 3000, 'high', fs=SR, output='sos'), x, axis=0); x = x + sosfiltfilt(butter(2, 6000, 'high', fs=SR, output='sos'), np.tanh(h_ * 9) / 9, axis=0) * .55; x = peak(peak(peak(shelf(x, 9000, .8), 5200, 3.2, .7), 300, -.6, .7), 780, -1.6, .8); g = db(target - lufs(x)); y, red = limiter(tight(x * g, 1.15))
     g *= db(target - lufs(y)); y, red = limiter(tight(x * g, 1.15)); print("limiter max reduction dB", round(20 * np.log10(red.min()), 1), " time over 3 dB:", round(float((red < db(-3)).mean() * 100), 2), "%"); return y
 music = sum(stems.values()); fade = np.ones(N); k = n_(1.4); fade[n_(71.0) - k:n_(71.0)] = np.linspace(1, 0, k) ** 1.5; fade[n_(71.0):] = 0; music = music * fade[:, None]
 for k_, v in stems.items(): sf.write(f"{OUT}/stem_{k_}.wav", (v * db(-6))[:n_(71)], SR, subtype="PCM_24")
 m = master(music, -13.5); sf.write(f"{OUT}/music.wav", m[:n_(71)], SR, subtype="PCM_24")
 if len(sys.argv) > 3:
-    s = sf.read(sys.argv[3])[0]; s = np.pad(s, ((0, max(0, N - len(s))), (0, 0)))[:N]; full = music * db(-17 - lufs(music)) + s * db(-17 - lufs(music) + 0) * 1.0
-    m = master(full, -13.0); sf.write(f"{OUT}/mix.wav", m[:n_(71)], SR, subtype="PCM_24")
+    s = sf.read(sys.argv[3])[0]; s = np.pad(s, ((0, max(0, N - len(s))), (0, 0)))[:N] * auto((0, 0), (6, 1.5), (10, .5), (18, 4), (26, 1.5), (34, -4.5), (38, 1), (42, 4), (46, 3), (54, 3.5), (64, 2)); mm = music * db(-17 - lufs(music)); e = lambda a: np.sqrt(uniform_filter1d((a ** 2).mean(1), n_(.05)))[::n_(.01)]; es, em = e(s * db(-17 - lufs(music))), e(mm)
+    for nm, a, b in (("hook", 0, 6), ("logo", 6, 10), ("assemble", 10, 18), ("workspace", 18, 26), ("palette", 26, 34), ("minimal", 34, 38), ("balanced", 38, 42), ("premium", 42, 46), ("details", 46, 54), ("climax", 54, 64), ("final", 64, 71)): q = es[a * 100:b * 100]; print(f"{nm:10s} sfx peaks vs music, dB:", round(float(20 * np.log10(np.percentile(q, 97) / (np.percentile(em[a * 100:b * 100], 60) + 1e-9))), 1))
+    full = music * db(-17 - lufs(music)) + s * db(-17 - lufs(music) + 0) * 1.0
+    sf.write(f"{OUT}/premaster.wav", (full * db(-6))[:n_(71)], SR, subtype="FLOAT"); m = master(full, -13.0); sf.write(f"{OUT}/mix.wav", m[:n_(71)], SR, subtype="PCM_24")
+    import subprocess; subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vertical.py"), OUT], check=True); v = sf.read(f"{OUT}/vertical_pre.wav")[0]; v = np.pad(v, ((0, n_(1)), (0, 0)))
+    src = [(0, 2, 4), (4, 6, 4), (8, 26, 4), (12, 18, 4), (16, 42, 4), (20, 60, 4), (24, 64, 5.5)]; b = np.ones((len(v), 1))
+    for a, z, d in src: b[n_(a):n_(a + d)] = BR[n_(z):n_(z) + n_(a + d) - n_(a)]
+    m = master(v, -13.0, BR=b); sf.write(f"{OUT}/vertical_mix.wav", m[:n_(29.5)], SR, subtype="PCM_24"); os.remove(f"{OUT}/vertical_pre.wav")
