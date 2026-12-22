@@ -612,10 +612,16 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                                 };
                                 const int w = f->width() - 1, h = f->height() - 1;
                                 int miss = 0, all = 0;
-                                for (int x = 14; x < w - 14; x += 6) { all += 2; miss += !onRing(x, 0) + !onRing(x, h - 1); }
-                                for (int y = 14; y < h - 14; y += 6) { all += 2; miss += !onRing(0, y) + !onRing(w - 1, y); }
-                                *why = QString("%1 of %2 edge points off-accent, pane %3x%4").arg(miss).arg(all).arg(w + 1).arg(h + 1);
-                                return miss == 0;
+                                auto test = [&](int x, int y) {   // the runner's screen is small: skip points past its edge
+                                    const int px = int((o.x() + x) * dpr), py = int((o.y() + y) * dpr);
+                                    if (px < 0 || py < 0 || px + 1 >= img.width() || py + 1 >= img.height()) return;
+                                    ++all;
+                                    miss += !onRing(x, y);
+                                };
+                                for (int x = 14; x < w - 14; x += 6) { test(x, 0); test(x, h - 1); }
+                                for (int y = 14; y < h - 14; y += 6) { test(0, y); test(w - 1, y); }
+                                *why = QString("%1 of %2 on-screen edge points off-accent, pane %3x%4").arg(miss).arg(all).arg(w + 1).arg(h + 1);
+                                return miss == 0 && all >= 40;
                             };
                             QString why;
                             s->check("split: active pane outline is whole and in the accent", ringWhole(&why), why);
