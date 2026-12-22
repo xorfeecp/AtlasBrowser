@@ -1,4 +1,4 @@
-# Atlas Redesign: reliability audit and regression plan (0.4.1)
+# Atlas Redesign: reliability audit and regression plan (0.5.0)
 
 What was checked, what was wrong and why, what changed, and how every fix is tested. "CI" means the test ran inside
 the real `AtlasBrowser-Redesign.exe` on GitHub's Windows Server 2022 runner (WebView2 Evergreen runtime, real
@@ -237,3 +237,16 @@ CI (tests/extensions/fixtures/atlas-click-probe, and the real store extensions w
 | Badges on toolbar buttons | works: the button shows the extension's badge ("6" after the click) |
 | An extension whose worker imports a file by a relative path | 0.4.0 put the loader in atlas-compat/, so `importScripts('apis.js')` looked in the wrong folder and the worker stopped (the API probe's worker, context menu and badge checks failed). 0.4.1 puts the loader beside the extension's own worker and moves 0.4.0 copies on the next launch |
 | When badges refresh | every 20 s while the window is active and after a click; also shown in the » menu |
+
+
+## 8. 0.5.0: UI quality, updates and speed (round 6)
+
+| Problem | Root cause | Fix | How it is checked |
+|---|---|---|---|
+| Notice text cut by its title and buttons | The card was measured before its style sheet applied, in the default font; on screen the text was taller | Cards are polished before measuring, measured again after showing and on any layout, font or style change; width follows narrow windows | Smoke posts that exact notice and checks every text and button is inside the card and nothing overlaps at 1280, 900, 640, 480 px, at 100%, 125% and 150% |
+| Rough rounded corners | Qt's style-sheet engine fills rounded backgrounds through an aliased clip; menus kept square windows behind a rounded fill | `SmoothSurfaces` paints those backgrounds with antialiased paths from the theme; menus, tooltips and lists use Windows 11's own rounded corners | Captures at 100/125/150% |
+| Inconsistent type | Sizes and weights chosen per widget | One scale in `Theme` (11, 12, 13, 15, 17, 20, 26, 34+ px); no bold UI text; Segoe UI Variable | Captures |
+| "Update" made the UI worse | The updater read the `redesign-latest` release, frozen at an early 0.3 build; every newer Atlas was offered it and had it installed after 3 days | Only the highest `redesign-vX.Y.Z` release, only when newer; a staged installer must be newer too | Smoke check "never offers this build or an older one"; CI installs 0.4.1, adds settings, upgrades over it |
+| Pages waiting on Atlas | The ad blocker asked WebView2 for every request ("*"), so each request waited for Atlas's UI thread | Only the big ad networks are watched; the full lists are an opt-in "Thorough blocking"; GPU choices left to the engine as in Edge | A local 300-image page, 0.4 vs 0.5 handling, with Atlas's UI thread idle and busy |
+| Small grey text hard to read | Muted text was 2.7:1 on the light canvas | Lightened only as far as 4.5:1 allows | Contrast computed per theme |
+| No keyboard focus visible | The sheet hides Qt's focus rect | 2px accent ring on buttons reached by Tab | |

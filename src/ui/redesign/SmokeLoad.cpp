@@ -182,18 +182,30 @@ void MainWindow::smokeLoad(SmokeCheck check, std::function<void()> done) {
                 connect(c, &QTcpSocket::disconnected, c, &QObject::deleteLater);
             }
         });
-        QList<double> oldLoad, newLoad;
-        for (int round = 0; round < 6; ++round) {
-            const int mode = ((round + 1) / 2) % 2 == 0 ? 2 : 1;     // 2,1,1,2,2,1: neither goes first every time
-            const QUrl u(QStringLiteral("http://127.0.0.1:%1/page%2").arg(server->serverPort()).arg(round));
-            const Load L = loadOnce(u, mode, nullptr);
-            if (L.ok) (mode == 2 ? oldLoad : newLoad) << L.load;
+        // Twice: with Atlas's UI thread idle, and with it busy 10 ms of every 16 (what painting an animation, typing
+        // or a sidebar drag costs it), since a watched request waits for that thread to answer.
+        for (const bool busy : {false, true}) {
+            QTimer load;
+            load.setTimerType(Qt::PreciseTimer);
+            load.setInterval(16);
+            connect(&load, &QTimer::timeout, this, [] { QElapsedTimer t; t.start(); while (t.elapsed() < 10) {} });
+            if (busy) load.start();
+            QList<double> oldLoad, newLoad;
+            for (int round = 0; round < 6; ++round) {
+                const int mode = ((round + 1) / 2) % 2 == 0 ? 2 : 1;     // 2,1,1,2,2,1: neither goes first every time
+                const QUrl u(QStringLiteral("http://127.0.0.1:%1/page%2%3").arg(server->serverPort()).arg(busy ? "b" : "i").arg(round));
+                const Load L = loadOnce(u, mode, nullptr);
+                if (L.ok) (mode == 2 ? oldLoad : newLoad) << L.load;
+            }
+            load.stop();
+            check(QStringLiteral("speed: 300 requests, UI thread %1: each watched by Atlas (0.4) vs only ad networks (0.5)")
+                      .arg(busy ? QStringLiteral("busy") : QStringLiteral("idle")),
+                  !oldLoad.isEmpty() && !newLoad.isEmpty(),
+                  QStringLiteral("page with 300 images from this machine: 0.4 loaded in %1, 0.5 in %2 (median of 3 each)")
+                      .arg(ms(median(oldLoad)), ms(median(newLoad))));
         }
         server->close();
         server->deleteLater();
-        check("speed: 300 requests, each watched by Atlas (0.4) vs only ad networks (0.5)", !oldLoad.isEmpty() && !newLoad.isEmpty(),
-              QStringLiteral("page with 300 images from this machine: 0.4 loaded in %1, 0.5 in %2 (median of 3 each)")
-                  .arg(ms(median(oldLoad)), ms(median(newLoad))));
     }
     WebView::s_filterModeOverride = -1;
     WebView::s_poolEnabled = pool;

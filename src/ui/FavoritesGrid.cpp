@@ -75,18 +75,28 @@ protected:
         if (m_item.active) { p.setPen(QPen(th->hairline(), 1)); p.drawPath(path); }
 
         const QIcon icon = m_item.icon;
+        // Dark theme: black site icons (GitHub, Notion, X) sit on a small light square so they stay visible.
+        const auto chip = [&](const QRect& r) {
+            if (!th->dark()) return;
+            QPainterPath c;
+            c.addRoundedRect(QRectF(r).adjusted(-3, -3, 3, 3), 6, 6);
+            p.fillPath(c, QColor(244, 246, 250));
+        };
         if (style == FavStyle::IconOnly) {
+            chip(QRect((width() - 20) / 2, (height() - 20) / 2, 20, 20));
             icon.paint(&p, QRect((width() - 20) / 2, (height() - 20) / 2, 20, 20));
         } else if (style == FavStyle::Row) {
             const QFont f = th->uiFont(13, QFont::Medium);
             p.setFont(f);
             const int pad = 12;
+            chip(QRect(pad, (height() - 18) / 2, 18, 18));
             icon.paint(&p, QRect(pad, (height() - 18) / 2, 18, 18));
             const int tx = pad + 18 + 8;
             p.setPen(th->text());
             p.drawText(QRect(tx, 0, width() - tx - pad, height()), Qt::AlignVCenter | Qt::AlignLeft,
                        QFontMetrics(f).elidedText(m_item.title, Qt::ElideRight, width() - tx - pad));
         } else {
+            chip(QRect((width() - 22) / 2, 9, 22, 22));
             icon.paint(&p, QRect((width() - 22) / 2, 9, 22, 22));
             const QFont f = th->uiFont(11, QFont::Medium);
             p.setFont(f);
