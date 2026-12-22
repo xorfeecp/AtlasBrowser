@@ -13,7 +13,7 @@ def hook(r, t):
     v = r.asp < 1; push = inE(seg(t, 1.6, 5.75), 2.6); dist = mix(mix(9.4, 7.7, smoother(seg(t, 0, 3))), 5.7, push) * (1.75 if v else 1); sp = seg(t, 4.55, 5.6)
     r.lights(studio_dark(mix(.25, 1.0, seg(t, .4, 2.2)) * 1.0, tilt=.5 * math.sin(t * .55) - .3), (.012, .011, .018), (.003, .003, .005))
     r.camera((math.sin(t * .23) * .9 * (1 - push), .30 * (1 - push), dist), (0, 0, 0), 30, roll=mix(-3, 0, push), focus=dist, aperture=.05 * (1 - .5 * push)); black(r, mix(.3, 1, seg(t, 0, 2)))
-    if t >= 5.735: return dict(bloom=.6, grain=.010, fade=1.0, vig=.3)
+    if t >= 5.735: return dict(bloom=0, grain=.004, fade=0.0, vig=.3)
     # type sits behind the needle; the last word is pulled onto the circle the needle draws
     em = .86 if not v else .44; by = -1.62
     lift = .42 * (1 - smoother(seg(t, 4.6, 5.3))); r.camera((math.sin(t * .23) * .7 * (1 - push), .25 * (1 - push) - lift, dist), (0, -lift, 0), 30, roll=mix(-2, 0, push), focus=dist, aperture=.05 * (1 - .5 * push))

@@ -6,4 +6,4 @@ for rg in a[0].split(","):
     while t < y - 1e-6: ims.append(Image.fromarray(r.frame(film.vertical if v else film.main, t, samples=8, seed=int(t * 60)))); t += float(a[1])
 w, h = ims[0].size; S = Image.new("RGB", (c * w, h * math.ceil(len(ims) / c)))
 for i, m in enumerate(ims): S.paste(m, (i % c * w, i // c * h))
-S.save("/home/claude/work/sheet.png"); print(len(ims), S.size)
+S.save(next((x[2:] for x in sys.argv if x.startswith("-o")), "/home/claude/work/sheet.png")); print(len(ims), S.size)

@@ -32,7 +32,7 @@ def spaces(r, t):
         if abs(d) > 2.4: continue
         f = max(0, 1 - abs(d)); M = T(0, .12 - d * 1.24, -.55 * min(abs(d), 1.5)) @ R("x", -18 * cl(d, -1.4, 1.4)) @ Sc(.58); st.add(M, lambda M=M, k=S.W_(wins[i % 3]), f=f: window(r, M, k, bright=mix(.30, 1.0, smooth(f)), gloss=.7, rim=tuple(VL * (.25 + .6 * f))))
     st.flush(); r.shadow(T(0, -1.10, .48), (1.7, .5), .28, .1, .85 * smooth(seg(t, 18, 18.3)), (.004, .003, .008))
-    for j, s in enumerate(("YOUR", "WORKSPACE.")): line(r, T(0, -1.02 - .33 * j, .5), s, .29, t, 18.06 + .1 * j, 19.86, stagger=.014, dur=.5, out=.12)
+    for j, s in enumerate(("YOUR", "WORKSPACE.")): line(r, T(0, -1.04 - .29 * j, .5), s, .25, t, 18.06 + .1 * j, 19.86, stagger=.014, dur=.5, out=.12)
     return dict(bloom=.6, grain=.009, vig=.35)
 def tabs(r, t):
     keep = S.cam
@@ -40,26 +40,29 @@ def tabs(r, t):
     S.cam = tall
     try: p = S.tabs(r, t)
     finally: S.cam = keep
-    words(r, ["YOUR", "RULES."], .22, t, 20.55, 21.86, -.40, z=.55) if False else None; r.shadow(T(-1.12, -.55, .30), (1.0, .12), .14, .05, .85 * smooth(seg(t, 20.4, 20.7)), (.004, .003, .008)); line(r, T(-1.12, -.60, .35), "YOUR RULES.", .165, t, 20.5, 21.86, stagger=.018, dur=.5, out=.12); return p
+    words(r, ["YOUR", "RULES."], .22, t, 20.55, 21.86, -.40, z=.55) if False else None; r.camera((0, 0, 6), (0, 0, 0), 32); r.shadow(T(-.30, -1.14, 0), (1.3, .5), .26, .1, .92 * smooth(seg(t, 20.4, 20.7)) * (1 - smooth(seg(t, 21.8, 22))), (.004, .003, .008))
+    for j, w in enumerate(("YOUR", "RULES.")): line(r, T(-.80, -1.08 - .30 * j, 0), w, .27, t, 20.5 + .1 * j, 21.80, align=-1, stagger=.018, dur=.5, out=.12)
+    return p
 def modes(r, t):
     i = 0 if t < 43 else 1 if t < 44 else 2; t0 = (42, 43, 44)[i]; q = t - t0; dk = i == 2; e = ("minimal", "balanced", "premium")[i]; k = f"{e}-tall-{'rail' if i == 0 else 'fieldnotes'}-{'dark' if dk else 'light'}"; u = outE((q + .06) / .7, 6)
     r.lights(studio_dark(1.0, tilt=-.4 + .5 * q), (.03, .028, .045), (.006, .006, .01)) if dk else r.lights(studio_light(1.0), (.56, .55, .62), (.33, .31, .40)); r.camera((.55 * (-1) ** i * (1 - .7 * q), .05, 6.3 - .25 * q), (0, 0, 0), 32, roll=(-1) ** i * (1.5 - q), focus=6.2, aperture=.015); dark_bg(r, .5, .5, 1.9, w=1.2) if dk else (light_bg(r, 1.0, 1.0) if i else r.bg((.93, .93, .95), (.80, .80, .845)))
     st = Stack(r); M = T(0, .34, 0) @ T(0, (-1.4 if i == 0 else 0) * (1 - u), (1.6 if i == 1 else -2.0 if i == 2 else 0) * (1 - u)) @ R("y", (0, 40, -60)[i] * (1 - u) + (0, 5, -5)[i]) @ Sc(.86); st.add(M, lambda: window(r, M, k, gloss=.5, full=True, shadow=.45, sig=.2, rim=tuple(VL * .9) if dk else None))
     if dk:
-        for j, (kk, x, y, s) in enumerate((("premium-diag-dark", -.42, 1.10, .60), ("premium-pop-extensions-dark", .50, .55, .95), ("premium-set-appearance-dark", -.35, -.30, .62), ("premium-pop-ram-dark", .48, -.62, .85))):
+        for j, (kk, x, y, s) in enumerate((("premium-diag-dark", -.30, 1.12, .56), ("premium-pop-extensions-dark", .42, .62, .82), ("premium-set-appearance-dark", -.26, -.10, .52), ("premium-pop-ram-dark", .42, -.44, .78))):
             tj = 44.25 + .25 * j; g = spring(t - tj + .08, 2.2, .6)
             if t < tj - .08: continue
-            w, h = size(kk); L = T(x * (1 + .8 * (1 - g)), y, .45 + .12 * j - .8 * (1 - g)) @ R("y", (-12, 12)[j % 2]) @ Sc(max(.01, s * g)); st.add(L, lambda L=L, kk=kk, w=w, h=h: (r.shadow(L @ T(0, -.05, -.03), (w * .95, h * .95), .12, .05, .65), r.shadow(L @ T(0, 0, -.02), (w * .95, h * .95), .08, .05, .3, tuple(VI * 1.2)), r.panel(L, (w, h), tex(r, kk, True))))
+            w, h = S.vis(kk); L = T(x * (1 + .8 * (1 - g)), y, .45 + .12 * j - .8 * (1 - g)) @ R("y", (-12, 12)[j % 2]) @ Sc(max(.01, s * g)); st.add(L, lambda L=L, kk=kk, w=w, h=h: (r.shadow(L @ T(0, -.05, -.03), (w * .95, h * .95), .12, .05, .65), r.shadow(L @ T(0, 0, -.02), (w * .95, h * .95), .08, .05, .3, tuple(VI * 1.2)), S.whole(r, L, kk, True)))
     st.flush(); ink = WHITE if dk else INK; end = t0 + (.86 if i < 2 else 1.86); line(r, T(0, -.86, .5), ("Atlas Minimal", "Atlas Balanced", "Atlas Premium")[i], .105, t, t0 + .02, end, font=SEMI, track=0, col=VL * 1.3 if dk else VI * 1.1, stagger=.008, dur=.4, out=.1)
-    for j, s in enumerate((("LESS", "DISTRACTION."), ("MORE", "CONTROL."), ("YOUR", "WAY."))[i]): line(r, T(0, -1.12 - .29 * j, .5), s, .26, t, t0 + .06 + .08 * j, end, col=ink, stagger=.010, dur=.42, out=.1)
+    for j, s in enumerate((("LESS", "DISTRACTION."), ("MORE", "CONTROL."), ("YOUR", "WAY."))[i]): line(r, T(0, -1.10 - .25 * j, .5), s, .215, t, t0 + .06 + .08 * j, end, col=ink, stagger=.010, dur=.42, out=.1)
     return dict(bloom=.7 if dk else .06, grain=.008, vig=.3 if dk else .08)
 def gather(r, t):
     keep = Renderer.camera
-    def far(s, eye, at, fov=32, **k): e = np.array(eye, float); e[2] *= 1.62; k["focus"] = e[2]; return keep(s, e, at, fov, **k)
+    def far(s, eye, at, fov=32, **k): e = np.array(eye, float); e[2] *= 1.80; k["focus"] = e[2]; return keep(s, e, at, fov, **k)
     line0 = S.line; S.line = lambda *a, **k: None; Renderer.camera = far
     try: p = S.climax(r, t)
     finally: S.line = line0; Renderer.camera = keep
-    for j, s in enumerate(("ONE BROWSER.", "YOUR ENTIRE", "WORLD.")): line(r, T(0, .42 - .52 * j, 1.0), s, .40, t, 59.85 + .12 * j, 61.35, stagger=.012, dur=.45, out=.16)
+    r.shadow(T(0, 0, .95), (2.3, .9), .4, .1, .8 * smooth(seg(t, 59.8, 60.1)) * (1 - smooth(seg(t, 61.3, 61.6))), (.006, .005, .012))
+    for j, s in enumerate(("ONE BROWSER.", "YOUR ENTIRE", "WORLD.")): line(r, T(0, .30 - .42 * j, 1.0), s, .345, t, 59.85 + .12 * j, 61.35, stagger=.012, dur=.45, out=.16)
     return p
 PLAN = [SB.hook, SB.logo, keys, lambda r, t: spaces(r, t) if t < 20 else tabs(r, t), modes, gather, SB.final]
 def source(v): i = max(j for j in range(len(EDIT)) if v >= EDIT[j][0] - 1e-6) if v >= 0 else 0; return i, EDIT[i][1] + v - EDIT[i][0]

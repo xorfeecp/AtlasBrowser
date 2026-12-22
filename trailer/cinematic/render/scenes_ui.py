@@ -85,13 +85,13 @@ def _panes(k):
     b = [x[3] for x in LAY[k]["parts"] if x[0] == "BrowserTab"]; return sorted([[x[0], x[1] - 28, x[2], x[3] + 28] for x in b], key=lambda c: (c[1], c[0])) or None
 def layouts(r, t):
     q = t - 24; F = [W_(FN), W_("rail"), W_("toptabs"), W_("hidden")]; n = sum(snap(t, b, .36, .13) for b in C.LAYOUTS[1:]) + 0; r.lights(studio_dark(.85, tilt=-.4 + .3 * q), (.03, .028, .045), (.006, .006, .01))
-    en = outE(q / .7, 6); ex = inE(seg(t, 25.75, 26.0), 4); D = mix(4.6, 5.5, en) - .08 * q; r.camera((-.9 + .35 * q, .42, D), (-.10, 0, 0), 32, focus=D - 1, aperture=.025, roll=2 - 1.2 * q + 14 * ex); dark_bg(r, .6, .5, 1.2); st = Stack(r); h = 1.0
-    B = T(1.05 + 2.2 * ex, 0, -h - .05 - 5 * ex) @ R("y", -15) @ R("x", n * 90 - 60 * (1 - en))
+    en = outE(q / .7, 6); ex = inE(seg(t, 25.75, 26.0), 4); D = mix(4.2, 5.0, en) - .08 * q; r.camera((-.9 + .35 * q, .42, D), (-.06, 0, 0), 32, focus=D - 1, aperture=.025, roll=2 - 1.2 * q + 14 * ex); dark_bg(r, .6, .5, 1.2); st = Stack(r); h = 1.0
+    B = T(.98 + 2.2 * ex, 0, -h - .05 - 5 * ex) @ R("y", -15) @ R("x", n * 90 - 60 * (1 - en))
     for i in range(4):
         L = B @ R("x", -90 * i) @ T(0, 0, h); nz = (L[:3, :3] @ np.array([0, 0, 1.0])); vis = float(np.dot(nz, norm(r.eye - L[:3, 3])))
         if vis > .02: st.add(L, lambda L=L, i=i, vis=vis: window(r, L, F[i], shadow=0, gloss=.9, bright=mix(.35, 1.0, smooth(vis * 1.3)), rim=tuple(VL * .7)))
     st.flush(); st = Stack(r)
-    for j, (s, a) in enumerate((("YOUR", 24.05), ("RULES.", 24.25))): line(r, T(-2.42, .10 - .50 * j, .35) @ R("y", 8), s, .46, t, a, 25.7, align=-1, stagger=.02, dur=.5, out=.16)
+    for j, (s, a) in enumerate((("YOUR", 24.05), ("RULES.", 24.25))): line(r, T(-2.26, .08 - .44 * j, .30) @ R("y", 8), s, .40, t, a, 25.7, align=-1, stagger=.02, dur=.5, out=.16)
     return dict(bloom=.6, grain=.009, vig=.35)
 
 # ------------------------------------------------------------------ 26-34  one shortcut
@@ -150,7 +150,7 @@ def minimal(r, t):
     if 0 < u < 1:      # the sidebar folds away and the page takes its place
         r.panel(M @ T(0, -18 * U, .001), (1440 * U, 864 * U), radius=R0, tint=tuple(CH_L), rad4=(.0, R0, .0, R0)); pr = part(b, name="ContentFrame"); pa = part(a, name="ContentFrame"); x0 = mix(pa[0], pr[0], u); wd = 1434 - x0; cx = (x0 + wd / 2 - 720) * U; cy = (450 - pr[1] - pr[3] / 2) * U
         r.panel(M @ T(cx, cy, .002), (wd * U, pr[3] * U), tex(r, b, True), (pr[0] / 1440, pr[1] / 900, pr[2] / 1440, pr[3] / 900), 10 * U)
-        r.panel(M @ T(cx, cy, .003), (wd * U, pr[3] * U), tex(r, a, True), (pa[0] / 1440, pa[1] / 900, pa[2] / 1440, pa[3] / 900), 10 * U, alpha=1 - smooth(u * 1.8))
+        r.panel(M @ T(cx, cy, .003), (wd * U, pr[3] * U), tex(r, a, True), (pa[0] / 1440, pa[1] / 900, pa[2] / 1440, pa[3] / 900), 10 * U, alpha=1 - smooth((u - .30) / .22))
         S_ = M @ T(-720 * U - .02 * u, 0, .004) @ R("y", -96 * u) @ T(720 * U, 0, 0); quad(r, S_, a, (0, 38, X, 860), 0, 8 * U, alpha=1 - smooth(seg(u, .55, .95)), gloss=.4, full=True)
     label(r, T(0, 1.42), "Atlas Minimal", t, 34.5, 37.6, VI * 1.1); line(r, T(0, 1.02), "LESS DISTRACTION.", .30, t, 35.5, 37.6, col=INK, stagger=.022, dur=.9); return dict(bloom=.05, grain=.005, vig=.06, fade=1.0)
 def balanced(r, t):
@@ -166,17 +166,23 @@ def balanced(r, t):
             r.shadow(M @ T(c[0] + .02, c[1] - .10 * zz / .4, .001), (b[2] * U, b[3] * U), .03 + .13 * abs(zz), .04, .30, (.12, .05, .26)); r.panel(L @ T(0, 0, -.001), (b[2] * U + .012, b[3] * U + .012), radius=rad * U + .006, tint=tuple(CH_L * 1.0), edge=.004, edge_col=(.75, .7, .9)); r.panel(L, (b[2] * U, b[3] * U), tex(r, k, True), (b[0] / 1440, b[1] / 900, b[2] / 1440, b[3] / 900), rad * U, gloss=.5)
         st.add(L, d)
     st.flush(); label(r, T(0, 1.34), "Atlas Balanced", t, 38.35, 41.7, VI * 1.1); line(r, T(0, .98), "MORE CONTROL.", .30, t, 38.75, 41.7, col=INK, stagger=.022, dur=.7, out=.2); return dict(bloom=.06, grain=.006, vig=.10)
+def vis(k): w, h = size(k); return (w, h * .478) if "-diag-" in k else (w, h)
+def whole(r, L, k, full=False, **kw):
+    """a floating panel; Diagnostics is framed on its two memory graphs (the other two only show how busy the build machine was)"""
+    if "-diag-" in k:
+        W, H = LAY[k]["size"]; q = 16; r.panel(L, ((W - 2 * q) * U, (H * .478 - q) * U), tex(r, k, full), (q / W, q / H, 1 - 2 * q / W, .478 - q / H), 10 * U, **kw)
+    else: r.panel(L, size(k), tex(r, k, full), **kw)
 ORB = [("premium-diag-dark", 1.15), ("premium-set-shortcuts-dark", 1.0), ("premium-set-appearance-dark", 1.0), ("premium-pop-ram-dark", 1.5), ("premium-preset-aurora-dark", .72), ("premium-set-toolbar-dark", 1.0), ("premium-pop-extensions-dark", 1.4), ("premium-preset-graphite-dark", .72)]
+SPOT = [(2.02, .66, .40), (-2.06, .52, .35), (2.10, -.50, .05), (-1.92, -.52, .60), (1.75, 1.08, -1.2), (-2.35, .10, -.8), (2.75, .10, -.7), (-1.65, 1.10, -1.3)]
 def premium(r, t):
-    q = t - 42; r.lights(studio_dark(1.0, tilt=-.5 + .28 * q), (.03, .028, .045), (.006, .006, .01)); D = mix(3.0, 5.3, outE(q / 1.8, 4)) + .05 * q; r.camera((1.2 - .6 * q, .50 - .1 * q, D), (0, -.10, 0), 34, roll=3 * math.exp(-q * 2) - .5, focus=D, aperture=.022); dark_bg(r, .5, .5, 1.8); st = Stack(r); ex = inE(seg(t, 45.6, 46.0), 3)
+    q = t - 42; r.lights(studio_dark(1.0, tilt=-.5 + .28 * q), (.03, .028, .045), (.006, .006, .01)); D = mix(3.0, 5.35, outE(q / 1.8, 4)) - .06 * max(0, q - 1); r.camera((1.3 - .72 * q, .50 - .1 * q, D), (0, -.10, 0), 34, roll=3 * math.exp(-q * 2) - .5, focus=D, aperture=.022); dark_bg(r, .5, .5, 1.8); st = Stack(r); ex = inE(seg(t, 45.6, 46.0), 3)
     M = T(0, .16, 0) @ R("y", 6 * math.sin(q * .7)) @ Sc(.92); st.add(M, lambda: window(r, M, "premium-win-newtab-dark", gloss=.8, shadow=.6, full=True, rim=tuple(VL * .9)))
     for i, (k, s) in enumerate(ORB):
         t0 = 42.25 + i * .25; g = spring(t - t0 + .08, 2.2, .6)
         if t < t0 - .08: continue
-        an = i * 360 / len(ORB) + 24 * q - 40; rad = 2.45 * g + 1.2 * ex; x, z = rad * math.sin(math.radians(an)), rad * .80 * math.cos(math.radians(an)); L = T(x * 1.05, .30 * math.sin(i * 2.4) + .05 + .03 * math.sin(t * 1.6 + i), z - .4) @ R("y", math.degrees(math.atan2(x, max(z + 3.2, .5))) * -.0 + 12 * x / 2.5) @ Sc(.86 * s * cl(g)); w, h = size(k); front = z > .6
-        if front and abs(x) < 1.25: al = .0
-        else: al = smooth((abs(x) - (.0 if not front else 1.25)) / .5) if front else 1
-        def d(L=L, k=k, w=w, h=h, al=al, z=z): r.shadow(L @ T(0, -.08, -.02), (w, h), .14, .05, .6 * al); r.shadow(L @ T(0, 0, -.03), (w * .96, h * .96), .10, .05, .30 * al, tuple(VI * 1.2)); r.panel(L, (w, h), tex(r, k), radius=10 * U if "pop" not in k and "diag" not in k and "set" not in k else 0, alpha=al, bright=mix(.75, 1.15, cl((z + 2) / 3)))
+        x0, y0, z0 = SPOT[i]; o = .25 + .75 * g; x, y, z = x0 * o * (1 + .012 * q) + 1.1 * ex * np.sign(x0), .16 + (y0 - .16) * o + .02 * math.sin(t * 1.5 + i * 1.7), z0 - 1.9 * (1 - g); al = smooth((t - t0 + .08) / .14)
+        L = T(x, y, z) @ R("y", -7.5 * x0 * g + 40 * np.sign(x0) * (1 - g)) @ Sc(.80 * s * cl(.5 + .5 * g)); w, h = vis(k)
+        def d(L=L, k=k, w=w, h=h, al=al, z=z): r.shadow(L @ T(0, -.08, -.02), (w, h), .14, .05, .6 * al); r.shadow(L @ T(0, 0, -.03), (w * .96, h * .96), .10, .05, .30 * al, tuple(VI * 1.2)); whole(r, L, k, radius=10 * U, alpha=al, bright=mix(.75, 1.15, cl((z + 2) / 3))) if "preset" in k else whole(r, L, k, alpha=al, bright=mix(.75, 1.15, cl((z + 2) / 3)))
         st.add(L, d)
     st.flush(); label(r, T(0, -.90, 1.0), "Atlas Premium", t, 42.5, 45.6, VL * 1.3, .10); line(r, T(0, -1.26, 1.0), "YOUR WAY.", .36, t, 43.0, 45.6, stagger=.03, dur=.7, out=.2); return dict(bloom=.7, grain=.009, vig=.35)
 
@@ -196,14 +202,14 @@ def detail(r, t):
         al = r.texture("album", Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../pages/assets/album.jpg"))); L = T(1.45 + .8 * (1 - u), .22, -1.0) @ R("y", -24 - 40 * (1 - u)) @ R("z", 4); st.add(L, lambda: r.panel(L, (2.5, 2.5), al, radius=.12, gloss=1.0, bright=.62, edge=.012, edge_col=tuple(VL)))
         k = "balanced-pop-media-dark"; card(k if k in LAY else "balanced-pop-ram-dark", 2.3, .80, -.12, .35, ry=-10, rot=70, dx=1.2, dz=.8)
     if n == "extensions": card("balanced-pop-extensions-light", 2.5, 1.0, 0, .1, ry=-12, rx=-80, dy=-1.6)
-    if n == "bookmarks": card("balanced-lib-bookmarks-dark", 1.22, .98, 0, 0, ry=-14, rot=-80, dx=1.5)
+    if n == "bookmarks": card("balanced-pop-bookmarks-dark", 2.0, .95, 0, .1, ry=-14, rot=-80, dx=1.5) if "balanced-pop-bookmarks-dark" in LAY else card("balanced-lib-bookmarks-dark", 1.22, .98, 0, 0, ry=-14, rot=-80, dx=1.5)
     if n == "privacy": card("balanced-set-privacy-light", 1.22, .98, 0, 0, ry=-12, rx=80, dy=1.6)
     if n == "memory": card("balanced-pop-ram-dark", 2.7, 1.0, 0, .1, ry=-12, rot=90, dz=1.5)
     if n == "themes":
         for j, p in enumerate(("atlas", "aurora", "midnight", "sunset", "sage", "graphite")):
             tj = C.PRESETS[j]; g = outE((t - tj + .08) / .5, 6)
             if t < tj - .08: continue
-            k = f"balanced-preset-{p}-" + ("light" if j % 2 == 0 else "dark"); L = T(.50 + .27 * j + 1.4 * (1 - g), -.34 + .15 * j - .4 * (1 - g), -.42 * j + .55) @ R("y", -24 - 50 * (1 - g)) @ Sc(.80); st.add(L, lambda L=L, k=k: window(r, L, k, gloss=.5, shadow=.4))
+            k = f"balanced-preset-{p}-" + ("light" if j in (0, 3, 4) else "dark"); cx, cy = .02 + 1.40 * (j % 2), .89 * (1 - j // 2); L = T(cx + .9 * (1 - g), cy - .5 * (1 - g), .10 - .9 * (1 - g)) @ R("y", -13 - 60 * (1 - g)) @ Sc(.405); st.add(L, lambda L=L, k=k: window(r, L, k, gloss=.5, shadow=.4, full="s" if r.W < 1000 else False), -j * .01)
     st.flush(); tag(r, s, t, t0 + .02, t0 + .82, dk); return dict(bloom=.6 if dk else .08, grain=.008, vig=.3 if dk else .1)
 
 # ------------------------------------------------------------------ 54-64  everything at once, gathered into the compass
@@ -216,28 +222,28 @@ def compass_slots():
     h = math.radians(mark.HEADING)
     for i, d in enumerate((-1.0, -.74, -.40, .02, .44, .78, 1.04)): S_.append((-math.sin(h) * d * 1.0, math.cos(h) * d * 1.0, .05, mark.HEADING))
     return S_
-SLOTS = compass_slots()
+SLOTS = compass_slots(); SPD = 4.1
 def climax(r, t):
     Cx = C.CLIMAX; q = t - 54; dk = snap(t, Cx["flip"], .30, .14); dark = dk > .5; gat = lambda i: inout(seg(t, Cx["gather"] - .1 + .018 * i, Cx["gather"] + 1.35 + .018 * i), 2.6); col = inE(seg(t, 63.0, 63.75), 4)
-    travel = 2.9 * q + 7 * math.exp(-q * 2.6) * -1 + 7 if t < 60 else 2.9 * 6 + 7; tr = 2.9 * min(q, 6) + 7 * (1 - math.exp(-q * 2.6)) + (1.0 * (1 - math.exp(-(t - 60) * 2.9)) if t > 60 else 0); hang = t - 62
+    tr = SPD * min(q, 6) + 7 * (1 - math.exp(-q * 2.6)) + (1.0 * (SPD / 2.9) * (1 - math.exp(-(t - 60) * 2.9)) if t > 60 else 0); hang = t - 62
     def bgx(): dark_bg(r, .5, .5, 1.6 + 1.6 * smooth(seg(t, 60, 62)) * (1 - col)) if dark else light_bg(r, 1.0, .5)
     r.lights(studio_dark(1.1, tilt=.2 * math.sin(q)), (.03, .028, .045), (.006, .006, .01)) if dark else r.lights(studio_light(1.0), (.55, .55, .6), (.3, .29, .36)); gg = smoother(seg(t, 60, 62)); r.camera((.35 * math.sin(q * .9) * (1 - gg) + .5 * gg * math.sin(hang * .5), .2 * math.sin(q * .7) * (1 - gg), 5.2 + 1.35 * gg - .35 * seg(t, 62, 63)), (0, 0, 0), 34, roll=4 * math.sin(q * .55) * (1 - gg), focus=5.2 + 1.35 * gg - .35 * seg(t, 62, 63), aperture=.028 * (1 - .6 * gg)); bgx(); st = Stack(r); rot = 10 * gg * max(0, t - 61.0) * .8 + 160 * col
     for i, c in enumerate(CLOUD):
         z = c["z"] + tr; span = NW * .92
         while z > 5.0 and t < 60.0: z -= span
         if t >= 60.0:
-            zz = c["z"] + 2.9 * 6 + 7
+            zz = c["z"] + SPD * 6 + 7
             while zz > 5.0: zz -= span
-            z = zz + (tr - 2.9 * 6 - 7)
+            z = zz + (tr - SPD * 6 - 7)
         g = gat(i) if i < len(SLOTS) else 0; fade = smooth((4.6 - z) / 1.0) * smooth((z + 24) / mix(12, 6, dk)); fade = mix(fade, 1, g) if i < len(SLOTS) else fade * (1 - smooth(seg(t, 60, 60.7)))
         if fade <= .01: continue
-        pos = np.array([c["x"], c["y"], z]); ry, rx, rz, s = c["ry"], c["rx"], 0, c["s"]
+        clr = 1.0; pos = np.array([c["x"] * (1 + .10 * clr), c["y"] * (1 + .42 * clr) + .28 * clr * np.sign(c["y"]), z]); ry, rx, rz, s = c["ry"], c["rx"], 0, c["s"]
         if g > 0:
             sl = SLOTS[i]; a = math.radians(-rot); X, Y = sl[0] * math.cos(a) - sl[1] * math.sin(a), sl[0] * math.sin(a) + sl[1] * math.cos(a); tgt = np.array([X, Y, sl[2]]) * (1 - col); mid = np.array([0, 0, 1.2 * math.sin(math.pi * g)]); pos = pos * (1 - g) + tgt * g + mid; ry, rx = ry * (1 - g) + 360 * 0, rx * (1 - g); rz = (sl[3] - rot) * g; s = mix(s, (.170 if i < 20 else (.095, .150, .205, .245, .205, .150, .095)[i - 20]) * (1 - .97 * col), g)
         fl = snap(t - .012 * (i % 7), Cx["flip"], .34, .14); m = "dark" if fl > .5 else "light"; k = f"{c['e']}-win-{c['n']}-{m}"; k = k if k in LAY else W_(FN, m); M = T(*pos) @ R("z", rz) @ R("y", ry + 180 * (fl if fl <= .5 else fl - 1)) @ R("x", rx) @ Sc(s)
         st.add(M, lambda M=M, k=k, f=fade, g=g: window(r, M, k, alpha=f, shadow=.35 * (1 - g), gloss=.7, full="s", rim=tuple(VL * mix(.6, 1.6, g)) if dark else None, edge=mix(.006, .03, g)))
     hz = lambda y, w, h, a, b, c: st.add(T(0, y, .98), lambda: r.shadow(T(0, y, .98), (w, h), .30, .1, .80 * smooth(seg(t, a, a + .5)) * (1 - smooth(seg(t, b, b + .4))), c), 2.4)
-    if t < 57.95: hz(.05, 2.9, .30, Cx["one"] - .15, 57.45, (.86, .85, .90)); M = T(0, -.13, 1.0); text(st, r, M, "ONE BROWSER.", .54, t, Cx["one"], 57.5, col=INK, stagger=.022, dur=.7, bias=2.5)
+    if t < 57.95: hz(.05, 3.5, .62, Cx["one"] - .2, 57.45, (.90, .89, .935)); hz(.05, 3.2, .30, Cx["one"] - .2, 57.45, (.90, .89, .935)); M = T(0, -.13, 1.0); text(st, r, M, "ONE BROWSER.", .54, t, Cx["one"], 57.5, col=INK, stagger=.022, dur=.7, bias=2.5)
     else:
-        hz(0, 2.6, .8, Cx["world"] - .1, 60.3, (.006, .005, .010)); text(st, r, T(0, .10, 1.0), "YOUR ENTIRE", .56, t, Cx["world"], 60.35, stagger=.02, dur=.6, bias=2.5); text(st, r, T(0, -.50, 1.0), "WORLD.", .56, t, Cx["world"] + .25, 60.35, stagger=.02, dur=.6, bias=2.5)
-    st.flush(); fl = math.exp(-q * 9) * .8; return dict(bloom=mix(.08, .8, dk), grain=.008, vig=mix(.1, .35, dk), flash=(fl, fl, fl) if t < 56 else tuple(VL * .16 * inE(seg(t, 63.3, 63.75), 3) * (1 - seg(t, 63.75, 63.8))), fade=1 - seg(t, 63.72, 63.8))
+        hz(-.02, 2.9, 1.0, Cx["world"] - .15, 60.3, (.010, .008, .018)); hz(-.02, 2.5, .8, Cx["world"] - .15, 60.3, (.010, .008, .018)); text(st, r, T(0, .10, 1.0), "YOUR ENTIRE", .56, t, Cx["world"], 60.35, stagger=.02, dur=.6, bias=2.5); text(st, r, T(0, -.50, 1.0), "WORLD.", .56, t, Cx["world"] + .25, 60.35, stagger=.02, dur=.6, bias=2.5)
+    st.flush(); fl = math.exp(-q * 9) * .8; return dict(bloom=mix(.08, .8, dk), grain=.008, vig=mix(.1, .35, dk), flash=(fl, fl, fl) if t < 56 else tuple(VL * .04 * inE(seg(t, 63.3, 63.75), 3) * (1 - seg(t, 63.75, 63.8))), fade=1 - seg(t, 63.72, 63.8))

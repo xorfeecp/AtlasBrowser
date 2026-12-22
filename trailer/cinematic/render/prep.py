@@ -31,7 +31,7 @@ def job(a):
             v = [p for p in e["parts"] if p["class"] == "sb::BrowserTab"]; c = [p for p in e["parts"] if "WebView" in p["class"]] or v
             nm = {"tall": f"page-tall-{n}-{t}.jpg", "preset": f"page-fieldnotes-{t}.jpg"}.get(kind) or next((q for q in PAGE(ed, n, t) if os.path.exists(f"{src}/{ed}/{q}")), None)
             if nm is None and n in ("zen", "ext"): nm = f"page-{'hidden' if n == 'zen' else 'fieldnotes'}-{t}.jpg"
-            if os.environ.get("NO25") and n in ("toptabs", "hidden", "zen"): nm = f"page-rail-{t}.jpg"
+            if os.environ.get("NO25") and n in ("toptabs", "hidden", "zen"): nm = f"page-fieldnotes-{t}.jpg"
             if c and nm: spots.append((nm, c[-1]["rect"]))
         for nm, r in spots:
             q = f"{src}/{ed}/{nm}"
