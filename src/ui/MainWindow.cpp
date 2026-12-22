@@ -44,6 +44,8 @@
 #include <QVariantAnimation>
 #include <QPushButton>
 #include "ui/SplitView.h"
+#include "perf/FrameProbe.h"
+#include <QStandardPaths>
 #include "ui/Theme.h"
 #include "ui/Flagship.h"
 #include "features/CleanUrl.h"
@@ -1110,6 +1112,8 @@ void MainWindow::registerCommands() {
                    });
     addCommand("settings", tr("Settings"), {"settings", "preferences", "options"}, K(Qt::CTRL | Qt::Key_Comma),
                [this](const QString&) { openSettings(); });
+    addCommand("record-performance", tr("Record Performance (30 seconds)"), {"performance", "lag", "record performance", "slow"}, {},
+               [this](const QString&) { recordPerformance(); });
     addCommand("welcome-tour", tr("Replay Welcome Tour"), {"welcome", "tour", "onboarding", "replay welcome tour"}, {},
                [this](const QString&) { QTimer::singleShot(0, this, [this] { openWelcome(); }); });
     addCommand("adblock-site", tr("Toggle Ad Blocking on This Site"), {"adblock", "block ads"}, {}, [this](const QString&) {
@@ -1928,6 +1932,47 @@ void MainWindow::applyProfileTint() {
     Theme::instance()->setTint(i >= 0 && i < tints.size() ? QColor(tints[i].hex) : QColor());
 }
 
+// One continuous drag from 420 px down to a single column of site icons. From 150 px up the sidebar keeps its full
+// layout at the dragged width; below 120 px it becomes the icon column, which follows the cursor down to 56 px and
+// settles at 56 px on release. Between 120 and 150 px the full layout holds at 150 px, so it never shows half a label.
+void MainWindow::dragSidebarTo(int x) {
+    if (m_drawer || m_topTabsMode) return;
+    if (m_sidebarAnim) m_sidebarAnim->stop();
+    x = std::clamp(x, Sidebar::kCompactWidth, kSidebarMax);
+    const bool rail = x < 120;
+    if (rail != m_rail) {
+        m_rail = rail;
+        m_sidebar->setMode(rail ? Sidebar::Mode::Compact : Sidebar::Mode::Expanded);
+        scheduleRebuild();
+    }
+    if (rail) { m_sidebar->setFixedWidth(x); return; }
+    m_customSidebar = std::max(x, kSidebarMin);
+    m_sidebar->setExpandedWidth(m_customSidebar);
+}
+
+void MainWindow::endSidebarDrag() {
+    if (m_rail) {
+        Database::setSetting("ui.sidebarRail", true);
+        if (m_sidebar->width() != Sidebar::kCompactWidth) {          // settle the icon column at 56 px
+            if (!m_sidebarAnim) {
+                m_sidebarAnim = new QVariantAnimation(this);
+                m_sidebarAnim->setEasingCurve(QEasingCurve::OutCubic);
+                connect(m_sidebarAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) { m_sidebar->setFixedWidth(v.toInt()); });
+            }
+            m_sidebarAnim->stop();
+            disconnect(m_sidebarAnim, &QVariantAnimation::finished, this, nullptr);
+            m_sidebarAnim->setDuration(Theme::instance()->motion(140));
+            m_sidebarAnim->setStartValue(m_sidebar->width());
+            m_sidebarAnim->setEndValue(int(Sidebar::kCompactWidth));
+            m_sidebarAnim->start();
+        }
+        return;
+    }
+    Database::setSetting("ui.sidebarRail", false);
+    m_customSidebar = m_sidebar->expandedWidth();
+    Database::setSetting("ui.sidebarWidth", m_customSidebar);
+}
+
 void MainWindow::applySidebarWidth() {
     if (!m_sidebar) return;
     // Mid-animation the animation owns the width; a resize event must not jump it back to the expanded size.
@@ -2612,6 +2657,34 @@ void MainWindow::toast(const QString& text) {
 }
 
 
+// ============================================================ performance recording
+// Ctrl+K › Record Performance: 30 s of the same frame probe CI uses, while the person uses Atlas as usual. The report
+// goes to the Desktop as a short text file they can send, with each activity (resizing, typing, scrolling, dragging,
+// clicking, idle) measured separately.
+void MainWindow::recordPerformance() {
+    if (m_perfProbe && m_perfProbe->running()) { toast(tr("Already recording")); return; }
+    if (!m_perfProbe) m_perfProbe = new FrameProbe(this);
+    m_perfProbe->setAutoLabels(true);
+    m_perfProbe->start();
+    toast(tr("Recording performance for 30 seconds. Use Atlas the way that felt slow."));
+    QTimer::singleShot(30000, this, [this] {
+        if (!m_perfProbe) return;
+        m_perfProbe->stop();
+        QStringList lines;
+        lines << QStringLiteral("Atlas %1 performance recording, %2").arg(QStringLiteral(SB_VERSION), QDateTime::currentDateTime().toString(Qt::ISODate));
+        lines << QStringLiteral("Window %1x%2 at %3x scale, edition %4").arg(width()).arg(height())
+                     .arg(devicePixelRatioF()).arg(EditionPolicy::displayName(EditionManager::instance()->edition()));
+        lines << QString();
+        for (const QString& l : m_perfProbe->labels()) lines << l + ": " + m_perfProbe->summary(l);
+        lines << QString() << QString::fromUtf8(QJsonDocument(m_perfProbe->toJson()).toJson(QJsonDocument::Indented));
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+        const QString path = QDir(dir).filePath(QStringLiteral("Atlas performance %1.txt").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HHmm")));
+        QFile f(path);
+        const bool ok = f.open(QIODevice::WriteOnly | QIODevice::Text) && f.write(lines.join('\n').toUtf8()) > 0;
+        toast(ok ? tr("Saved \"%1\" on your Desktop").arg(QFileInfo(path).fileName()) : tr("Couldn't save the recording"));
+    });
+}
+
 // ============================================================ fullscreen (F11 / Esc)
 void MainWindow::setWindowFullscreen(bool on) {
     if (on == m_userFullscreen) return;
@@ -3013,18 +3086,11 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
     }
     if (o == m_grip) {
         if (e->type() == QEvent::MouseButtonDblClick) { setRail(!m_rail); return true; }
-        if (m_rail) return e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseMove;
         if (e->type() == QEvent::MouseMove && (static_cast<QMouseEvent*>(e)->buttons() & Qt::LeftButton)) {
-            const int x = m_central->mapFromGlobal(static_cast<QMouseEvent*>(e)->globalPosition().toPoint()).x();
-            m_customSidebar = std::clamp(x, 200, 380);
-            applySidebarWidth();
+            dragSidebarTo(m_central->mapFromGlobal(static_cast<QMouseEvent*>(e)->globalPosition().toPoint()).x());
             return true;
         }
-        if (e->type() == QEvent::MouseButtonRelease) {
-            m_customSidebar = m_sidebar->expandedWidth();
-            Database::setSetting("ui.sidebarWidth", m_customSidebar);
-            return true;
-        }
+        if (e->type() == QEvent::MouseButtonRelease) { endSidebarDrag(); return true; }
         if (e->type() == QEvent::MouseButtonPress) return true;
         return false;
     }

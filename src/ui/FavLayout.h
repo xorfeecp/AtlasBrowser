@@ -60,7 +60,7 @@ inline int favColX(const FavGeom& g, int availableWidth, int col) {
 // Sidebar width: 248px expanded. `custom` > 0 (the user dragged the handle) wins, clamped to [200, 380].
 // Very narrow windows (< 900px) shrink it towards 200px so the page card keeps at least ~640px.
 inline int sidebarWidthFor(int windowWidth, int custom = 0) {
-    if (custom > 0) return custom < 200 ? 200 : (custom > 380 ? 380 : custom);
+    if (custom > 0) return custom < 150 ? 150 : (custom > 420 ? 420 : custom);
     const int w = windowWidth >= 900 ? 248 : 248 - (900 - windowWidth) / 3;
     return w < 200 ? 200 : w;
 }

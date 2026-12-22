@@ -129,7 +129,11 @@ private:
     void smokeToolbar(const SmokeCheck& check, const QString& shots, const QString& tag);
     void smokeMedia(SmokeCheck check, QString shots, QString tag, std::function<void()> done);
     void smokeTabs(SmokeCheck check, std::function<void()> done);
-    void smokePerf(SmokeCheck check, std::function<void()> done);   // startup, idle wake-ups, CPU, processes   // tab / split / session lifecycle, repeated
+    void smokePerf(SmokeCheck check, std::function<void()> done);
+    void smokeFeel(SmokeCheck check, std::function<void()> done);   // frame times of resize, drag, switching, typing
+    void dragSidebarTo(int x);          // the grip: continuous width, down to the icon column
+    void endSidebarDrag();
+    static constexpr int kSidebarMin = 150, kSidebarMax = 420;   // startup, idle wake-ups, CPU, processes   // tab / split / session lifecycle, repeated
     QString m_settingsPage;
     class NotificationCenter* m_notices = nullptr;
     class UpdateManager* m_updates = nullptr;
@@ -228,6 +232,8 @@ private:
 
     void onQuickEntry(const QuickEntry& e, bool newTab);
     void toast(const QString& text);
+    void recordPerformance();
+    QPointer<class FrameProbe> m_perfProbe;
 
     Sidebar* m_sidebar = nullptr;
     QWidget* m_central = nullptr;

@@ -695,7 +695,7 @@ QPoint Sidebar::boostsAnchorGlobal() const {
 }
 
 void Sidebar::setExpandedWidth(int w) {
-    m_expandedWidth = std::clamp(w, 200, 380);
+    m_expandedWidth = std::clamp(w, 150, 420);
     if (m_mode == Mode::Expanded) setFixedWidth(m_expandedWidth);
 }
 
