@@ -198,6 +198,28 @@ jobs:
           Write-Host "installed build exit $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { exit 1 }            # a failed check or a crash in the packaged build stops the release
 
+      # Only when a test run crashed: fetch Qt's own debug symbols and print the crash stacks again, readable inside Qt.
+      - name: Crash stacks with Qt symbols (only after a crash)
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Atlas\crashes'
+          $dumps = Get-ChildItem $dir -Filter 'crash-*.dmp' -ErrorAction SilentlyContinue
+          if (-not $dumps) { Write-Host 'no crashes in this run'; exit 0 }
+          $qtver = (& qmake -query QT_VERSION).Trim()
+          $sym = Join-Path $env:RUNNER_TEMP 'qtsym'
+          python -m aqt install-qt windows desktop $qtver win64_msvc2022_64 -m debug_info --archives qtbase -O $sym
+          $pdbDirs = (Get-ChildItem $sym -Recurse -Filter 'Qt6Widgets.pdb' | Select-Object -First 1).DirectoryName
+          Write-Host "Qt symbols: $pdbDirs"
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          foreach ($d in $dumps) {
+            Write-Host "==== $($d.Name)"
+            Get-Content ([IO.Path]::ChangeExtension($d.FullName, '.json')) -Raw -ErrorAction SilentlyContinue | Write-Host
+            & $cdb -z $d.FullName -y "$((Resolve-Path build).Path);$pdbDirs" -c '.ecxr; kn 40; dv /t; q' 2>&1 |
+              Select-String -Pattern '^\s*[0-9a-f]{2} ', 'ExceptionAddress', 'Attempt to', '^\S+ = ' | ForEach-Object { Write-Host $_.Line }
+          }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -100,17 +100,21 @@ void MainWindow::smokeTabs(SmokeCheck check, std::function<void()> done) {
             QTimer::singleShot(2500, this, [=] {
                 const int open = int(m_tabs.size());
                 int closed = 0;
-                if (m_active && opened.contains(QPointer<BrowserTab>(m_active))) { closeTab(m_active); ++closed; }
-                for (int i = int(opened.size()) - 1; i >= 0; i -= 2) if (opened[i]) { closeTab(opened[i]); ++closed; }
-                for (const auto& t : opened) if (t) { closeTab(t); ++closed; }
+                auto close = [&](BrowserTab* t) { if (t && m_tabs.contains(t)) ++closed; closeTab(t); };
+                const int recentBefore = int(m_closedUrls.size());
+                if (m_active && opened.contains(QPointer<BrowserTab>(m_active))) close(m_active);
+                for (int i = int(opened.size()) - 1; i >= 0; i -= 2) if (opened[i]) close(opened[i]);
+                for (const auto& t : opened) if (t) close(t);     // half of these were closed above: must be no-ops
+                const int recentAdded = std::min(25, int(m_closedUrls.size())) - std::min(25, recentBefore);
                 flushDeletes();
                 QString why;
                 const bool ok = consistent(&why);
                 check(QStringLiteral("tabs: open 12 and close them, round %1").arg(round + 1),
-                      ok && int(m_tabs.size()) == baseTabs && m_stack->count() == baseStack && liveTabs() == baseLive,
-                      QStringLiteral("%1 open -> %2 closed; tabs %3 (start %4), pages %5 (start %6), live tab objects %7 (start %8)%9")
+                      ok && closed == 12 && int(m_tabs.size()) == baseTabs && m_stack->count() == baseStack && liveTabs() == baseLive,
+                      QStringLiteral("%1 open -> %2 closed (repeat closes ignored); tabs %3 (start %4), pages %5 (start %6), "
+                                     "live tab objects %7 (start %8), recently-closed list +%9%10")
                           .arg(open).arg(closed).arg(m_tabs.size()).arg(baseTabs).arg(m_stack->count()).arg(baseStack)
-                          .arg(liveTabs()).arg(baseLive).arg(why.isEmpty() ? QString() : "; " + why));
+                          .arg(liveTabs()).arg(baseLive).arg(recentAdded).arg(why.isEmpty() ? QString() : "; " + why));
                 next();
             });
         });

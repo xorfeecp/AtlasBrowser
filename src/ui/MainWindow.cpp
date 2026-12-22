@@ -1372,7 +1372,9 @@ void MainWindow::activateTab(BrowserTab* t) {
 }
 
 void MainWindow::closeTab(BrowserTab* t) {
-    if (!t) return;
+    // A tab can be asked to close twice in one moment (window.close() and a click, a double-click on ×): the second
+    // request finds it gone and does nothing (no second "recently closed" entry, no second tab activation).
+    if (!t || !m_tabs.contains(t)) return;
     if (m_pip && m_pip->tab() == t) m_pip->close();
     if (!t->url().isEmpty() && !t->isPrivate()) { m_closedUrls.push_back(t->url()); m_closedTitles.insert(t->url().toString(), t->title()); }
     while (m_closedUrls.size() > 25) m_closedTitles.remove(m_closedUrls.takeFirst().toString());
