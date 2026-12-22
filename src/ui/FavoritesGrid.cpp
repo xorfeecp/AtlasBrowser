@@ -62,14 +62,17 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        // Soft tiles in the canvas (no outline); the open site's tile is lifted onto the page's white.
         QPainterPath path;
-        path.addRoundedRect(r, 10, 10);
-        QColor bg = th->surface();
+        path.addRoundedRect(r, 12, 12);
+        QColor bg = m_item.active ? th->surface() : th->palette().fill;
         if (m_down) bg = th->fillHover();
-        else if (m_hover) bg = th->fill();
+        else if (m_hover && !m_item.active) bg = th->palette().fillHover;
+        if (m_item.active && !th->dark()) {
+            p.fillPath(path.translated(0, 1), QColor(0, 0, 0, 14));
+        }
         p.fillPath(path, bg);
-        p.setPen(QPen(m_item.active ? th->accent() : th->hairline(), 1));
-        p.drawPath(path);
+        if (m_item.active) { p.setPen(QPen(th->hairline(), 1)); p.drawPath(path); }
 
         const QIcon icon = m_item.icon;
         if (style == FavStyle::IconOnly) {

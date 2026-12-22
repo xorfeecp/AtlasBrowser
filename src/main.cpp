@@ -18,6 +18,7 @@
 #include "InstanceLock.h"
 
 #include <QApplication>
+#include <QThread>
 #include "perf/FrameProbe.h"
 #include <QDateTime>
 #include <QTimer>
@@ -47,7 +48,8 @@ class AtlasApplication : public QApplication {
 public:
     using QApplication::QApplication;
     bool notify(QObject* o, QEvent* e) override {
-        if (!sb::FrameProbe::s_active) return QApplication::notify(o, e);
+        // Only the UI thread is timed: notify() also runs on worker threads, and the probe's tables are not shared.
+        if (!sb::FrameProbe::s_active || QThread::currentThread() != thread()) return QApplication::notify(o, e);
         sb::FrameProbe::eventBegin();
         const bool r = QApplication::notify(o, e);
         sb::FrameProbe::eventEnd(o, e);

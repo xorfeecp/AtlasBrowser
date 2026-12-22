@@ -182,14 +182,49 @@ private:
 
 // The window canvas: one fill (the Space-tinted stone or graphite) with a faint light from the top. Every chrome
 // panel (sidebar, header, tab strip) is transparent over it, so a Space switch repaints and never re-styles.
+// The Space's colour also glows faintly from the top-left corner, behind the sidebar, so each Space has its own light
+// without colouring anything you read. A Space switch fades canvas and glow to the new colour in 220 ms.
 void MainWindow::paintEvent(QPaintEvent* e) {
     QPainter p(this);
-    const QColor c = Theme::instance()->canvas();
-    if (!Theme::instance()->metrics().gradients && !Theme::instance()->dark()) { p.fillRect(e->rect(), c); return; }
-    QLinearGradient g(0, 0, 0, height());
-    g.setColorAt(0, Theme::instance()->dark() ? c.lighter(106) : c.lighter(102));
-    g.setColorAt(1, c);
+    auto* th = Theme::instance();
+    const QColor c = m_canvasShown.isValid() ? m_canvasShown : th->canvas();
+    p.fillRect(e->rect(), c);
+    if (isFullScreen() || EditionManager::instance()->leanActive()) return;
+    QColor glow = m_glowShown.isValid() ? m_glowShown : th->accent();
+    glow.setAlpha(th->dark() ? 34 : 30);
+    QRadialGradient g(QPointF(0, 0), std::max(420.0, width() * 0.55));
+    g.setColorAt(0, glow);
+    glow.setAlpha(0);
+    g.setColorAt(1, glow);
     p.fillRect(e->rect(), g);
+}
+
+void MainWindow::fadeCanvas() {
+    auto* th = Theme::instance();
+    const QColor fromC = m_canvasShown.isValid() ? m_canvasShown : th->canvas();
+    const QColor fromG = m_glowShown.isValid() ? m_glowShown : th->accent();
+    const QColor toC = th->canvas();
+    const QColor toG = th->tint().isValid() ? th->tint() : th->accent();
+    if (!m_canvasAnim) {
+        m_canvasAnim = new QVariantAnimation(this);
+        m_canvasAnim->setEasingCurve(QEasingCurve::OutCubic);
+    }
+    m_canvasAnim->stop();
+    m_canvasAnim->disconnect(this);
+    m_canvasAnim->setDuration(th->motion(220));
+    m_canvasAnim->setStartValue(0.0);
+    m_canvasAnim->setEndValue(1.0);
+    auto lerp = [](const QColor& a, const QColor& b, qreal t) {
+        return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t,
+                                a.blueF() + (b.blueF() - a.blueF()) * t);
+    };
+    connect(m_canvasAnim, &QVariantAnimation::valueChanged, this, [=](const QVariant& v) {
+        m_canvasShown = lerp(fromC, toC, v.toReal());
+        m_glowShown = lerp(fromG, toG, v.toReal());
+        update();
+    });
+    if (m_canvasAnim->duration() <= 0) { m_canvasShown = toC; m_glowShown = toG; update(); return; }
+    m_canvasAnim->start();
 }
 
 // ======================================================================= ctor
@@ -197,7 +232,9 @@ MainWindow::MainWindow() {
     setWindowTitle("Atlas");
     setObjectName("Main");
     setAttribute(Qt::WA_OpaquePaintEvent);  // paintEvent fills every pixel: the canvas is painted once, here
-    connect(Theme::instance(), &Theme::canvasChanged, this, [this] { update(); });
+    connect(Theme::instance(), &Theme::canvasChanged, this, &MainWindow::fadeCanvas);
+    connect(Theme::instance(), &Theme::changed, this, [this] { m_canvasShown = QColor(); m_glowShown = Theme::instance()->tint(); update(); });
+    m_glowShown = Theme::instance()->tint();
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     setMinimumSize(760, 520);
     setFocusPolicy(Qt::NoFocus);          // no blue focus ring around the window after closing modals
@@ -599,11 +636,13 @@ void MainWindow::buildUi() {
     m_contentFrame->setAttribute(Qt::WA_StyledBackground);
     // Antialiased 12px white card with a #E5E7EB hairline; square and borderless edge-to-edge / fullscreen, bare in Split View.
     RoundedSurface::install(m_contentFrame, {
-        [this] { return m_contentFrame->property("edge").toBool() ? 0.0 : 12.0; },
+        [this] { return m_contentFrame->property("edge").toBool() ? 0.0 : 10.0; },
         [this] { return m_contentFrame->property("split").toBool() ? QColor(Qt::transparent) : Theme::instance()->surface(); },
         [this] {
             const bool bare = m_contentFrame->property("split").toBool() || m_contentFrame->property("edge").toBool();
-            return bare ? QColor() : (Theme::instance()->dark() ? Theme::instance()->hairline() : QColor("#E2E8F0"));
+            QColor h = Theme::instance()->hairline();
+            if (!Theme::instance()->dark()) h = h.darker(104);
+            return bare ? QColor() : h;
         }});
     auto* cf = new QVBoxLayout(m_contentFrame);
     cf->setContentsMargins(1, 1, 1, 1);
@@ -613,6 +652,7 @@ void MainWindow::buildUi() {
     m_contentFrame->setFocusPolicy(Qt::NoFocus);
     connect(m_stack, &QStackedWidget::currentChanged, this, [this] {
         const bool split = qobject_cast<SplitView*>(m_stack->currentWidget()) != nullptr;
+        if (m_contentFrame->property("split").toBool() == split) return;    // a tab switch: nothing to re-style
         m_contentFrame->setProperty("split", split);
         m_contentFrame->layout()->setContentsMargins(split ? 0 : 1, split ? 0 : 1, split ? 0 : 1, split ? 0 : 1);
         m_contentFrame->style()->unpolish(m_contentFrame);

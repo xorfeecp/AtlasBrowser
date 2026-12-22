@@ -55,7 +55,8 @@ public:
     const Palette& palette() const { return m_pal; }
     const Metrics& metrics() const { return m_met; }
 
-    QColor canvas() const { return m_pal.canvas; }       // window / sidebar / gutters
+    QColor canvas() const { return m_pal.canvas; }
+    QColor tint() const { return m_tint; }          // the current Space's colour (invalid = none)       // window / sidebar / gutters
     QColor surface() const { return m_pal.surface; }     // cards, popovers, active pill
     QColor fill() const { return m_pal.fill; }           // idle secondary pill
     QColor fillHover() const { return m_pal.fillHover; }

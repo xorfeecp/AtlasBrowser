@@ -85,6 +85,9 @@ protected:
     void showEvent(QShowEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void paintEvent(QPaintEvent*) override;
+    void fadeCanvas();
+    QColor m_canvasShown, m_glowShown;
+    class QVariantAnimation* m_canvasAnim = nullptr;
 
 private:
     // ---- redesign layer
