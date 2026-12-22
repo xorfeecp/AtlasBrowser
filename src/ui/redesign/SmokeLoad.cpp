@@ -20,6 +20,8 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QTimer>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QVersionNumber>
 #include <algorithm>
 #include <memory>
@@ -149,36 +151,49 @@ void MainWindow::smokeLoad(SmokeCheck check, std::function<void()> done) {
     QList<QPointer<BrowserTab>> opened;
     const bool pool = WebView::s_poolEnabled;
     WebView::s_poolEnabled = false;                    // every load builds its own view, with the mode under test
-    for (const QUrl& u : sites) {
-        if (!ab) {
-            const Load L = loadOnce(u, -1, nullptr);
-            check(QStringLiteral("speed: open %1").arg(u.host()), true,
-                  L.ok ? QStringLiteral("Atlas's part %1; engine: first paint %2, loaded %3").arg(ms(L.atlas), ms(L.fcp), ms(L.load))
-                       : QStringLiteral("didn't load in 20 s on the test machine (network)"));
-            continue;
-        }
-        loadOnce(u, 1, nullptr);                       // warm the cache
-        QList<double> oldLoad, newLoad, oldFcp, newFcp, atlasShare;
-        int okCount = 0;
-        for (int round = 0; round < 2; ++round) {
-            for (int mode : {2, 1}) {
-                const Load L = loadOnce(u, round ? 3 - mode : mode, nullptr);
-                const int m = round ? 3 - mode : mode;
-                if (!L.ok) continue;
-                ++okCount;
-                (m == 2 ? oldLoad : newLoad) << L.load;
-                if (L.fcp >= 0) (m == 2 ? oldFcp : newFcp) << L.fcp;
-                atlasShare << L.atlas;
-            }
-        }
-        if (okCount == 0) {
-            check(QStringLiteral("speed: open %1").arg(u.host()), true, QStringLiteral("didn't load in 20 s on the test machine (network)"));
-            continue;
-        }
+    for (const QUrl& u : sites) {                     // real sites, once each (the runner's network varies a lot)
+        const Load L = loadOnce(u, -1, nullptr);
         check(QStringLiteral("speed: open %1").arg(u.host()), true,
-              QStringLiteral("Atlas's part (call to the engine starting) median %1; engine, every request watched (0.4): "
-                             "first paint %2, loaded %3; only ad networks watched (0.5): first paint %4, loaded %5")
-                  .arg(ms(median(atlasShare)), ms(median(oldFcp)), ms(median(oldLoad)), ms(median(newFcp)), ms(median(newLoad))));
+              L.ok && L.fcp >= 0 ? QStringLiteral("Atlas's part %1; engine: first paint %2, loaded %3").arg(ms(L.atlas), ms(L.fcp), ms(L.load))
+                                 : QStringLiteral("no real page on the test machine's network (consent or error page)"));
+    }
+    // Request watching, 0.4 vs 0.5, on a page served from this machine (no network noise): 300 images from a local
+    // server, so the difference is only what each request costs on its way through Atlas.
+    if (ab) {
+        auto* server = new QTcpServer(this);
+        server->listen(QHostAddress::LocalHost);
+        static const QByteArray png = QByteArray::fromBase64(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+        connect(server, &QTcpServer::newConnection, server, [server] {
+            while (QTcpSocket* c = server->nextPendingConnection()) {
+                connect(c, &QTcpSocket::readyRead, c, [c] {
+                    const QByteArray req = c->readAll();
+                    const QByteArray path = req.split(' ').value(1);
+                    QByteArray body, type = "image/png";
+                    if (path.startsWith("/page")) {
+                        type = "text/html";
+                        body = "<!doctype html><title>Atlas request test</title><body>";
+                        for (int i = 0; i < 300; ++i) body += "<img width=8 height=8 src='/i/" + path.mid(5) + "-" + QByteArray::number(i) + ".png'>";
+                    } else body = png;
+                    c->write("HTTP/1.1 200 OK\r\nContent-Type: " + type + "\r\nCache-Control: no-store\r\nContent-Length: "
+                             + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                    c->disconnectFromHost();
+                });
+                connect(c, &QTcpSocket::disconnected, c, &QObject::deleteLater);
+            }
+        });
+        QList<double> oldLoad, newLoad;
+        for (int round = 0; round < 6; ++round) {
+            const int mode = ((round + 1) / 2) % 2 == 0 ? 2 : 1;     // 2,1,1,2,2,1: neither goes first every time
+            const QUrl u(QStringLiteral("http://127.0.0.1:%1/page%2").arg(server->serverPort()).arg(round));
+            const Load L = loadOnce(u, mode, nullptr);
+            if (L.ok) (mode == 2 ? oldLoad : newLoad) << L.load;
+        }
+        server->close();
+        server->deleteLater();
+        check("speed: 300 requests, each watched by Atlas (0.4) vs only ad networks (0.5)", !oldLoad.isEmpty() && !newLoad.isEmpty(),
+              QStringLiteral("page with 300 images from this machine: 0.4 loaded in %1, 0.5 in %2 (median of 3 each)")
+                  .arg(ms(median(oldLoad)), ms(median(newLoad))));
     }
     WebView::s_filterModeOverride = -1;
     WebView::s_poolEnabled = pool;
