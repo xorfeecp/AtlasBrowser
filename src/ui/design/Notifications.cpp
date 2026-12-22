@@ -1,6 +1,7 @@
 #include "ui/design/Notifications.h"
 #include "ui/Theme.h"
 #include <QEvent>
+#include <algorithm>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -225,6 +226,10 @@ void NotificationCenter::relayout() {
     int y = area.top() + 10 - pad;
     for (const auto& c : m_cards) {
         if (!c) continue;
+        // 340 px wide where there is room; a narrow window gets a narrower card (never past the page's edges), and
+        // the height follows the wrapped text either way.
+        const int cardW = std::clamp(area.width() - 20, 200, 340);
+        if (c->width() != cardW + 2 * pad) c->setFixedWidth(cardW + 2 * pad);
         c->fitHeight(area.height() - 20 + 2 * pad);
         const QPoint tl(area.right() - c->width() - 10 + pad, y);
         c->move(tl);

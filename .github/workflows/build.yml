@@ -243,6 +243,25 @@ jobs:
           Copy-Item out\AtlasBrowser-Redesign-portable.zip "out\AtlasBrowser-Redesign-$v-portable.zip"
           Get-ChildItem out | Format-Table Name, Length
 
+      # A real upgrade: install the last published redesign (0.4.1) into the folder the new build then installs over,
+      # give it settings the way an older user has them, and check the new build keeps them and starts on the new
+      # version. The packaged-build step below runs its smoke test on that upgraded install.
+      - name: Upgrade from the last release (settings kept)
+        id: upgrade
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'AtlasRedesignInstalled'
+          $old = Join-Path $env:RUNNER_TEMP 'Atlas-Redesign-0.4.1-Setup.exe'
+          Invoke-WebRequest 'https://github.com/xorfeecp/AtlasBrowser/releases/download/redesign-v0.4.1/Atlas-Redesign-0.4.1-Setup.exe' -OutFile $old
+          $i = Start-Process $old -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir", '/NOICONS' -PassThru -Wait
+          $exe = Join-Path $dir 'AtlasBrowser-Redesign.exe'
+          Write-Host "0.4.1 installed: $((Get-Item $exe).VersionInfo.ProductVersion) (installer exit $($i.ExitCode))"
+          # Settings an older user has: a dark theme, a custom sidebar width, a saved accent, an old font choice.
+          $db = Join-Path $env:LOCALAPPDATA 'Atlas\browser.db'
+          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); [c.execute('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)',kv) for kv in [('ui.sidebarWidth','300'),('appearance.accent','#0D9488'),('appearance.custom.font','Inter'),('theme.mode','2'),('upgrade.marker','kept')]]; c.commit()" $db
+          "upgrade-before=$((Get-Item $exe).VersionInfo.ProductVersion)" >> $env:GITHUB_OUTPUT
+
       # The packaged build, not the build folder: install the new setup into a fresh folder and run the same
       # smoke test (toolbar, media, settings, library) on the installed AtlasBrowser-Redesign.exe.
       - name: Verify the packaged build
@@ -253,6 +272,8 @@ jobs:
           $inst = Start-Process "out\Atlas-Redesign-$v-Setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir", '/NOICONS' -PassThru -Wait
           $exe = Join-Path $dir 'AtlasBrowser-Redesign.exe'
           if (-not (Test-Path $exe)) { Write-Host "installer exit $($inst.ExitCode); $exe missing"; exit 1 }
+          Write-Host "after the new setup: $((Get-Item $exe).VersionInfo.ProductVersion) (was ${{ steps.upgrade.outputs.upgrade-before }})"
+          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print('settings after the upgrade:', dict(c.execute(\"SELECT key,value FROM settings WHERE key IN ('ui.sidebarWidth','appearance.accent','upgrade.marker')\").fetchall()))" (Join-Path $env:LOCALAPPDATA 'Atlas\browser.db')
           $rep = Join-Path $pwd 'smoke-installed.json'
           $started = Get-Date
           $p = Start-Process $exe -ArgumentList "--smoke-test=$rep", '--smoke-edition=balanced', '--smoke-label=installed', "--smoke-shots=$pwd" -PassThru

@@ -16,11 +16,12 @@ $Classic = (Resolve-Path $Classic).Path
 $Redesign = (Resolve-Path $Redesign).Path
 $data = Join-Path $env:LOCALAPPDATA 'Atlas'
 
-# ---- 1. Redesign in each edition (plus Balanced at 150% display scaling)
+# ---- 1. Redesign in each edition (plus Balanced at 125% and 150% display scaling)
 $runs = @(
   @{ ed = 'minimal'; label = 'minimal'; scale = '' },
   @{ ed = 'balanced'; label = 'balanced'; scale = '' },
   @{ ed = 'premium'; label = 'premium'; scale = '' },
+  @{ ed = 'balanced'; label = 'balanced-125'; scale = '1.25' },
   @{ ed = 'balanced'; label = 'balanced-150'; scale = '1.5' }
 )
 $started = Get-Date

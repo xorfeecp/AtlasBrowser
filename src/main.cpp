@@ -15,6 +15,7 @@
 #include "ui/redesign/SetupFlow.h"
 #include "ui/Modal.h"
 #include "ui/Theme.h"
+#include "ui/design/SmoothSurfaces.h"
 #include "InstanceLock.h"
 
 #include <QApplication>
@@ -148,6 +149,7 @@ int main(int argc, char* argv[]) {
         Engine::instance()->setExtraBrowserArgs(args.trimmed());
     }
     MainWindow::s_startupMarks << qMakePair(QStringLiteral("database open"), QDateTime::currentMSecsSinceEpoch());
+    sb::SmoothSurfaces::install();          // antialiased rounded backgrounds for themed widgets (see the header)
     Theme::instance()->init();
     Workspace::instance()->load();
     Workspace::instance()->ensureDefaultWorkspaces();

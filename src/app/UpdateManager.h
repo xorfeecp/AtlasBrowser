@@ -8,7 +8,8 @@ class QNetworkAccessManager;
 
 namespace sb {
 
-// Updates for Atlas Redesign (GitHub release "redesign-latest", asset Atlas-Redesign-Setup.exe).
+// Updates for Atlas Redesign: the highest "redesign-vX.Y.Z" release on GitHub, only when it is newer than this build
+// (asset Atlas-Redesign-X.Y.Z-Setup.exe). An older or equal build is never offered, staged or installed.
 //
 //   1. Checks shortly after start-up and every 6 hours (Settings > Updates can turn checking off).
 //   2. A newer build shows an in-browser notice: version, short release notes, the date it will install itself, and
@@ -22,7 +23,8 @@ class UpdateManager : public QObject {
 public:
     struct Info {
         QString commit;          // full sha of the build
-        QString version;         // "0.3.0 (abc1234)"
+        QString version;         // "0.5.0 (abc1234)"
+        QString versionNumber;   // "0.5.0"
         QString notes;           // first lines of the commit message
         QUrl installerUrl;
         QString sha256;          // from the release asset digest when GitHub provides it

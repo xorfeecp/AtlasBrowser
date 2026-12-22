@@ -134,7 +134,8 @@ private:
     void smokeMedia(SmokeCheck check, QString shots, QString tag, std::function<void()> done);
     void smokeTabs(SmokeCheck check, std::function<void()> done);
     void smokePerf(SmokeCheck check, std::function<void()> done);
-    void smokeFeel(SmokeCheck check, std::function<void()> done);   // frame times of resize, drag, switching, typing
+    void smokeFeel(SmokeCheck check, std::function<void()> done);
+    void smokeLoad(SmokeCheck check, std::function<void()> done);   // New Tab, real sites (Atlas vs engine), scrolling, many tabs   // frame times of resize, drag, switching, typing
     void dragSidebarTo(int x);          // the grip: continuous width, down to the icon column
     void endSidebarDrag();
     static constexpr int kSidebarMin = 150, kSidebarMax = 420;   // startup, idle wake-ups, CPU, processes   // tab / split / session lifecycle, repeated

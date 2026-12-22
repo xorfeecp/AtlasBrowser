@@ -1,5 +1,6 @@
 #include "ui/Theme.h"
 #include "ui/SvgIconFactory.h"
+#include "ui/design/SmoothSurfaces.h"
 #include <QHash>
 #include "storage/Database.h"
 #include "app/Edition.h"
@@ -295,11 +296,37 @@ QFont Theme::tuned(QFont f, int px, int weight) {
     f.setLetterSpacing(QFont::PercentageSpacing, 100);
     return f;
 }
+// ---- one type scale for all of Atlas
+// Every font in the app comes through uiFont / headerFont, so the scale lives here rather than in each widget:
+//   11 caption · 12 footnote · 13 body · 15 callout · 17 headline · 20 title 2 · 26 title 1 · 34+ display
+// Requested sizes snap to the nearest step (nothing below 11 px), weights stay light: Regular for text, Medium for
+// small emphasis, Semibold for headings; Bold only at display sizes. Letter spacing tightens a little on large sizes
+// and opens a little on the smallest, as Apple's and Microsoft's own type ramps do.
+static int typeStep(int px) {
+    static const int steps[] = {11, 12, 13, 15, 17, 20, 26, 34};
+    if (px <= 11) return 11;
+    if (px >= 34) return px;                       // display sizes (New Tab name, clock) as asked
+    int best = steps[0];
+    for (int s : steps) if (std::abs(s - px) < std::abs(best - px) || (std::abs(s - px) == std::abs(best - px) && s > best)) best = s;
+    return best;
+}
+static int typeWeight(int px, int weight) {
+    if (weight >= QFont::Bold && px < 26) return QFont::DemiBold;          // no bold UI text
+    if (weight >= QFont::DemiBold && px <= 12) return QFont::Medium;       // small semibold reads heavy on Windows
+    return weight;
+}
+static QFont typed(const QString& family, int px, int weight) {
+    const int size = typeStep(px);
+    QFont f = Theme::tuned(QFont(family), size, typeWeight(size, weight));
+    if (size >= 20) f.setLetterSpacing(QFont::PercentageSpacing, 98.5);
+    else if (size <= 11) f.setLetterSpacing(QFont::AbsoluteSpacing, 0.2);
+    return f;
+}
 QFont Theme::headerFont(int px, int weight) const {
     // Display optical size from 18 px up; below that the Text cut reads better.
-    return tuned(QFont(px >= 18 ? m_header : m_ui), px, weight);
+    return typed(typeStep(px) >= 18 ? m_header : m_ui, px, weight);
 }
-QFont Theme::uiFont(int px, int weight) const { return tuned(QFont(m_ui), px, weight); }
+QFont Theme::uiFont(int px, int weight) const { return typed(m_ui, px, weight); }
 
 void Theme::drawGlyph(QPainter& p, Glyph g, const QRectF& r, const QColor& color) {
     SvgIconFactory::paint(p, g, r, color);
@@ -374,9 +401,9 @@ QString Theme::styleSheet() const {
 * { outline: none; }
 QDialog:focus, QFrame:focus, QWidget#Main:focus { border: none; }
 QWidget#Main { background: transparent; }
-QToolTip { color: %TEXT%; background: %SURFACE%; border: 1px solid %HAIR%; padding: 5px 9px; border-radius: 8px; }
-QMenu { background: %SURFACE%; color: %TEXT%; border: 1px solid %HAIR%; border-radius: 12px; padding: 6px; }
-QMenu::item { padding: 7px 24px 7px 12px; border-radius: 7px; }
+QToolTip { color: %TEXT%; background: %SURFACE%; border: %POPBORDER%; padding: 5px 9px; border-radius: 0; }
+QMenu { background: %SURFACE%; color: %TEXT%; border: %POPBORDER%; border-radius: 0; padding: 6px; }
+QMenu::item { padding: 7px 24px 7px 12px; border-radius: 6px; }
 QMenu::item:selected { background: %FILL%; }
 QMenu::separator { height: 1px; background: %HAIR%; margin: 5px 8px; }
 QScrollBar:vertical { width: 8px; background: transparent; margin: 2px; }
@@ -395,15 +422,15 @@ QTreeWidget#Tree, QTreeWidget#Tree > QWidget { background: transparent; border: 
 #SpaceBar { background: transparent; border-top: 1px solid %HAIR%; }
 #AccountBar { background: transparent; border: none; }
 QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 12px; border-top-right-radius: 12px; }
-QPushButton#BoostZap { border: 1px solid %HAIR%; border-radius: 8px; background: %FILL%; text-align: left; padding: 6px 12px; font-weight: 500; }
-QPushButton#BoostZap:hover { background: %FILLHOVER%; }
+QPushButton#BoostZap { border: 1px solid transparent; border-radius: 8px; background: transparent; text-align: left; padding: 6px 12px; font-weight: 500; }
+QPushButton#BoostZap:hover { background: transparent; }
 QToolButton#Chrome { border: none; border-radius: 8px; padding: 4px; color: %TEXT%; background: transparent; }
-QToolButton#Chrome:hover { background: %FILL%; }
-QToolButton#Chrome:pressed { background: %FILLHOVER%; }
+QToolButton#Chrome:hover { background: transparent; }
+QToolButton#Chrome:pressed { background: transparent; }
 QToolButton#Chrome:disabled { color: %MUTED%; }
 QToolButton#WinClose { border: none; border-radius: 8px; padding: 4px; color: %TEXT%; background: transparent; }
-QToolButton#WinClose:hover { background: #FEE2E2; color: #DC2626; }
-QToolButton#WinClose:pressed { background: #FECACA; }
+QToolButton#WinClose:hover { background: transparent; color: #DC2626; }
+QToolButton#WinClose:pressed { background: transparent; }
 
 /* omnibox / pills */
 /* the pill itself is painted by RoundedSurface (10px, antialiased); QSS only lays out the text */
@@ -420,39 +447,42 @@ QToolButton#CaptionClose { border: none; border-radius: 0; background: transpare
 QToolButton#CaptionClose:hover { background: #E81123; }
 QToolButton#CaptionClose:pressed { background: #F1707A; }
 QPushButton#Flat { text-align: left; border: none; border-radius: 8px; padding: 7px 10px; color: %TEXT2%; background: transparent; }
-QPushButton#Flat:hover { background: %FILL%; color: %TEXT%; }
-QFrame#Card { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: 14px; }
+QPushButton#Flat:hover { background: transparent; color: %TEXT%; }
+QFrame#Card { background: transparent; border: 1px solid transparent; border-radius: 14px; }
 QListWidget#Popup { background: %SURFACE%; color: %TEXT%; border: 1px solid %HAIR%; border-radius: 12px; padding: 6px; }
 QListWidget#Popup::item { border-radius: 8px; }
 QSplitter::handle { background: transparent; }
 QSplitter, QStackedWidget { outline: none; border: none; }
 QToolButton#PinnedTab { border: 1px solid transparent; border-radius: 8px; background: transparent; padding: 0; }
-QToolButton#PinnedTab:hover { background: %FILL%; }
-QToolButton#PinnedTab:checked { background: %SELECTED%; border: 1px solid %HAIR%; }
+QToolButton#PinnedTab:hover { background: transparent; }
+QToolButton#PinnedTab:checked { background: transparent; border: 1px solid transparent; }
 QTabBar#TopTabs::tab { background: transparent; color: %TEXT2%; padding: 6px 14px; margin: 4px 2px;
   border-radius: 9px; max-width: 220px; }
-QTabBar#TopTabs::tab:selected { background: %SELECTED%; color: %TEXT%; font-weight: 600; }
+QTabBar#TopTabs::tab:selected { background: %SELECTED%; color: %TEXT%; font-weight: 500; }
 QTabBar#TopTabs::tab:hover:!selected { background: %FILL%; }
 
 /* dialogs & form controls */
 QDialog, QWidget#Dialog { background: %SURFACE%; color: %TEXT%; }
-QPlainTextEdit, QTextEdit, QLineEdit, QSpinBox, QComboBox, QTableWidget, QListWidget { background: %FILL%; color: %TEXT%;
+QPlainTextEdit, QTextEdit, QTableWidget, QListWidget { background: %FILL%; color: %TEXT%;
   border: 1px solid transparent; border-radius: 8px; padding: 5px 8px; selection-background-color: %ACCENT%; selection-color: white; }
-QPlainTextEdit:focus, QTextEdit:focus, QLineEdit:focus, QSpinBox:focus, QComboBox:focus { background: %SURFACE%; border: 1px solid %ACCENT%; }
+QLineEdit, QSpinBox, QComboBox { background: transparent; color: %TEXT%;
+  border: 1px solid transparent; border-radius: 8px; padding: 5px 8px; selection-background-color: %ACCENT%; selection-color: white; }
+QPlainTextEdit:focus, QTextEdit:focus { background: %SURFACE%; border: 1px solid %ACCENT%; }
+QLineEdit:focus, QSpinBox:focus, QComboBox:focus { background: transparent; border: 1px solid transparent; }
 QComboBox { padding-right: 26px; }
 QComboBox::drop-down { border: none; width: 24px; }
 QComboBox::down-arrow { image: url(:/icons/chevron-down.svg); width: 12px; height: 12px; }
-QComboBox QAbstractItemView { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: 10px; padding: 4px;
+QComboBox QAbstractItemView { background: %SURFACE%; border: %POPBORDER%; border-radius: 0; padding: 4px;
   selection-background-color: %FILL%; selection-color: %TEXT%; outline: none; }
-QPushButton { background: %FILL%; color: %TEXT%; border: none; border-radius: 8px; padding: 7px 14px; }
-QPushButton:hover { background: %FILLHOVER%; }
+QPushButton { background: transparent; color: %TEXT%; border: none; border-radius: 8px; padding: 7px 14px; }
+QPushButton:hover { background: transparent; }
 QPushButton:disabled { color: %MUTED%; }
-QPushButton#Primary, QPushButton:default { background: %ACCENT%; color: white; border: none; border-radius: 16px; padding: 8px 18px; }
-QPushButton#Primary:hover, QPushButton:default:hover { background: %ACCENTHOVER%; }
-QPushButton#Primary:disabled { background: %FILLHOVER%; color: %MUTED%; }
+QPushButton#Primary, QPushButton:default { background: transparent; color: white; border: none; border-radius: 16px; padding: 8px 18px; }
+QPushButton#Primary:hover, QPushButton:default:hover { background: transparent; }
+QPushButton#Primary:disabled { background: transparent; color: %MUTED%; }
 QLabel { color: %TEXT%; background: transparent; }
 QLabel#Muted { color: %MUTED%; }
-QLabel#Section { color: %MUTED%; font-size: 11px; font-weight: 600; }
+QLabel#Section { color: %MUTED%; font-size: 11px; font-weight: 500; letter-spacing: 0.3px; }
 QCheckBox { color: %TEXT%; spacing: 8px; }
 QProgressBar { background: %TRACK%; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; }
 QProgressBar::chunk { background: %ACCENT%; border-radius: 2px; }
@@ -460,34 +490,34 @@ QHeaderView::section { background: transparent; color: %MUTED%; border: none; pa
 QTableWidget { gridline-color: %HAIR%; }
 
 /* settings */
-QFrame#SettingsCard { background: %CARD%; border: 1px solid %HAIR%; border-radius: 12px; }
+QFrame#SettingsCard { background: transparent; border: 1px solid transparent; border-radius: 12px; }
 QFrame#NavRail { background: %CANVASBASE%; border: none; border-right: 1px solid %HAIR%; border-top-left-radius: 14px; border-bottom-left-radius: 14px; }
-QPushButton#NavItem { background: transparent; color: %TEXT2%; text-align: left; border-radius: 8px; padding: 8px 10px; font-weight: 500; }
-QPushButton#NavItem:hover { background: %FILL%; }
-QPushButton#NavItem:checked { background: %TRACK%; color: %TEXT%; font-weight: 600; }
+QPushButton#NavItem { background: transparent; color: %TEXT2%; text-align: left; border-radius: 8px; padding: 8px 10px; font-weight: 400; }
+QPushButton#NavItem:hover { background: transparent; }
+QPushButton#NavItem:checked { background: transparent; color: %TEXT%; font-weight: 500; }
 
 /* ---- redesign components (Balanced / Premium tokens; Minimal maps to the classic values) */
-QPushButton#Primary { border-radius: %RPRIMARY%px; min-height: %CTRLH%px; padding: 0 16px; color: %ACCENTTEXT%; font-weight: 600; }
-QPushButton#Secondary { background: %SURFACE%; color: %TEXT%; border: 1px solid %HAIR%; border-radius: %RMD%px; min-height: %CTRLH%px; padding: 0 14px; }
-QPushButton#Secondary:hover { background: %FILL%; }
+QPushButton#Primary { border-radius: %RPRIMARY%px; min-height: %CTRLH%px; padding: 0 16px; color: %ACCENTTEXT%; font-weight: 500; }
+QPushButton#Secondary { background: transparent; color: %TEXT%; border: 1px solid transparent; border-radius: %RMD%px; min-height: %CTRLH%px; padding: 0 14px; }
+QPushButton#Secondary:hover { background: transparent; }
 QPushButton#Ghost { background: transparent; color: %TEXT2%; border: none; border-radius: %RMD%px; min-height: %CTRLH%px; padding: 0 12px; }
-QPushButton#Ghost:hover { background: %FILL%; color: %TEXT%; }
-QPushButton#Danger { background: %DANGER%; color: white; border: none; border-radius: %RMD%px; min-height: %CTRLH%px; padding: 0 16px; font-weight: 600; }
-QPushButton#Chip { background: %FILL%; color: %TEXT2%; border: 1px solid transparent; border-radius: 13px; padding: 4px 12px; }
-QPushButton#Chip:hover { background: %FILLHOVER%; color: %TEXT%; }
-QPushButton#Chip:checked { background: %ACCENTSOFT%; color: %ACCENT%; border: 1px solid %ACCENT%; font-weight: 600; }
-QFrame#RdCard { background: %SURFACE%; border: 1px solid %HAIR%; border-radius: %RLG%px; }
-QFrame#RdCardSoft { background: %CARD%; border: 1px solid %HAIR%; border-radius: %RLG%px; }
+QPushButton#Ghost:hover { background: transparent; color: %TEXT%; }
+QPushButton#Danger { background: transparent; color: white; border: none; border-radius: %RMD%px; min-height: %CTRLH%px; padding: 0 16px; font-weight: 600; }
+QPushButton#Chip { background: transparent; color: %TEXT2%; border: 1px solid transparent; border-radius: 13px; padding: 4px 12px; }
+QPushButton#Chip:hover { background: transparent; color: %TEXT%; }
+QPushButton#Chip:checked { background: transparent; color: %ACCENT%; border: 1px solid transparent; font-weight: 600; }
+QFrame#RdCard { background: transparent; border: 1px solid transparent; border-radius: %RLG%px; }
+QFrame#RdCardSoft { background: transparent; border: 1px solid transparent; border-radius: %RLG%px; }
 QFrame#RdRow { background: transparent; border: none; border-bottom: 1px solid %HAIR%; }
-QLabel#H1 { font-size: 28px; font-weight: 700; color: %TEXT%; }
-QLabel#H2 { font-size: 22px; font-weight: 600; color: %TEXT%; }
-QLabel#H3 { font-size: 18px; font-weight: 600; color: %TEXT%; }
+QLabel#H1 { font-size: 26px; font-weight: 600; color: %TEXT%; }
+QLabel#H2 { font-size: 20px; font-weight: 600; color: %TEXT%; }
+QLabel#H3 { font-size: 17px; font-weight: 600; color: %TEXT%; }
 QLabel#Body { font-size: 14px; color: %TEXT%; }
 QLabel#Sub { font-size: 13px; color: %TEXT2%; }
 QLabel#Caption { font-size: 12px; color: %MUTED%; }
-QLabel#Badge { background: %ACCENTSOFT%; color: %ACCENT%; border-radius: 9px; padding: 2px 8px; font-size: 11px; font-weight: 600; }
-QLineEdit#Search { background: %FILL%; border: 1px solid transparent; border-radius: %RMD%px; padding: 0 10px; min-height: %CTRLH%px; }
-QLineEdit#Search:focus { background: %SURFACE%; border: 1px solid %ACCENT%; }
+QLabel#Badge { background: transparent; color: %ACCENT%; border-radius: 9px; padding: 2px 8px; font-size: 11px; font-weight: 500; }
+QLineEdit#Search { background: transparent; border: 1px solid transparent; border-radius: %RMD%px; padding: 0 10px; min-height: %CTRLH%px; }
+QLineEdit#Search:focus { background: transparent; border: 1px solid transparent; }
 QListWidget#RdList { background: transparent; border: none; padding: 0; }
 QListWidget#RdList::item { border-radius: %RMD%px; padding: 6px 8px; color: %TEXT%; }
 QListWidget#RdList::item:hover { background: %FILL%; }
@@ -508,6 +538,7 @@ QRadioButton, QCheckBox { color: %TEXT%; }
      .replace("%FILL%", c(p.fill)).replace("%TEXT2%", c(p.text2)).replace("%TEXT%", c(p.text)).replace("%MUTED%", c(p.muted))
      .replace("%HAIR%", c(p.hairline)).replace("%SELECTED%", c(p.selected))
      .replace("%ACCENTHOVER%", c(p.accentHover)).replace("%ACCENTSOFT%", c(p.accentSoft)).replace("%ACCENTTEXT%", c(p.accentText))
+     .replace("%POPBORDER%", SmoothSurfaces::roundedWindows() ? QStringLiteral("none") : QStringLiteral("1px solid %1").arg(c(p.hairline)))
      .replace("%ACCENT%", c(p.accent)).replace("%DANGER%", c(p.danger))
      .replace("%TRACK%", c(p.track)).replace("%CARD%", c(p.card))
      .replace("%RSM%", QString::number(m.radiusSm)).replace("%RMD%", QString::number(m.radiusMd))
