@@ -27,9 +27,10 @@ QStringList cutText(QWidget* root, int max) {
         else {
             // Reaching past a parent's side (the settings page slid under its sidebar, a card wider than its row).
             const QRect r(w->mapTo(root, QPoint(0, 0)), w->size());
+            bool sidesOnly = false;   // once inside a scroll area's viewport, rows above and below may be scrolled away
             for (QWidget* p = w->parentWidget(); p && p != root->parentWidget(); p = p->parentWidget()) {
                 const QRect pr(p->mapTo(root, QPoint(0, 0)), p->size());
-                const bool sidesOnly = qobject_cast<QAbstractScrollArea*>(p->parentWidget()) != nullptr;   // a viewport
+                sidesOnly = sidesOnly || qobject_cast<QAbstractScrollArea*>(p->parentWidget()) != nullptr;
                 if (r.left() < pr.left() - 1 || r.right() > pr.right() + 1
                     || (!sidesOnly && (r.top() < pr.top() - 1 || r.bottom() > pr.bottom() + 1))) {
                     bad << QStringLiteral("'%1' reaches past %2").arg(name, p->objectName().isEmpty() ? p->metaObject()->className() : p->objectName());

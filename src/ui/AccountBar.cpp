@@ -76,12 +76,14 @@ static void drawProfileText(QPainter& p, const QRect& box, const Profile& pr, bo
 static void drawAvatar(QPainter& p, const QRectF& r, const Profile& pr) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
-    p.setBrush(profileColor(pr));
+    // A soft disc in the profile's colour with a drawn person, not a bare coloured letter.
+    QColor bg = profileColor(pr);
+    bg.setAlpha(Theme::instance()->dark() ? 90 : 46);
+    p.setBrush(bg);
     p.drawEllipse(r);
-    p.setPen(Qt::white);
-    QFont f = Theme::instance()->headerFont(int(r.height() * 0.5), QFont::DemiBold);
-    p.setFont(f);
-    p.drawText(r, Qt::AlignCenter, splitProfile(pr).name.left(1).toUpper());
+    const qreal g = r.height() * 0.56;
+    Theme::drawGlyph(p, Theme::User, QRectF(r.center().x() - g / 2, r.center().y() - g / 2, g, g),
+                     Theme::instance()->dark() ? profileColor(pr).lighter(150) : profileColor(pr).darker(135));
 }
 
 // ---------------------------------------------------------------- popover

@@ -396,6 +396,8 @@ void SettingsDialog::showEvent(QShowEvent* e) {
             s->widget()->ensurePolished();
             s->setMinimumWidth(s->widget()->minimumSizeHint().width() + s->verticalScrollBar()->sizeHint().width());
         }
+    layout()->activate();   // grow before the first paint, not a frame later
+    if (width() < minimumWidth()) resize(minimumWidth(), height());
     QDialog::showEvent(e);
 }
 
