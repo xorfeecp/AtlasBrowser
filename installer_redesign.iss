@@ -2,7 +2,7 @@
 ; Separate product: installs beside the classic Atlas and shares its data folder (%LOCALAPPDATA%\Atlas).
 AppId=AtlasRedesign
 AppName=Atlas Redesign
-AppVersion=0.6.0
+AppVersion=0.6.1
 AppPublisher=Atlas
 DefaultDirName={autopf}\Atlas Redesign
 DefaultGroupName=Atlas
