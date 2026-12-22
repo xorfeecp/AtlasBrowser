@@ -615,7 +615,7 @@ void CommandPalette::refresh() {
     fitToContent();
 }
 
-// The list is exactly as tall as its rows (+14px bottom padding), capped at 420px with per-pixel scrolling, so the
+// The list is exactly as tall as its rows (+4px), capped at 420px with per-pixel scrolling, so the
 // last row (e.g. "Zap Element") is never cut off by the card.
 void CommandPalette::fitToContent() {
     const int rows = m_list->contentHeight();
@@ -625,7 +625,7 @@ void CommandPalette::fitToContent() {
     int room = 420;
     if (QScreen* sc = m_owner->window()->screen())
         room = std::clamp(sc->availableGeometry().bottom() - (g.top() + std::max(40, g.height() / 7)) - 160, 120, 420);
-    m_list->setFixedHeight(std::min(room, rows + 14));
+    m_list->setFixedHeight(std::min(room, rows + 4));
     // Drop the cached size hints first: a stale hint from a longer list kept the palette tall while typing.
     if (QLayout* cl = m_card->layout()) { cl->invalidate(); cl->activate(); }
     if (auto* lay = layout()) { lay->invalidate(); lay->activate(); }

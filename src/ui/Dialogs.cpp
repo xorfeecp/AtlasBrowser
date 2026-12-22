@@ -303,7 +303,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     for (int i = 0; i < navs.size(); ++i) {
         auto* b = new QPushButton(rail);
         b->setIcon(th->glyph(navs[i].glyph, 16, th->text2()));
-        b->setText("  " + navs[i].name);
+        b->setText("  " + QString(navs[i].name).replace(QLatin1Char('&'), QStringLiteral("&&")));   // a lone & is a mnemonic
         b->setObjectName("NavItem");
         b->setCheckable(true);
         b->setCursor(Qt::PointingHandCursor);

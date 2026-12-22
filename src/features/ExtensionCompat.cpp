@@ -102,11 +102,26 @@ bool insideAtlasData(const QString& folder) {
 
 QString bridgePath() { return QStringLiteral("atlas-compat/bridge.html"); }
 
+// The loader sits beside the extension's own worker (same folder), so everything the worker resolves against its own
+// address (importScripts('lib.js'), fetch('data.json'), self.location) still finds the extension's files. 0.4.0 put it
+// in atlas-compat/sw.js, which broke workers that import a relative path; apply() moves such copies.
+static const QLatin1String kLoaderName("atlas-compat-sw.js");
+static const QLatin1String kOldLoader("atlas-compat/sw.js");
+
+static bool isLoader(const QString& path) { return path.endsWith(kLoaderName) || path == kOldLoader; }
+
+static QString loaderFor(const QString& original) {
+    QString o = original;
+    while (o.startsWith('/')) o.remove(0, 1);
+    const int slash = o.lastIndexOf('/');
+    return slash < 0 ? QString(kLoaderName) : o.left(slash + 1) + kLoaderName;
+}
+
 bool isApplied(const QString& folder) {
     QFile f(QDir(folder).filePath("manifest.json"));
     if (!f.open(QIODevice::ReadOnly)) return false;
     const QJsonObject bg = QJsonDocument::fromJson(f.readAll()).object().value("background").toObject();
-    return bg.value("service_worker").toString() == QLatin1String("atlas-compat/sw.js");
+    return isLoader(bg.value("service_worker").toString());
 }
 
 bool apply(const QString& folder, QString* why) {
@@ -126,9 +141,10 @@ bool apply(const QString& folder, QString* why) {
 
     // The original worker: from atlas-compat/original.json once applied, else from the manifest.
     QJsonObject bg = m.value("background").toObject();
-    QString original = bg.value("service_worker").toString();
+    const QString current = bg.value("service_worker").toString();
+    QString original = current;
     const bool module = bg.value("type").toString() == QLatin1String("module");
-    if (original == QLatin1String("atlas-compat/sw.js")) {
+    if (isLoader(current)) {
         QFile of(dir.filePath("atlas-compat/original.json"));
         if (!of.open(QIODevice::ReadOnly)) return fail(QStringLiteral("shim present but the original worker is unknown"));
         original = QJsonDocument::fromJson(of.readAll()).object().value("service_worker").toString();
@@ -136,6 +152,7 @@ bool apply(const QString& folder, QString* why) {
         writeFile(dir.filePath("atlas-compat/original.json"),
                   QJsonDocument(QJsonObject{{"service_worker", original}, {"type", bg.value("type")}}).toJson());
     }
+    const QString loader = loaderFor(original);
     const QString abs = original.isEmpty() ? QString() : (original.startsWith('/') ? original : "/" + original);
     QByteArray sw;
     if (module) {
@@ -146,15 +163,16 @@ bool apply(const QString& folder, QString* why) {
         if (!abs.isEmpty()) sw += ", '" + abs.toUtf8() + "'";
         sw += ");\n";
     }
-    if (!writeFile(dir.filePath("atlas-compat/compat.js"), kCompatJs) || !writeFile(dir.filePath("atlas-compat/sw.js"), sw)
+    if (!writeFile(dir.filePath("atlas-compat/compat.js"), kCompatJs) || !writeFile(dir.filePath(loader), sw)
         || !writeFile(dir.filePath("atlas-compat/bridge.html"), kBridgeHtml) || !writeFile(dir.filePath("atlas-compat/bridge.js"), kBridgeJs))
         return fail(QStringLiteral("can't write the shim files"));
-    if (bg.value("service_worker").toString() != QLatin1String("atlas-compat/sw.js")) {
-        bg.insert("service_worker", QStringLiteral("atlas-compat/sw.js"));
+    if (current != loader) {
+        bg.insert("service_worker", loader);
         m.insert("background", bg);
         if (!writeFile(dir.filePath("manifest.json"), QJsonDocument(m).toJson(QJsonDocument::Indented)))
             return fail(QStringLiteral("can't update manifest.json"));
     }
+    if (current == kOldLoader) QFile::remove(dir.filePath(kOldLoader));
     return true;
 }
 
@@ -168,11 +186,14 @@ bool revert(const QString& folder) {
     QJsonObject orig;
     QFile of(dir.filePath("atlas-compat/original.json"));
     if (of.open(QIODevice::ReadOnly)) orig = QJsonDocument::fromJson(of.readAll()).object();
+    of.close();
     QJsonObject bg = m.value("background").toObject();
+    const QString loader = bg.value("service_worker").toString();
     const QString sw = orig.value("service_worker").toString();
     if (sw.isEmpty()) bg.remove("service_worker"); else bg.insert("service_worker", sw);
     if (bg.isEmpty()) m.remove("background"); else m.insert("background", bg);
     if (!writeFile(dir.filePath("manifest.json"), QJsonDocument(m).toJson(QJsonDocument::Indented))) return false;
+    if (loader.endsWith(kLoaderName)) QFile::remove(dir.filePath(loader));
     QDir(dir.filePath("atlas-compat")).removeRecursively();
     return true;
 }

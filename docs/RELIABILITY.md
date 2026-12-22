@@ -1,4 +1,4 @@
-# Atlas Redesign: reliability audit and regression plan (0.4.0)
+# Atlas Redesign: reliability audit and regression plan (0.4.1)
 
 What was checked, what was wrong and why, what changed, and how every fix is tested. "CI" means the test ran inside
 the real `AtlasBrowser-Redesign.exe` on GitHub's Windows Server 2022 runner (WebView2 Evergreen runtime, real
@@ -233,5 +233,7 @@ CI (tests/extensions/fixtures/atlas-click-probe, and the real store extensions w
 | Dark Reader, uBlock Origin Lite, Google Translate with the layer on | install, run, popups, blocking, disable and remove all pass |
 | Badge read through the bridge | works ("5" and its colour) |
 | Keyboard commands (`commands.onCommand`) | works through the layer (WebView2 alone never delivers them) |
-| Toolbar click (`action.onClicked`) | first 0.4.0 test failed: the bridge answered with an older reply (a fragment change doesn't reload the page). Fixed by numbering each request; see the latest run |
-| Badges on toolbar buttons | painted on the button, refreshed every 20 s while the window is active and after a click; also in the » menu |
+| Toolbar click (`action.onClicked`) | works: the click reaches the extension with the page's tab |
+| Badges on toolbar buttons | works: the button shows the extension's badge ("6" after the click) |
+| An extension whose worker imports a file by a relative path | 0.4.0 put the loader in atlas-compat/, so `importScripts('apis.js')` looked in the wrong folder and the worker stopped (the API probe's worker, context menu and badge checks failed). 0.4.1 puts the loader beside the extension's own worker and moves 0.4.0 copies on the next launch |
+| When badges refresh | every 20 s while the window is active and after a click; also shown in the » menu |
