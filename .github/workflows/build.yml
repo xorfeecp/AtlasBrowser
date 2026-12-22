@@ -120,6 +120,28 @@ jobs:
           } else { "- the harness produced no report (exit $($p.ExitCode))" >> $env:GITHUB_STEP_SUMMARY }
           if ($p.ExitCode -ne 0 -or $p2.ExitCode -ne 0) { exit 1 }
 
+      # Real extensions from the Chrome Web Store (needs the network): reported, never a release gate, because a store
+      # outage must not block a build. A failure here is still listed as a failure in the run summary.
+      - name: Real-extension tests (Chrome Web Store downloads)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $harness = 'build\tests\extensions'           # Qt DLLs were copied beside it by the step above
+          $report = Join-Path $pwd 'extension-real-report.json'
+          $data = Join-Path $env:RUNNER_TEMP 'atlas-ext-real'
+          $p = Start-Process "$harness\atlas_extension_tests.exe" -ArgumentList "--phase=3","--report=$report","--data-dir=$data" -PassThru
+          if (-not $p.WaitForExit(900000)) { Stop-Process -Id $p.Id -Force; Write-Host 'real-extension tests timed out' }
+          "## Real extensions (Chrome Web Store)" >> $env:GITHUB_STEP_SUMMARY
+          if (Test-Path $report) {
+            $r = Get-Content $report -Raw | ConvertFrom-Json
+            foreach ($c in $r.checks) {
+              $line = "$(if ($c.ok) {'PASS'} else {'FAIL'}) $($c.name): $($c.detail)"
+              Write-Host $line
+              "- $line" >> $env:GITHUB_STEP_SUMMARY
+            }
+          } else { Write-Host "no report (exit $($p.ExitCode))"; "- no report (exit $($p.ExitCode))" >> $env:GITHUB_STEP_SUMMARY }
+          if ($p.ExitCode -ne 0) { exit 1 }
+
       - name: Smoke test, shared data and launch-order lock (both executables)
         id: smoke
         continue-on-error: true
@@ -132,6 +154,7 @@ jobs:
           name: test-reports
           path: |
             extension-report.json
+            extension-real-report.json
             smoke-*.json
             smoke-*.png
           if-no-files-found: ignore

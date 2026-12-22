@@ -126,6 +126,8 @@ class ExtensionsPopover : public FloatCard {
 public:
     explicit ExtensionsPopover(QWidget* owner);
     void openFor(WebView* view, const QPoint& anchorTopRightGlobal);
+    // No page open (New Tab): the extensions of this profile, listed without a page.
+    void openForProfile(const QString& profileId, const QPoint& anchorTopRightGlobal);
     void refresh() { if (isVisible()) reload(); }
 signals:
     void openUrl(const QUrl& url);
@@ -135,6 +137,7 @@ signals:
 private:
     void reload();
     QPointer<WebView> m_view;
+    QString m_profile;
     QWidget* m_list = nullptr;
     QLabel* m_empty = nullptr;
     QPoint m_anchor;

@@ -30,6 +30,7 @@
 #include "ui/BrowserTab.h"
 #include "ui/Dialogs.h"
 #include "ui/redesign/MediaController.h"
+#include "ui/redesign/BookmarksPopover.h"
 #include "perf/AdaptivePerformance.h"
 #include "ui/FirefoxImportDialog.h"
 #include "ui/OnboardingDialog.h"
@@ -51,6 +52,7 @@
 #include "app/Edition.h"
 #include <QPixmapCache>
 #include <QSessionManager>
+#include <QCryptographicHash>
 #include <QProcess>
 #include <QPlainTextEdit>
 
@@ -641,6 +643,8 @@ void MainWindow::buildUi() {
     m_normalOnly << m_omnibox;
     connect(m_omnibox, &Omnibox::copyCleanClicked, this, &MainWindow::copyCleanLink);
     connect(m_omnibox, &Omnibox::qrClicked, this, &MainWindow::showQr);
+    connect(m_omnibox, &Omnibox::bookmarkClicked, this, &MainWindow::bookmarkCurrentPage);
+    connect(Workspace::instance(), &Workspace::pinsChanged, this, [this] { updateBookmarkStar(); });
     m_headerMediaSlot->addWidget(m_mediaCtl->button(), 0, Qt::AlignVCenter);
     m_headerMediaSlot->setSpacing(0);
     m_sidebar->setHeaderMode(true);          // nav buttons live in the header now
@@ -1200,6 +1204,7 @@ void MainWindow::wireTab(BrowserTab* t) {
             m_omnibox->setCurrentUrl(t->url());
             setWindowTitle(t->title() + " — Atlas");
             updateNavState();
+            updateBookmarkStar();
         }
         scheduleRebuild();
     });
@@ -1358,6 +1363,7 @@ void MainWindow::activateTab(BrowserTab* t) {
     }
     m_omnibox->setCurrentUrl(t->url());
     setWindowTitle(t->title() + " — Atlas");
+    updateBookmarkStar();
     updateZoomBadge();
     if (t->url().isEmpty()) { if (m_zen) m_palette->open(); else m_omnibox->focusAndSelect(); }
     else if (t->view()) t->view()->focusPage();
@@ -2063,11 +2069,16 @@ void MainWindow::toggleExtensions() {
         connect(m_extPop, &ExtensionsPopover::openUrl, this, [this](const QUrl& u) { newTab(u, true); });
         connect(m_extPop, &ExtensionsPopover::loadUnpacked, this, [this] { Commands::instance()->run("load unpacked"); });
         connect(m_extPop, &ExtensionsPopover::installFromStore, this, [this] { Commands::instance()->run("install extension"); });
+        // Same popup host as the toolbar buttons: anchored, sized to the page, chrome.tabs.query({active}) -> this tab.
         connect(m_extPop, &ExtensionsPopover::openPopup, this, [this](const QUrl& u) {
-            if (m_active) peek(m_active, u); else newTab(u, true);
+            QWidget* a = anchorFor(m_hExt);
+            ExtensionPopupHost::open(m_active ? m_active->profileId() : Workspace::instance()->currentSpace().profileId, u,
+                                     QRect(a->mapToGlobal(QPoint(0, 0)), a->size()), this);
         });
     }
-    m_extPop->openFor(activeView(), anchorFor(m_hExt)->mapToGlobal(QPoint(anchorFor(m_hExt)->width(), anchorFor(m_hExt)->height())));
+    const QPoint at = anchorFor(m_hExt)->mapToGlobal(QPoint(anchorFor(m_hExt)->width(), anchorFor(m_hExt)->height()));
+    if (activeView()) m_extPop->openFor(activeView(), at);
+    else m_extPop->openForProfile(Workspace::instance()->currentSpace().profileId, at);   // New Tab: no page needed
 }
 
 void MainWindow::refreshExtensionsPopover() {
@@ -2440,7 +2451,18 @@ void MainWindow::writeSession(const QList<SessionRow>& rows) {
 
 void MainWindow::saveSession() {
     if (s_ephemeral) return;           // extra / private windows never overwrite the main window's session
-    writeSession(sessionSnapshot());
+    // Saves are asked for after every tab change (titles change many times while a page loads): only write when the
+    // rows differ from the last write, so a busy page doesn't rewrite the table every second.
+    const auto rows = sessionSnapshot();
+    QByteArray sig;
+    for (const auto& r : rows)
+        sig += (r.id + '\x1f' + r.spaceId + '\x1f' + r.groupId + '\x1f' + r.url + '\x1f' + r.title + '\x1f' + r.pinId
+                + QChar(r.keepAwake ? '1' : '0') + QChar(r.active ? '1' : '0') + '\x1e').toUtf8();
+    const QByteArray hash = QCryptographicHash::hash(sig, QCryptographicHash::Sha1);
+    if (hash != m_lastSessionHash) {
+        writeSession(rows);
+        m_lastSessionHash = hash;
+    }
     for (auto it = m_splits.begin(); it != m_splits.end(); ++it) saveSplit(it.key());
 }
 
@@ -2605,27 +2627,44 @@ void MainWindow::pollFullscreenPill() {
     }
 }
 
-// ============================================================ bookmarks drawer
+// ============================================================ bookmarks popover
+// Ctrl+Shift+B and the toolbar's bookmark button open the bookmarks popover; the star bookmarks the page. The sidebar
+// keeps its own collapsible Bookmarks section (toggled from its header), reading the same store.
+BookmarksPopover* MainWindow::bookmarksPopover() {
+    if (!m_bmPop) {
+        m_bmPop = new BookmarksPopover(this);
+        m_bmPop->currentUrl = [this] { return m_active ? m_active->url() : QUrl(); };
+        m_bmPop->currentTitle = [this] { return m_active ? m_active->title() : QString(); };
+        m_bmPop->openUrl = [this](const QUrl& u, bool inNewTab) { openUrl(u, inNewTab); };
+        m_bmPop->openLibrary = [this] { openLibrary("bookmarks"); };
+        connect(m_bmPop, &BookmarksPopover::bookmarksChanged, this, [this] { updateBookmarkStar(); scheduleRebuild(); });
+    }
+    return m_bmPop;
+}
+
 void MainWindow::toggleBookmarks() {
-    auto* ws = Workspace::instance();
-    const QString sp = ws->currentSpaceId();
-    const auto roots = ws->bookmarkRoots(sp);
-    if (roots.isEmpty()) { toast(tr("No bookmarks yet · import them from Firefox or Chrome (Ctrl+K › Welcome & Import)")); return; }
-    const bool sidebarShown = !m_topTabsMode && !m_drawer && !m_pageFullscreen && !m_userFullscreen && !m_rail;
-    if (sidebarShown) { m_sidebar->setBookmarksOpen(!m_sidebar->bookmarksOpen()); return; }
-    // Sidebar hidden, icon rail or tabs on top: the bookmarks open as a menu under the header bookmark button.
-    QMenu m;
-    auto* th = Theme::instance();
-    std::function<void(QMenu*, const QString&)> fill = [&](QMenu* menu, const QString& folderId) {
-        for (const auto& f : ws->folders(sp))
-            if (f.parentId == folderId && !f.isLive()) fill(menu->addMenu(th->glyph(Theme::Folder, 16), f.name), f.id);
-        for (const auto& p : ws->pins(sp))
-            if (p.folderId == folderId)
-                menu->addAction(FaviconCache::instance()->icon(QUrl(p.url)), p.title.isEmpty() ? p.url : p.title,
-                                [this, url = p.url] { openUrl(QUrl(url), true); });
-    };
-    for (const auto& r : roots) fill(m.addMenu(th->glyph(Theme::Folder, 16), r.name), r.id);
-    m.exec(anchorFor(m_hBookmarks)->mapToGlobal(QPoint(0, anchorFor(m_hBookmarks)->height() + 4)));
+    auto* pop = bookmarksPopover();
+    if (pop->isVisible() || pop->justClosed()) { pop->hide(); return; }
+    QWidget* anchor = (m_hBookmarks && m_hBookmarks->isVisible()) ? static_cast<QWidget*>(m_hBookmarks) : anchorFor(m_hBookmarks);
+    QRect a = anchor && anchor->isVisible() ? QRect(anchor->mapToGlobal(QPoint(0, 0)), anchor->size()) : QRect();
+    if (!a.isValid()) a = QRect(contentGlobalRect().topRight() - QPoint(40, 0), QSize(28, 2));   // no button: top-right corner
+    pop->openAt(a, QRect(mapToGlobal(QPoint(0, 0)), size()));
+}
+
+void MainWindow::bookmarkCurrentPage() {
+    if (!m_active || m_active->url().isEmpty()) return;
+    auto* pop = bookmarksPopover();
+    if (pop->isVisible()) { pop->hide(); return; }
+    QRect a = m_omnibox && m_omnibox->isVisible() ? m_omnibox->starGlobalRect() : QRect();
+    if (!a.isValid()) a = QRect(contentGlobalRect().topRight() - QPoint(40, 0), QSize(28, 2));
+    pop->openForCurrentPage(a, QRect(mapToGlobal(QPoint(0, 0)), size()));
+    updateBookmarkStar();
+}
+
+void MainWindow::updateBookmarkStar() {
+    if (!m_omnibox) return;
+    const QUrl u = m_active ? m_active->url() : QUrl();
+    m_omnibox->setBookmarked(!u.isEmpty() && !Workspace::instance()->bookmarkForUrl(m_active->spaceId(), u).id.isEmpty());
 }
 
 // ============================================================ Ctrl+Tab MRU switcher

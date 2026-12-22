@@ -1,5 +1,7 @@
 #include "features/Search.h"
 #include "storage/Database.h"
+#include "model/Workspace.h"
+#include <QSet>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QJsonDocument>
@@ -199,11 +201,28 @@ QList<Search::HistoryHit> Search::historyMatches(const QString& text, int limit)
 
 QList<Search::HistoryHit> Search::bookmarkMatches(const QString& text, int limit) const {
     QList<HistoryHit> r;
-    if (text.trimmed().isEmpty()) return r;
-    const QString like = "%" + text.trimmed() + "%";
-    auto q = Database::exec("SELECT url,title FROM bookmarks WHERE url LIKE ? OR title LIKE ? LIMIT ?",
-                            {like, like, limit});
-    while (q.next()) r.push_back({q.value(0).toString(), q.value(1).toString()});
+    const QString needle = text.trimmed();
+    if (needle.isEmpty()) return r;
+    // The bookmark store (pins inside bookmark roots, every Space) first; then the flat list older imports kept.
+    QSet<QString> seen;
+    auto* ws = Workspace::instance();
+    for (const auto& sp : ws->spaces())
+        for (const Pin& p : ws->bookmarks(sp.id)) {
+            if (r.size() >= limit) return r;
+            if (!p.title.contains(needle, Qt::CaseInsensitive) && !p.url.contains(needle, Qt::CaseInsensitive)) continue;
+            const QString k = Workspace::bookmarkKey(QUrl(p.url));
+            if (seen.contains(k)) continue;
+            seen.insert(k);
+            r.push_back({p.url, p.title});
+        }
+    const QString like = "%" + needle + "%";
+    auto q = Database::exec("SELECT url,title FROM bookmarks WHERE url LIKE ? OR title LIKE ? LIMIT ?", {like, like, limit * 2});
+    while (q.next() && r.size() < limit) {
+        const QString k = Workspace::bookmarkKey(QUrl(q.value(0).toString()));
+        if (seen.contains(k)) continue;
+        seen.insert(k);
+        r.push_back({q.value(0).toString(), q.value(1).toString()});
+    }
     return r;
 }
 

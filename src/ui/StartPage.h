@@ -21,6 +21,9 @@ public:
     explicit StartPage(QWidget* parent = nullptr);
     void refresh();            // re-read favourites / theme
     void focusSearch();
+    // "Show bookmarks on the New Tab page" (off by default).
+    static bool showsBookmarks();
+    static void setShowsBookmarks(bool on);
 
 signals:
     void navigate(const QUrl& url);
@@ -37,6 +40,7 @@ protected:
 private:
     void submit();
     void rebuildLinks();
+    void rebuildBookmarks();
     void applyWidth();
 
     QWidget* m_col = nullptr;
@@ -48,6 +52,8 @@ private:
     QWidget* m_chips = nullptr;
     QWidget* m_links = nullptr;
     QGridLayout* m_linkGrid = nullptr;
+    QWidget* m_bmRow = nullptr;
+    QGridLayout* m_bmGrid = nullptr;
     bool m_useYoutube = false;
     int m_linkCols = 0;
     QWidget* m_sites = nullptr;          // @yt @gh @wiki @g shortcut chips

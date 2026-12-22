@@ -10,6 +10,7 @@
 #include "core/Engine.h"
 #include "core/WebView.h"
 #include "features/Extensions.h"
+#include "features/CrxInstaller.h"
 #include "storage/Database.h"
 #include "ui/ExtensionToolbar.h"
 #include "ui/Theme.h"
@@ -108,8 +109,15 @@ public:
                 connect(s, &QTcpSocket::readyRead, s, [s] {
                     const QByteArray req = s->readAll();
                     const QByteArray path = req.split(' ').value(1);
+                    // /ads: a page that loads a well-known ad script; the result lands on <html data-ad=...>.
+                    const QByteArray extra = path.startsWith("/ads")
+                        ? QByteArray("<script>function adr(v){document.documentElement.setAttribute('data-ad',v);}</script>"
+                                     "<script src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js' "
+                                     "onload=\"adr('loaded')\" onerror=\"adr('blocked')\"></script>")
+                        : QByteArray();
                     const QByteArray body = "<!doctype html><html><head><meta charset=utf-8><title>Atlas test page " + path +
-                                            "</title></head><body><h1>Atlas extension test</h1><p>" + path + "</p></body></html>";
+                                            "</title>" + extra + "</head><body style='background:#fff;color:#111'><h1>Atlas extension test</h1><p>" +
+                                            path + "</p><textarea id=t></textarea></body></html>";
                     s->write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n"
                              "Connection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
                     s->disconnectFromHost();
@@ -299,6 +307,107 @@ void phase2(QWidget* host, PageServer& server) {
           "installedAt " + bg.section(':', 1, 1) + " vs " + g_state.value("installedAt").toString());
 }
 
+// Phase 3: real extensions from the Chrome Web Store, installed the way a user installs them (store download, CRX
+// unpack, AddBrowserExtension), then checked for what each one is for. Needs the network; a download failure is
+// reported as such, never as a pass.
+struct RealExt { const char* id; const char* name; const char* kind; };
+const RealExt kReal[] = {
+    {"eimadpbcbfnmbkopoojfekhnkhdbieeh", "Dark Reader", "dark"},
+    {"ddkjiahejlhfcafbddmgiahcphecmpfh", "uBlock Origin Lite", "block"},
+    {"nngceckbapebfimnlniiiahkandclblb", "Bitwarden", "popup"},
+    {"aapbdbdomjkkjkaonfhkkikfgjllcleb", "Google Translate", "popup"},
+};
+const char* kProfileR = "exttest-real";
+
+void phase3(QWidget* host, PageServer& server) {
+    WebView* page = makeView(kProfileR, host, {0, 0, 640, 600});
+    WebView* control = makeView(kProfileB, host, {650, 0, 340, 300});      // no extensions: shows what the page does alone
+    if (!page->isReady()) { check("real: engine", false, "no WebView2 controller"); return; }
+    loadAndWait(control, server.url("/ads"));
+    waitFor([&] { return !attr(control, "data-ad").isEmpty(); }, 15000);
+    const QString controlAd = attr(control, "data-ad");
+    check("real: control page (no extension) reaches the ad script", controlAd == "loaded",
+          "data-ad=" + controlAd + (controlAd == "loaded" ? "" : " (network or Atlas blocked it: the uBlock check below can't prove anything)"));
+    const QString chromeVersion = Engine::instance()->runtimeVersion();
+    for (const RealExt& e : kReal) {
+        const QString tag = QStringLiteral("real %1: ").arg(QLatin1String(e.name));
+        bool done = false, ok = false;
+        QString folderOrErr;
+        CrxInstaller::instance()->installFromStore(QLatin1String(e.id), chromeVersion, [&](bool o, const QString& f) { ok = o; folderOrErr = f; done = true; });
+        waitFor([&] { return done; }, 90000);
+        check(tag + "download and unpack from the Chrome Web Store", done && ok, done ? folderOrErr : QStringLiteral("timed out"));
+        if (!ok) continue;
+        done = false; ok = false;
+        QString res;
+        Extensions::instance()->install(kProfileR, folderOrErr, [&](bool o, const QString& r) { ok = o; res = r; done = true; });
+        waitFor([&] { return done; }, 45000);
+        bool enabled = false;
+        const QString ids = listIds(kProfileR, &enabled, QLatin1String(e.id));
+        check(tag + "installs and is enabled", ok && enabled, (ok ? QStringLiteral("installed") : res) + " · [" + ids + "]");
+        if (!ok || !enabled) continue;
+        pump(2500);                                                         // service worker start-up, first-run work
+
+        // What the extension is for, on a real page.
+        if (QLatin1String(e.kind) == QLatin1String("dark")) {
+            loadAndWait(page, server.url("/dark"));
+            const bool styled = waitFor([&] {
+                return eval(page, "!!(document.documentElement.getAttribute('data-darkreader-mode') || document.querySelector('style.darkreader'))").toBool();
+            }, 12000);
+            const QString bgc = eval(page, "getComputedStyle(document.body).backgroundColor").toString();
+            check(tag + "content script darkens the page", styled, "darkreader markers " + QString(styled ? "present" : "absent") + ", body background " + bgc);
+        } else if (QLatin1String(e.kind) == QLatin1String("block")) {
+            pump(3000);                                                     // rulesets load after install
+            loadAndWait(page, server.url("/ads"));
+            waitFor([&] { return !attr(page, "data-ad").isEmpty(); }, 15000);
+            const QString ad = attr(page, "data-ad");
+            check(tag + "blocks a known ad script (network rules)", controlAd == "loaded" && ad == "blocked",
+                  "with extension: " + ad + ", without: " + controlAd);
+        }
+
+        // Its toolbar popup renders (the same popup host the toolbar button uses).
+        const QString popup = CrxInstaller::manifestPopup(folderOrErr);
+        if (popup.isEmpty()) { check(tag + "popup", true, "the extension declares no popup"); }
+        else {
+            loadAndWait(page, server.url("/popup"));
+            const QUrl pageUrl = page->url();
+            ExtensionPopupHost::activePageProvider = [pageUrl] { return pageUrl; };
+            ExtensionPopupHost::open(kProfileR, QUrl("chrome-extension://" + QLatin1String(e.id) + "/" + (popup.startsWith('/') ? popup.mid(1) : popup)),
+                                     QRect(host->mapToGlobal(QPoint(600, 0)), QSize(28, 28)), host);
+            auto* pop = ExtensionPopupHost::current();
+            WebView* pv = pop ? pop->view() : nullptr;
+            int nodes = 0, textLen = 0;
+            if (pv) {
+                waitFor([&] { return pv->isReady() && pv->url().scheme() == "chrome-extension"; }, 20000);
+                waitFor([&] {
+                    nodes = eval(pv, "document.querySelectorAll('body *').length").toInt();
+                    textLen = eval(pv, "document.body ? document.body.innerText.trim().length : 0").toInt();
+                    return nodes > 8 && textLen > 0;
+                }, 15000);
+            }
+            const QSize sz = pop ? pop->size() : QSize();
+            check(tag + "popup opens and renders", pop && pop->isVisible() && nodes > 8 && textLen > 0,
+                  QStringLiteral("%1 elements, %2 characters of text, window %3x%4").arg(nodes).arg(textLen).arg(sz.width()).arg(sz.height()));
+            ExtensionPopupHost::closeAll();
+            pump(500);
+        }
+
+        // Disable stops it, remove cleans up.
+        done = false;
+        Extensions::instance()->setEnabled(kProfileR, QLatin1String(e.id), false, [&](bool) { done = true; });
+        waitFor([&] { return done; }, 15000);
+        bool en2 = true;
+        listIds(kProfileR, &en2, QLatin1String(e.id));
+        done = false;
+        bool removed = false;
+        Extensions::instance()->remove(kProfileR, QLatin1String(e.id), [&](bool o) { removed = o; done = true; });
+        waitFor([&] { return done; }, 15000);
+        bool still = false;
+        const QString after = listIds(kProfileR, &still, QLatin1String(e.id));
+        check(tag + "disable and remove", !en2 && removed && !after.contains(QLatin1String(e.id)),
+              QStringLiteral("disabled: %1, removed: %2").arg(!en2 ? "yes" : "no", removed ? "yes" : "no"));
+    }
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -317,6 +426,7 @@ int main(int argc, char* argv[]) {
     if (dataDir.isEmpty()) dataDir = QDir::temp().filePath("atlas-extension-tests");
     if (phase == 1) QDir(dataDir).removeRecursively();
     Paths::setDataRootOverride(dataDir);
+    if (phase == 3) QFile::remove(g_reportPath);
     if (phase == 2) {
         QFile in(g_reportPath);
         if (in.open(QIODevice::ReadOnly)) g_state = QJsonDocument::fromJson(in.readAll()).object().value("state").toObject();
@@ -338,6 +448,7 @@ int main(int argc, char* argv[]) {
     server.listen(QHostAddress::LocalHost);
 
     if (phase == 1) phase1(&host, server, fixtures);
+    else if (phase == 3) phase3(&host, server);
     else phase2(&host, server);
     writeReport();
 

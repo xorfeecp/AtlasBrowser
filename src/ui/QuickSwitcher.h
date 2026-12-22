@@ -61,6 +61,10 @@ public:
     QRect zoomPillGlobalRect() const;
     void setTranslateVisible(bool on);        // page language differs from the reader's
     void setKeyVisible(bool on);              // the vault holds a login for this site
+    void setBookmarked(bool on);              // filled star: the page is in Bookmarks
+    bool isBookmarked() const { return m_bookmarked; }
+    void setStarEnabled(bool on);             // Zen hides it
+    QRect starGlobalRect() const;
     // "youtube.com" for https://m.youtube.com/watch?v=… (idle pill text; never truncates like "https://youtube.co")
     static QString rootDomain(const QString& host);
 
@@ -75,6 +79,7 @@ signals:
     void paletteRequested();     // a click on the idle domain pill opens the Ctrl+K palette
     void copyCleanClicked();     // Copy Clean Link (Ctrl+Shift+C)
     void qrClicked();            // QR code popover for the current page
+    void bookmarkClicked();      // the star: add / edit this page's bookmark
 
 protected:
     void keyPressEvent(QKeyEvent*) override;
@@ -102,6 +107,8 @@ private:
     QAction* m_qr = nullptr;
     QAction* m_translate = nullptr;
     QAction* m_key = nullptr;
+    QAction* m_star = nullptr;
+    bool m_bookmarked = false, m_starEnabled = true;
     bool m_wantTranslate = false, m_wantKey = false;
     TabToSearch* m_scope = nullptr;
     QToolButton* m_zoomPill = nullptr;

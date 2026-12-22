@@ -3,12 +3,18 @@
 // the page stack, the live BrowserTab objects, the session rows that would be saved, and the engine's page processes.
 #include "ui/MainWindow.h"
 #include "core/Engine.h"
+#include "perf/AdaptivePerformance.h"
 #include "core/WebView.h"
 #include "model/Workspace.h"
 #include "storage/Database.h"
 #include "ui/BrowserTab.h"
 #include "ui/SplitView.h"
 #include "ui/redesign/MediaController.h"
+#include "ui/redesign/BookmarksPopover.h"
+#include "ui/QuickSwitcher.h"
+#include "ui/StartPage.h"
+#include "features/Search.h"
+#include <QPushButton>
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QFile>
@@ -58,6 +64,8 @@ void MainWindow::smokeTabs(SmokeCheck check, std::function<void()> done) {
     auto liveTabs = [this] { return int(m_stack->findChildren<BrowserTab*>().size()); };
     const int baseLive = liveTabs();
     auto procs = std::make_shared<int>(Engine::instance()->memoryBreakdown().pageProcesses);
+    AdaptivePerformance::instance()->sampleNow();
+    auto memBefore = std::make_shared<int>(int(AdaptivePerformance::instance()->last().atlasMb));
 
     // State that must hold after any close: no stale pointers, no leftover pages, one session row per open tab.
     auto consistent = [this, space](QString* why) {
@@ -114,6 +122,12 @@ void MainWindow::smokeTabs(SmokeCheck check, std::function<void()> done) {
             const int now = Engine::instance()->memoryBreakdown().pageProcesses;
             check("tabs: closed tabs release their page processes", now <= *procs + 1,
                   QStringLiteral("%1 page processes before the rounds, %2 after").arg(*procs).arg(now));
+            // Atlas's own memory after opening and closing 36 tabs: a leak per tab would show here.
+            AdaptivePerformance::instance()->sampleNow();
+            const int memAfter = int(AdaptivePerformance::instance()->last().atlasMb);
+            check("tabs: Atlas memory returns after 36 tabs opened and closed", memAfter - *memBefore < 60,
+                  QStringLiteral("%1 MB before, %2 MB after (%3%4 MB)").arg(*memBefore).arg(memAfter)
+                      .arg(memAfter >= *memBefore ? "+" : "").arg(memAfter - *memBefore));
             next();
         });
     });
@@ -259,6 +273,63 @@ void MainWindow::smokeTabs(SmokeCheck check, std::function<void()> done) {
             if (again) closeTab(again);
             flushDeletes();
             next();
+        });
+    });
+
+    // 8. Bookmarks: the star adds the page, the popover lists and finds it, Ctrl+K finds it, the New Tab row shows it
+    //    when that option is on, and removing it clears the star. One store behind all of them.
+    steps->push_back([=](std::function<void()> next) {
+        const QUrl u = QUrl::fromLocalFile(page(*dir, 500));
+        QPointer<BrowserTab> t = newTab(u, true);
+        QTimer::singleShot(1200, this, [=] {
+            auto* ws = Workspace::instance();
+            const bool before = m_omnibox->isBookmarked();
+            bookmarkCurrentPage();
+            QCoreApplication::processEvents();
+            const Pin p = ws->bookmarkForUrl(space, u);
+            const bool starOn = m_omnibox->isBookmarked();
+            auto* pop = bookmarksPopover();
+            const bool shown = pop->isVisible();
+            const int listed = pop->visibleBookmarkCount();
+            const bool stored = Database::scalar("SELECT count(*) FROM pins WHERE id=?", {p.id}, 0).toInt() == 1;
+            check("bookmarks: the star adds the page", !before && !p.id.isEmpty() && starOn && stored,
+                  QStringLiteral("star %1 -> %2, saved %3").arg(before ? "on" : "off", starOn ? "on" : "off", stored ? "yes" : "no"));
+            check("bookmarks: the popover opens and lists it", shown && listed >= 1,
+                  QStringLiteral("%1, %2 bookmark(s) listed").arg(shown ? "open" : "not open").arg(listed));
+            pop->hide();
+            const auto hits = Search::instance()->bookmarkMatches("Tab 500", 5);
+            bool found = false;
+            for (const auto& h : hits) found |= QUrl(h.url) == u;
+            check("bookmarks: Ctrl+K finds it", found, QStringLiteral("%1 match(es)").arg(hits.size()));
+            // New Tab row: off by default, on when asked.
+            const bool wasOn = StartPage::showsBookmarks();
+            StartPage::setShowsBookmarks(true);
+            QPointer<BrowserTab> blank = newTab({}, true);
+            QTimer::singleShot(600, this, [=] {
+                bool onPage = false;
+                if (blank)
+                    for (auto* b : blank->findChildren<QPushButton*>()) onPage |= b->isVisible() && b->toolTip() == p.url;
+                StartPage::setShowsBookmarks(false);
+                if (blank) { closeTab(blank); }
+                QPointer<BrowserTab> blank2 = newTab({}, true);
+                QTimer::singleShot(600, this, [=] {
+                    bool hidden = true;
+                    if (blank2)
+                        for (auto* b : blank2->findChildren<QPushButton*>()) hidden &= !(b->isVisible() && b->toolTip() == p.url);
+                    check("bookmarks: New Tab row follows the setting", onPage && hidden,
+                          QStringLiteral("shown when on: %1, hidden when off: %2").arg(onPage ? "yes" : "no", hidden ? "yes" : "no"));
+                    StartPage::setShowsBookmarks(wasOn);
+                    if (blank2) closeTab(blank2);
+                    if (t) activateTab(t);
+                    ws->removePin(p.id);
+                    QCoreApplication::processEvents();
+                    check("bookmarks: removing it clears the star", !m_omnibox->isBookmarked() && ws->bookmarkForUrl(space, u).id.isEmpty(),
+                          m_omnibox->isBookmarked() ? "star still on" : "star off");
+                    if (t) closeTab(t);
+                    flushDeletes();
+                    next();
+                });
+            });
         });
     });
 

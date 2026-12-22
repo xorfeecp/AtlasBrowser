@@ -26,6 +26,7 @@ namespace sb {
 class BrowserTab;
 class WebView;
 class Omnibox;
+class BookmarksPopover;
 class CommandPalette;
 class SplitView;
 class PeekWindow;
@@ -219,6 +220,7 @@ private:
     struct SessionRow { QString id, spaceId, groupId, url, title; bool keepAwake = false, active = false; QString pinId; };
     QList<SessionRow> sessionSnapshot() const;      // what saveSession() writes: one row per restorable tab
     static void writeSession(const QList<SessionRow>& rows);
+    QByteArray m_lastSessionHash;                   // last rows written by saveSession()
     void saveSession();
     void restoreSession();
 
@@ -266,6 +268,7 @@ private:
     class ExtensionToolbar* m_extBar = nullptr;
     QToolButton* m_hSplit = nullptr;
     QToolButton* m_hBookmarks = nullptr;
+    QPointer<BookmarksPopover> m_bmPop;
     QToolButton* m_hDownloads = nullptr;
     QToolButton* m_hReload = nullptr;
     QToolButton* m_hNewTab = nullptr;   // "+" beside the Zen pill, tabs-on-top layout only
@@ -279,8 +282,11 @@ private:
     void pollFullscreenPill();
     bool exitFullscreenIfAny();
 
-    // Bookmarks drawer (Ctrl+Shift+B)
+    // Bookmarks popover (Ctrl+Shift+B, toolbar button) and the address bar's star
     void toggleBookmarks();
+    void bookmarkCurrentPage();          // the address bar's star
+    void updateBookmarkStar();
+    BookmarksPopover* bookmarksPopover();
 
     // Ctrl+Tab MRU switcher
     QList<QPointer<BrowserTab>> m_mru;

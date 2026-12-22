@@ -266,6 +266,10 @@ Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
     m_reader->setToolTip(tr("Reader Mode (Ctrl+Shift+R)"));
     m_copy = addAction(th->glyph(Theme::Link, 14, th->muted()), QLineEdit::TrailingPosition);
     m_copy->setToolTip(tr("Copy Clean Link (Ctrl+Shift+C)"));
+    m_star = addAction(th->glyph(Theme::Star, 14, th->muted()), QLineEdit::TrailingPosition);
+    m_star->setToolTip(tr("Bookmark this page"));
+    m_star->setVisible(false);
+    connect(m_star, &QAction::triggered, this, &Omnibox::bookmarkClicked);
     m_qr = addAction(th->glyph(Theme::Qr, 14, th->muted()), QLineEdit::TrailingPosition);
     m_qr->setToolTip(tr("QR Code for this page"));
     m_key = addAction(th->glyph(Theme::Key, 14, th->muted()), QLineEdit::TrailingPosition);
@@ -302,6 +306,7 @@ Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
         m_qr->setIcon(t->glyph(Theme::Qr, 14, t->muted()));
         m_key->setIcon(t->glyph(Theme::Key, 14, t->muted()));
         m_translate->setIcon(t->glyph(Theme::Translate, 14, t->muted()));
+        setBookmarked(m_bookmarked);
         m_lock->setIcon(t->glyph(m_url.scheme() == "https" ? Theme::Lock : Theme::Globe, 14, t->muted()));
     });
 
@@ -340,6 +345,7 @@ void Omnibox::setCurrentUrl(const QUrl& url) {
     m_qr->setVisible(url.scheme().startsWith("http"));
     m_translate->setVisible(m_wantTranslate && url.scheme().startsWith("http"));
     m_key->setVisible(m_wantKey && url.scheme().startsWith("http"));
+    m_star->setVisible(m_starEnabled && (url.scheme().startsWith("http") || url.scheme() == "file"));
     if (m_zoomPill->isVisible()) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
     if (!hasFocus()) {
         // Idle: show just the clean root domain ("youtube.com"); clicking or Ctrl+L reveals the full address to edit.
@@ -366,6 +372,25 @@ void Omnibox::setTranslateVisible(bool on) {
     m_wantTranslate = on;
     m_translate->setVisible(on && m_url.scheme().startsWith("http"));
     if (m_zoomPill->isVisible()) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
+}
+
+void Omnibox::setBookmarked(bool on) {
+    m_bookmarked = on;
+    auto* th = Theme::instance();
+    m_star->setIcon(on ? th->glyph(Theme::Star, 14, th->accent()) : th->glyph(Theme::Star, 14, th->muted()));
+    m_star->setToolTip(on ? tr("Edit bookmark") : tr("Bookmark this page"));
+}
+
+void Omnibox::setStarEnabled(bool on) {
+    m_starEnabled = on;
+    m_star->setVisible(on && (m_url.scheme().startsWith("http") || m_url.scheme() == "file"));
+}
+
+QRect Omnibox::starGlobalRect() const {
+    for (QObject* o : m_star->associatedObjects())
+        if (auto* w = qobject_cast<QWidget*>(o); w && w->parentWidget() == this && w->isVisible())
+            return QRect(w->mapToGlobal(QPoint(0, 0)), w->size());
+    return QRect(mapToGlobal(QPoint(width() - 28, 0)), QSize(28, height()));
 }
 
 void Omnibox::setKeyVisible(bool on) {
@@ -401,7 +426,7 @@ void Omnibox::resizeEvent(QResizeEvent* e) {
 void Omnibox::layoutZoomPill() {
     if (!m_zoomPill->isVisible()) return;
     int right = width() - 6;
-    for (QAction* a : {m_boost, m_reader, m_copy, m_qr, m_key, m_translate}) {
+    for (QAction* a : {m_boost, m_reader, m_copy, m_qr, m_key, m_translate, m_star}) {
         if (!a->isVisible()) continue;
         for (QObject* o : a->associatedObjects())
             if (auto* w = qobject_cast<QWidget*>(o); w && w->parentWidget() == this && w->isVisible())

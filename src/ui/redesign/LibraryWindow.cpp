@@ -1,4 +1,9 @@
 #include "ui/redesign/LibraryWindow.h"
+#include <functional>
+#include <QHash>
+#include <QSet>
+#include "features/FaviconCache.h"
+#include "model/Workspace.h"
 #include "app/Edition.h"
 #include "core/WebView.h"
 #include "storage/Database.h"
@@ -182,6 +187,23 @@ static QWidget* pageFrame(QWidget* parent, const QString& title, QVBoxLayout** o
 }
 
 // ------------------------------------------------------------------ bookmarks
+// The one bookmark store (pins inside bookmark roots, every Space): the same items as the star, the bookmarks popover,
+// the sidebar and Ctrl+K. Favourites and tags live in pin_meta.
+namespace {
+QString folderPath(const QString& folderId) {
+    auto* ws = Workspace::instance();
+    QStringList parts;
+    QString id = folderId;
+    for (int guard = 0; !id.isEmpty() && guard < 32; ++guard) {
+        const PinFolder f = ws->folder(id);
+        if (f.id.isEmpty()) break;
+        parts.prepend(f.name);
+        id = f.parentId;
+    }
+    return parts.join(" › ");
+}
+} // namespace
+
 QWidget* LibraryWindow::bookmarksPage() {
     QVBoxLayout* l;
     auto* w = pageFrame(this, tr("Bookmarks"), &l);
@@ -191,32 +213,50 @@ QWidget* LibraryWindow::bookmarksPage() {
     row->addWidget(m_bmSearch, 1);
     m_bmView = new QComboBox(w);
     m_bmView->addItems({tr("All"), tr("Favourites"), tr("Recently added")});
-    if (em->allows(Feature::BookmarkAdvanced)) m_bmView->addItems({tr("Imported"), tr("Added this month"), tr("Without folder")});
+    if (em->allows(Feature::BookmarkAdvanced)) m_bmView->addItems({tr("Imported"), tr("Added this month"), tr("Not in a folder")});
     row->addWidget(m_bmView);
     m_bmFolder = new QComboBox(w);
     m_bmFolder->addItem(tr("All folders"), QString());
-    auto q = Database::exec("SELECT DISTINCT folder FROM bookmarks WHERE folder IS NOT NULL AND folder<>'' ORDER BY folder COLLATE NOCASE");
-    while (q.next()) m_bmFolder->addItem(q.value(0).toString(), q.value(0).toString());
+    auto* ws = Workspace::instance();
+    for (const auto& sp : ws->spaces()) {
+        std::function<void(const QString&, int)> add = [&](const QString& parent, int depth) {
+            for (const auto& f : ws->folders(sp.id))
+                if (f.parentId == parent && !f.isLive() && (depth > 0 || ws->isBookmarkRoot(f))) {
+                    m_bmFolder->addItem(QString(depth * 3, QChar(' ')) + f.name + (depth == 0 && ws->spaces().size() > 1 ? "  ·  " + sp.name : QString()), f.id);
+                    add(f.id, depth + 1);
+                }
+        };
+        add(QString(), 0);
+    }
     row->addWidget(m_bmFolder);
     l->addLayout(row);
     m_bmList = list(w);
     l->addWidget(m_bmList, 1);
-    l->addWidget(ui::caption(tr("Double-click to open · right-click for favourite, tags and more"), w));
+    l->addWidget(ui::caption(tr("Double-click to open · right-click for favourite, tags and more · the star in the address bar adds the page you're on"), w));
     connect(m_bmSearch, &QLineEdit::textChanged, this, &LibraryWindow::loadBookmarks);
     connect(m_bmView, &QComboBox::currentIndexChanged, this, &LibraryWindow::loadBookmarks);
     connect(m_bmFolder, &QComboBox::currentIndexChanged, this, &LibraryWindow::loadBookmarks);
+    connect(ws, &Workspace::pinsChanged, this, [this] { if (m_bmList && m_bmList->isVisible()) loadBookmarks(); });
     connect(m_bmList, &QListWidget::itemActivated, this, [this](QListWidgetItem* it) { emit openUrl(it->data(UrlRole).toUrl(), false); });
     connect(m_bmList, &QListWidget::customContextMenuRequested, this, [this](const QPoint& p) {
         auto* it = m_bmList->itemAt(p);
-        if (!it) return;
-        const qint64 id = it->data(IdRole).toLongLong();
+        if (!it || it->data(IdRole).toString().isEmpty()) return;
+        const QString id = it->data(IdRole).toString();
         auto* em = EditionManager::instance();
         QMenu m(this);
         m.addAction(tr("Open in new tab"), this, [this, it] { emit openUrl(it->data(UrlRole).toUrl(), true); });
         const bool fav = it->data(StateRole).toBool();
         m.addAction(fav ? tr("Remove from favourites") : tr("Add to favourites"), this, [this, id, fav] {
-            Database::exec("INSERT INTO bookmark_meta(bookmark_id,favorite) VALUES(?,?) ON CONFLICT(bookmark_id) DO UPDATE SET favorite=excluded.favorite", {id, fav ? 0 : 1});
+            Database::exec("INSERT INTO pin_meta(pin_id,favorite) VALUES(?,?) ON CONFLICT(pin_id) DO UPDATE SET favorite=excluded.favorite", {id, fav ? 0 : 1});
             loadBookmarks();
+        });
+        m.addAction(tr("Rename…"), this, [this, id] {
+            Pin pin = Workspace::instance()->pin(id);
+            bool ok = false;
+            const QString n = CustomModalDialog::getText(this, tr("Rename bookmark"), tr("Name"), pin.title, &ok, tr("Rename"));
+            if (!ok || n.trimmed().isEmpty()) return;
+            pin.title = n.trimmed();
+            Workspace::instance()->updatePin(pin);
         });
         if (em->allows(Feature::BookmarkCollections)) {
             m.addAction(tr("Edit tags…"), this, [this, id, it] {
@@ -224,7 +264,7 @@ QWidget* LibraryWindow::bookmarksPage() {
                 const QString tags = CustomModalDialog::getText(this, tr("Tags"), tr("Separate tags with spaces, for example: study physics"),
                                                                 it->data(ExtraRole).toString(), &ok, tr("Save"));
                 if (!ok) return;
-                Database::exec("INSERT INTO bookmark_meta(bookmark_id,tags) VALUES(?,?) ON CONFLICT(bookmark_id) DO UPDATE SET tags=excluded.tags",
+                Database::exec("INSERT INTO pin_meta(pin_id,tags) VALUES(?,?) ON CONFLICT(pin_id) DO UPDATE SET tags=excluded.tags",
                                {id, tags.simplified().toLower()});
                 loadBookmarks();
             });
@@ -243,10 +283,9 @@ QWidget* LibraryWindow::bookmarksPage() {
         m.addAction(tr("Delete"), this, [this] {
             const auto sel = m_bmList->selectedItems();
             if (sel.size() > 1 && !CustomModalDialog::question(this, tr("Delete bookmarks"), tr("Delete %n bookmark(s)?", "", int(sel.size())), tr("Delete"), true)) return;
-            for (auto* s : sel) {
-                Database::exec("DELETE FROM bookmarks WHERE id=?", {s->data(IdRole)});
-                Database::exec("DELETE FROM bookmark_meta WHERE bookmark_id=?", {s->data(IdRole)});
-            }
+            QStringList ids;
+            for (auto* s : sel) ids << s->data(IdRole).toString();
+            for (const QString& pid : ids) if (!pid.isEmpty()) Workspace::instance()->removePin(pid);
             loadBookmarks();
         });
         m.exec(m_bmList->viewport()->mapToGlobal(p));
@@ -258,49 +297,87 @@ QWidget* LibraryWindow::bookmarksPage() {
 void LibraryWindow::loadBookmarks() {
     if (!m_bmList) return;
     m_bmList->clear();
-    QString sql = "SELECT b.id,b.title,b.url,b.folder,b.source,b.created,COALESCE(m.favorite,0),COALESCE(m.tags,'') "
-                  "FROM bookmarks b LEFT JOIN bookmark_meta m ON m.bookmark_id=b.id WHERE 1=1";
-    QVariantList args;
+    auto* ws = Workspace::instance();
+    struct Meta { bool fav = false; QString tags; qint64 added = 0; qint64 rowid = 0; };
+    QHash<QString, Meta> meta;
+    {
+        auto q = Database::exec("SELECT p.id, p.rowid, COALESCE(m.favorite,0), COALESCE(m.tags,''), COALESCE(m.added,0)"
+                                " FROM pins p LEFT JOIN pin_meta m ON m.pin_id=p.id");
+        while (q.next()) meta.insert(q.value(0).toString(), {q.value(2).toBool(), q.value(3).toString(), q.value(4).toLongLong(), q.value(1).toLongLong()});
+    }
     QString text = m_bmSearch->text().trimmed();
-    // "#tag" words filter by tag (Balanced, Premium)
-    for (const QString& word : text.split(' ', Qt::SkipEmptyParts)) {
-        if (word.startsWith('#') && word.size() > 1) {
-            sql += " AND (' '||m.tags||' ') LIKE ?";
-            args << "% " + word.mid(1).toLower() + " %";
-            text.remove(word);
+    QStringList wantTags;
+    for (const QString& word : text.split(' ', Qt::SkipEmptyParts))
+        if (word.startsWith('#') && word.size() > 1) { wantTags << word.mid(1).toLower(); text.remove(word); }
+    text = text.simplified();
+    const QString folderFilter = m_bmFolder->currentData().toString();
+    QSet<QString> inFolder;
+    if (!folderFilter.isEmpty()) {
+        QStringList stack{folderFilter};
+        while (!stack.isEmpty()) {
+            const QString id = stack.takeLast();
+            inFolder.insert(id);
+            for (const auto& f : ws->folders(ws->folder(folderFilter).spaceId)) if (f.parentId == id) stack << f.id;
         }
     }
-    text = text.simplified();
-    if (!text.isEmpty()) { sql += " AND (b.title LIKE ? OR b.url LIKE ?)"; args << "%" + text + "%" << "%" + text + "%"; }
-    if (const QString f = m_bmFolder->currentData().toString(); !f.isEmpty()) { sql += " AND b.folder=?"; args << f; }
-    switch (m_bmView->currentIndex()) {
-    case 1: sql += " AND m.favorite=1"; break;
-    case 3: sql += " AND COALESCE(b.source,'')<>''"; break;
-    case 4: sql += " AND b.created>=?"; args << QDateTime::currentDateTime().addDays(-30).toMSecsSinceEpoch(); break;
-    case 5: sql += " AND COALESCE(b.folder,'')=''"; break;
-    default: break;
-    }
-    sql += m_bmView->currentIndex() == 2 ? " ORDER BY b.created DESC LIMIT 200" : " ORDER BY COALESCE(m.favorite,0) DESC, b.title COLLATE NOCASE LIMIT 2000";
-    auto q = Database::exec(sql, args);
+    const qint64 monthAgo = QDateTime::currentDateTime().addDays(-30).toMSecsSinceEpoch();
+    QSet<QString> defaultRoots;                  // the star's "Bookmarks" folder in each Space; anything else was imported
+    for (const auto& sp : ws->spaces()) defaultRoots.insert(Database::setting("bookmarks.default." + sp.id).toString());
+    struct Row { Pin p; Meta m; };
+    QList<Row> rows;
+    for (const auto& sp : ws->spaces())
+        for (const Pin& p : ws->bookmarks(sp.id)) {
+            const Meta m = meta.value(p.id);
+            if (!text.isEmpty() && !p.title.contains(text, Qt::CaseInsensitive) && !p.url.contains(text, Qt::CaseInsensitive)) continue;
+            bool tagsOk = true;
+            for (const QString& t : wantTags) tagsOk &= (" " + m.tags + " ").contains(" " + t + " ");
+            if (!tagsOk) continue;
+            if (!folderFilter.isEmpty() && !inFolder.contains(p.folderId)) continue;
+            const PinFolder f = ws->folder(p.folderId);
+            const bool atRoot = ws->isBookmarkRoot(f);
+            const bool imported = !defaultRoots.contains([&] {
+                QString id = p.folderId;          // the root this bookmark lives under
+                for (int g = 0; g < 32; ++g) { const PinFolder x = ws->folder(id); if (x.parentId.isEmpty()) return x.id; id = x.parentId; }
+                return id;
+            }());
+            switch (m_bmView->currentIndex()) {
+            case 1: if (!m.fav) continue; break;
+            case 3: if (!imported) continue; break;
+            case 4: if (m.added < monthAgo) continue; break;
+            case 5: if (!atRoot) continue; break;
+            default: break;
+            }
+            rows.push_back({p, m});
+        }
+    if (m_bmView->currentIndex() == 2)          // Recently added: newest first (insertion order), 200 at most
+        std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.m.rowid > b.m.rowid; });
+    else
+        std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+            if (a.m.fav != b.m.fav) return a.m.fav;
+            return a.p.title.compare(b.p.title, Qt::CaseInsensitive) < 0;
+        });
+    const int cap = m_bmView->currentIndex() == 2 ? 200 : 2000;
     auto* th = Theme::instance();
-    while (q.next()) {
-        const bool fav = q.value(6).toBool();
-        const QString tags = q.value(7).toString();
-        QString second = QUrl(q.value(2).toString()).host();
-        if (!q.value(3).toString().isEmpty()) second += "  ·  " + q.value(3).toString();
-        if (!tags.isEmpty()) second += "  ·  #" + tags.split(' ', Qt::SkipEmptyParts).join(" #");
-        auto* it = new QListWidgetItem(q.value(1).toString().isEmpty() ? q.value(2).toString() : q.value(1).toString());
-        it->setToolTip(q.value(2).toString());
-        it->setText(it->text() + "\n" + second);
-        it->setIcon(th->glyph(fav ? Theme::Star : Theme::Globe, 16, fav ? th->accent() : th->muted()));
-        it->setData(UrlRole, QUrl(q.value(2).toString()));
-        it->setData(IdRole, q.value(0));
-        it->setData(StateRole, fav);
-        it->setData(ExtraRole, tags);
+    for (int i = 0; i < rows.size() && i < cap; ++i) {
+        const Pin& p = rows[i].p;
+        const Meta& m = rows[i].m;
+        QString second = QUrl(p.url).host();
+        const QString path = folderPath(p.folderId);
+        if (!path.isEmpty()) second += "  ·  " + path;
+        if (!m.tags.isEmpty()) second += "  ·  #" + m.tags.split(' ', Qt::SkipEmptyParts).join(" #");
+        auto* it = new QListWidgetItem((p.title.isEmpty() ? p.url : p.title) + "\n" + second);
+        it->setToolTip(p.url);
+        it->setIcon(m.fav ? th->glyph(Theme::Star, 16, th->accent()) : FaviconCache::instance()->icon(QUrl(p.url), 16));
+        it->setData(UrlRole, QUrl(p.url));
+        it->setData(IdRole, p.id);
+        it->setData(StateRole, m.fav);
+        it->setData(ExtraRole, m.tags);
         m_bmList->addItem(it);
     }
     if (!m_bmList->count()) {
-        auto* it = new QListWidgetItem(tr("No bookmarks match."));
+        const bool filtered = !text.isEmpty() || !wantTags.isEmpty() || !folderFilter.isEmpty() || m_bmView->currentIndex() != 0;
+        auto* it = new QListWidgetItem(filtered ? tr("No bookmarks match.")
+                                                : tr("No bookmarks yet. Use the star in the address bar to add the page you're on."));
         it->setFlags(Qt::NoItemFlags);
         m_bmList->addItem(it);
     }

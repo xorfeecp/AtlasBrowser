@@ -680,6 +680,14 @@ ExtensionsPopover::ExtensionsPopover(QWidget* owner) : FloatCard(owner, 320, tru
 
 void ExtensionsPopover::openFor(WebView* view, const QPoint& anchorTopRight) {
     m_view = view;
+    m_profile = view ? view->profileId() : QString();
+    m_anchor = anchorTopRight;
+    reload();
+}
+
+void ExtensionsPopover::openForProfile(const QString& profileId, const QPoint& anchorTopRight) {
+    m_view = nullptr;
+    m_profile = profileId;
     m_anchor = anchorTopRight;
     reload();
 }
@@ -694,7 +702,7 @@ void ExtensionsPopover::reload() {
         raise();
         activateWindow();
     };
-    if (!m_view) {
+    if (!m_view && m_profile.isEmpty()) {
         m_empty->setText(tr("Open a page first: extensions belong to the profile of the current tab."));
         m_empty->show();
         place();
@@ -704,7 +712,7 @@ void ExtensionsPopover::reload() {
     m_empty->show();
     place();
     QPointer<ExtensionsPopover> self = this;
-    m_view->listExtensions([self, th, ll, place](bool ok, QList<WebView::ExtensionInfo> list) {
+    auto fill = [self, th, ll, place](bool ok, QList<WebView::ExtensionInfo> list) {
         if (!self) return;
         if (!ok) self->m_empty->setText(tr("This WebView2 runtime doesn't support extensions. Update Microsoft Edge WebView2."));
         else if (list.isEmpty()) self->m_empty->setText(tr("No extensions in this profile yet."));
@@ -748,15 +756,21 @@ void ExtensionsPopover::reload() {
             rl->addWidget(rm);
             const QString id = e.id;
             QObject::connect(sw, &QAbstractButton::toggled, self, [self, id](bool on) {
-                if (self && self->m_view) Extensions::instance()->setEnabled(self->m_view->profileId(), id, on);
+                if (self && !self->m_profile.isEmpty()) Extensions::instance()->setEnabled(self->m_profile, id, on);
             });
             QObject::connect(rm, &QToolButton::clicked, self, [self, id] {
-                if (self && self->m_view)
-                    Extensions::instance()->remove(self->m_view->profileId(), id, [self](bool) { if (self) self->reload(); });
+                if (self && !self->m_profile.isEmpty())
+                    Extensions::instance()->remove(self->m_profile, id, [self](bool) { if (self) self->reload(); });
             });
             ll->addWidget(row);
         }
         place();
+    };
+    if (m_view) { m_view->listExtensions(fill); return; }
+    Extensions::instance()->list(m_profile, [fill](bool ok, const QList<Extensions::Info>& infos) {
+        QList<WebView::ExtensionInfo> list;
+        for (const auto& i : infos) { WebView::ExtensionInfo e; e.id = i.id; e.name = i.name; e.enabled = i.enabled; list << e; }
+        fill(ok, list);
     });
 }
 

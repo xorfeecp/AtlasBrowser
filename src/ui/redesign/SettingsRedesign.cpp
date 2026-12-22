@@ -2,6 +2,7 @@
 // Atlas Intelligence, Backup & Reset, Updates, and the privacy consent rows. They share CardBox / pageShell with
 // the original pages in Dialogs.cpp, so the whole window reads as one design.
 #include "ui/Dialogs.h"
+#include "ui/StartPage.h"
 #include "app/BackupManager.h"
 #include "app/Diagnostics.h"
 #include "app/Edition.h"
@@ -316,6 +317,15 @@ QWidget* SettingsDialog::toolbarPage() {
             card->row(it.label, it.hint, t);
         }
         v->addWidget(card);
+        {
+            auto* bm = new CardBox;
+            auto* t = new ToggleSwitch;
+            t->setChecked(StartPage::showsBookmarks());
+            connect(t, &QAbstractButton::toggled, this, [](bool on) { StartPage::setShowsBookmarks(on); });
+            bm->row(tr("Bookmarks on the New Tab page"),
+                    tr("Shown under the search box. When off, find them with Ctrl+K or Ctrl+Shift+B."), t);
+            v->addWidget(bm);
+        }
         if (em->is(Edition::Premium)) {
             auto* look = new CardBox;
             auto* style = new SegmentedControl({tr("Memory"), tr("Memory and CPU"), tr("Atlas + pages")});
