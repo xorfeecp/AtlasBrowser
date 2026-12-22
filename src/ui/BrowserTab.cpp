@@ -116,7 +116,6 @@ void BrowserTab::adoptView(WebView* v) {
     connect(v, &WebView::navigationCompleted, this, [this](bool ok) {   // fresh snapshot for hover previews
         if (ok) QTimer::singleShot(1500, this, [this] { if (m_view && m_view->isVisible()) captureThumbnail(); });
     });
-    v->setCornerRadius(WebView::s_pageRadius);   // the native page follows the page card's rounded corners
     v->show();
     emit viewCreated(v);
 }

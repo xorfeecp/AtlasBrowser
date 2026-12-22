@@ -130,7 +130,6 @@ public:
     static WebView* takeWarm(const QString& profileId);
     static void warmSoon(const QString& profileId, int delayMs = 1200);
     static inline bool s_poolEnabled = true;     // off in Zen / Minimalistic RAM mode
-    static inline int s_pageRadius = 9;           // a tab's page inside the rounded page card (0 edge-to-edge)
     static inline int s_filterModeOverride = -1; // tests: 0 none, 1 ad networks only, 2 every request; -1 = settings
     static void dropWarm();
 

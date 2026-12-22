@@ -138,7 +138,7 @@ void SplitView::removeTab(BrowserTab* t) {
     disconnect(t, nullptr, this, nullptr);
     if (t->view()) disconnect(t->view(), nullptr, this, nullptr);
     t->setParent(nullptr);
-    if (t->view()) t->view()->setCornerRadius(WebView::s_pageRadius);
+    if (t->view()) t->view()->setCornerRadius(0);
     if (m_focused == t) m_focused = tabs().isEmpty() ? nullptr : tabs().first();
     relayout();
 }
