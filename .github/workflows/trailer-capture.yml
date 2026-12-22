@@ -1,0 +1,56 @@
+name: Trailer captures (real Atlas interface)
+# Runs only on the trailer-cinematic branch. Builds the redesign with the capture hook and photographs the real app.
+on:
+  push:
+    branches: [trailer-cinematic]
+    paths: ['trailer/cinematic/capture/**', 'trailer/cinematic/pages/**', '.github/workflows/trailer-capture.yml']
+permissions:
+  contents: write
+concurrency: { group: trailer-capture, cancel-in-progress: true }
+jobs:
+  capture:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with: { version: '6.8.*', arch: win64_msvc2022_64, cache: true }
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build with the capture hook
+        shell: cmd
+        run: |
+          python trailer/cinematic/capture/apply_patch.py . || exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DATLAS_BUILD_CLASSIC=OFF -DATLAS_BUILD_TESTS=OFF || exit /b 1
+          cmake --build build || exit /b 1
+      - name: Bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build\AtlasBrowser-Redesign.exe dist\
+          Get-ChildItem build -Filter WebView2Loader.dll | Select-Object -First 1 | Copy-Item -Destination dist\
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist\AtlasBrowser-Redesign.exe
+          $qtBin = Split-Path (Get-Command windeployqt).Source; $plug = Join-Path (Split-Path $qtBin) 'plugins'
+          Copy-Item (Join-Path $qtBin 'Qt6Svg.dll') dist\ -Force
+          foreach ($p in @(@('iconengines','qsvgicon.dll'), @('imageformats','qsvg.dll'))) { New-Item -ItemType Directory -Force "dist\$($p[0])" | Out-Null; Copy-Item (Join-Path (Join-Path $plug $p[0]) $p[1]) "dist\$($p[0])" -Force }
+          $k = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          if (-not (Test-Path $k)) { Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile wv2.exe; Start-Process .\wv2.exe -ArgumentList '/silent','/install' -Wait }
+      - name: Photograph the three modes
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "resolution: $_" }
+          $out = Join-Path $pwd 'shots'; New-Item -ItemType Directory $out | Out-Null
+          $env:ATLAS_CAPTURE = $out; $env:ATLAS_CAPTURE_PAGES = Join-Path $pwd 'trailer\cinematic\pages'
+          foreach ($ed in 'balanced','minimal','premium') {
+            $data = Join-Path $env:RUNNER_TEMP "atlas-$ed"
+            $p = Start-Process dist\AtlasBrowser-Redesign.exe -ArgumentList "--data-dir=$data","--smoke-test=$out\x.json","--smoke-edition=$ed" -PassThru
+            if (-not $p.WaitForExit(600000)) { Write-Host "$ed timed out"; Stop-Process -Id $p.Id -Force }
+            Write-Host "$ed exit $($p.ExitCode): $((Get-ChildItem "$out\$ed" -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1MB) MB, $((Get-ChildItem "$out\$ed" -ErrorAction SilentlyContinue).Count) files"
+            Get-Process AtlasBrowser-Redesign -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+          }
+      - name: Store the captures on their own branch
+        shell: bash
+        run: |
+          cd shots && git init -q -b trailer-captures && git add -A
+          git -c user.name=atlas-trailer -c user.email=actions@users.noreply.github.com commit -qm "Trailer captures from ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" trailer-captures
