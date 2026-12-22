@@ -98,6 +98,10 @@ if(ATLAS_BUILD_REDESIGN)
     RC ${CMAKE_SOURCE_DIR}/resources/app_redesign.rc
     VERSION ${PROJECT_VERSION})
   target_compile_definitions(AtlasBrowser-Redesign PRIVATE ATLAS_REDESIGN=1)
+  if(MSVC)   # a PDB beside the build (never shipped): CI turns crash dumps into readable stacks
+    target_compile_options(AtlasBrowser-Redesign PRIVATE /Zi)
+    target_link_options(AtlasBrowser-Redesign PRIVATE /DEBUG $<$<CONFIG:Release,MinSizeRel>:/OPT:REF /OPT:ICF>)
+  endif()
 endif()
 
 if(NOT SB_WEBVIEW2_STATIC_LOADER)

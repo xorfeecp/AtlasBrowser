@@ -67,7 +67,7 @@ void MainWindow::smokeToolbar(const SmokeCheck& check, const QString& shots, con
               bad.isEmpty() ? QStringLiteral("width %1, address bar %2 px, in More: %3%4")
                                   .arg(width()).arg(m_omnibox ? m_omnibox->width() : 0)
                                   .arg(more.isEmpty() ? QStringLiteral("nothing") : more.join(", "))
-                                  .arg(m_ramInd && m_ramInd->isVisible() ? QStringLiteral(", memory \"%1\" fully shown").arg(m_ramInd->toolTip().section('\n', 2, 2))
+                                  .arg(m_ramInd && m_ramInd->isVisible() ? QStringLiteral(", memory \"%1\" fully shown").arg(m_ramInd->label())
                                                                          : QString())
                             : bad);
         shot(this, shots, tag + "-toolbar-" + QString(label).replace(' ', '-'));

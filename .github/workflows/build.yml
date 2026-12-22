@@ -121,6 +121,7 @@ jobs:
           if ($p.ExitCode -ne 0 -or $p2.ExitCode -ne 0) { exit 1 }
 
       - name: Smoke test, shared data and launch-order lock (both executables)
+        id: smoke
         continue-on-error: true
         shell: pwsh
         run: ./tests/smoke/run-smoke.ps1 -Classic dist-classic\Atlas.exe -Redesign dist-redesign\AtlasBrowser-Redesign.exe -Out smoke-report.json
@@ -159,8 +160,10 @@ jobs:
           $exe = Join-Path $dir 'AtlasBrowser-Redesign.exe'
           if (-not (Test-Path $exe)) { Write-Host "installer exit $($inst.ExitCode); $exe missing"; exit 1 }
           $rep = Join-Path $pwd 'smoke-installed.json'
+          $started = Get-Date
           $p = Start-Process $exe -ArgumentList "--smoke-test=$rep", '--smoke-edition=balanced', '--smoke-label=installed', "--smoke-shots=$pwd" -PassThru
           if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; Write-Host 'installed build did not finish'; exit 1 }
+          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 1) { ./tests/smoke/show-crashes.ps1 -Since $started }
           if (-not (Test-Path $rep)) { Write-Host "installed build wrote no report (exit $($p.ExitCode))"; exit 1 }
           "## Packaged build ($exe)" >> $env:GITHUB_STEP_SUMMARY
           $r = Get-Content $rep -Raw | ConvertFrom-Json
@@ -170,6 +173,7 @@ jobs:
             "- $line" >> $env:GITHUB_STEP_SUMMARY
           }
           Write-Host "installed build exit $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }            # a failed check or a crash in the packaged build stops the release
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -192,7 +196,7 @@ jobs:
             out/AtlasBrowser-Redesign-portable.zip
 
       - name: Publish classic release (unchanged asset names)
-        if: steps.meta.outputs.classic == 'true'
+        if: steps.meta.outputs.classic == 'true' && steps.smoke.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -206,7 +210,7 @@ jobs:
       # own tag and file names, so publishing never overwrites an executable that was released before.
       # (redesign-latest, which the in-app updater reads, is left as it is: promoting a version there is a manual step.)
       - name: Publish redesign release
-        if: steps.meta.outputs.redesignPublished != 'true'
+        if: steps.meta.outputs.redesignPublished != 'true' && steps.smoke.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: redesign-v${{ steps.meta.outputs.version }}

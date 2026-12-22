@@ -126,6 +126,7 @@ private:
     using SmokeCheck = std::function<void(const QString&, bool, const QString&)>;
     void smokeToolbar(const SmokeCheck& check, const QString& shots, const QString& tag);
     void smokeMedia(SmokeCheck check, QString shots, QString tag, std::function<void()> done);
+    void smokeTabs(SmokeCheck check, std::function<void()> done);   // tab / split / session lifecycle, repeated
     QString m_settingsPage;
     class NotificationCenter* m_notices = nullptr;
     class UpdateManager* m_updates = nullptr;
@@ -187,6 +188,8 @@ private:
     SplitView* splitFor(const QString& spaceId) const { return m_splits.value(spaceId); }
     void splitAdd(BrowserTab* other = nullptr);
     void unsplit();
+    // Leaves split view in `spaceId`; `keep` (when still open) becomes the visible tab, `closing` is never re-activated.
+    void unsplitSpace(const QString& spaceId, BrowserTab* keep, BrowserTab* closing = nullptr);
     void closeSplitPane(const QString& spaceId, BrowserTab* t);
     void saveSplit(const QString& spaceId);
     void restoreSplit(const QString& spaceId);
@@ -213,6 +216,9 @@ private:
     void suspendTick();
 
     // session
+    struct SessionRow { QString id, spaceId, groupId, url, title; bool keepAwake = false, active = false; QString pinId; };
+    QList<SessionRow> sessionSnapshot() const;      // what saveSession() writes: one row per restorable tab
+    static void writeSession(const QList<SessionRow>& rows);
     void saveSession();
     void restoreSession();
 

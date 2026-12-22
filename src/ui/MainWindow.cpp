@@ -50,6 +50,7 @@
 #include "features/Updater.h"
 #include "app/Edition.h"
 #include <QPixmapCache>
+#include <QSessionManager>
 #include <QProcess>
 #include <QPlainTextEdit>
 
@@ -204,6 +205,9 @@ MainWindow::MainWindow() {
     m_saveSoon.setSingleShot(true);
     m_saveSoon.setInterval(1200);
     connect(&m_saveSoon, &QTimer::timeout, this, [this] { if (!m_restoring) saveSession(); });
+    // Windows sign-out / shutdown ends the process without a close event: snapshot the tabs first.
+    connect(qApp, &QGuiApplication::commitDataRequest, this, [this](QSessionManager&) { if (!m_restoring) saveSession(); },
+            Qt::DirectConnection);
     // Hover previews: refresh the visible tab's snapshot every 20 s (cheap JPEG via CapturePreview).
     m_thumbTimer.setInterval(20 * 1000);
     connect(&m_thumbTimer, &QTimer::timeout, this, [this] {
@@ -1251,6 +1255,7 @@ void MainWindow::wireView(BrowserTab* t, WebView* v) {
     if (m_zen && t != m_active) v->setMemoryTargetLow(true);
     connect(v, &WebView::navigationCompleted, this, [this, tp](bool ok) {
         if (tp && tp == m_active) updateZoomBadge();
+        if (tp) m_mediaCtl->pageNavigated(tp);
         if (!tp || !ok) return;
         if (!tp->isPrivate()) Search::instance()->recordVisit(tp->url(), tp->title());
         m_markdownHints.remove(tp);
@@ -1364,10 +1369,14 @@ void MainWindow::closeTab(BrowserTab* t) {
     if (!t) return;
     if (m_pip && m_pip->tab() == t) m_pip->close();
     if (!t->url().isEmpty() && !t->isPrivate()) { m_closedUrls.push_back(t->url()); m_closedTitles.insert(t->url().toString(), t->title()); }
-    if (m_closedUrls.size() > 25) m_closedUrls.removeFirst();
+    while (m_closedUrls.size() > 25) m_closedTitles.remove(m_closedUrls.takeFirst().toString());
+    // Split view: take the tab out first. With one pane left the split ends; the closing tab is never re-shown
+    // (the old order re-activated it on its way out, recreating its page for a moment).
+    BrowserTab* partner = nullptr;              // the page that stays when a two-pane split ends
     if (auto* sv = splitFor(t->spaceId()); sv && sv->contains(t)) {
         sv->removeTab(t);
-        if (sv->tabs().size() < 2) unsplit();
+        if (sv->tabs().size() < 2) { partner = sv->tabs().value(0); unsplitSpace(t->spaceId(), partner, t); }
+        else saveSplit(t->spaceId());
     }
     const QList<BrowserTab*> list = spaceTabs(t->spaceId());
     const int idx = list.indexOf(t);
@@ -1377,13 +1386,18 @@ void MainWindow::closeTab(BrowserTab* t) {
     if (!t->customTitle().isEmpty() && !s_ephemeral) Database::setSetting("tabTitle." + t->id(), QString());
     m_mediaCtl->tabClosed(t);
     const bool wasActive = t == m_active;
+    if (!wasActive && m_activeBySpace.value(t->spaceId()) == t->id()) m_activeBySpace.remove(t->spaceId());
     m_stack->removeWidget(t);
     t->deleteLater();
     if (wasActive) {
         m_active = nullptr;
         const QList<BrowserTab*> rest = spaceTabs(t->spaceId());
-        if (!rest.isEmpty()) activateTab(rest.value(std::min(idx, int(rest.size()) - 1)));
-        else showCurrent();
+        if (partner && rest.contains(partner)) activateTab(partner);
+        else if (!rest.isEmpty()) activateTab(rest.value(std::min(idx, int(rest.size()) - 1)));
+        else {
+            if (m_activeBySpace.value(t->spaceId()) == t->id()) m_activeBySpace.remove(t->spaceId());
+            showCurrent();
+        }
     }
     scheduleRebuild();
 }
@@ -1941,7 +1955,7 @@ void MainWindow::closeSplitPane(const QString& spaceId, BrowserTab* t) {
         BrowserTab* keep = nullptr;
         for (auto* x : sv->tabs()) if (x != t) keep = x;
         if (keep) { m_active = keep; m_activeBySpace[spaceId] = keep->id(); }
-        unsplit();
+        unsplitSpace(spaceId, keep);
         return;
     }
     sv->removeTab(t);
@@ -1951,10 +1965,13 @@ void MainWindow::closeSplitPane(const QString& spaceId, BrowserTab* t) {
 }
 
 void MainWindow::unsplit() {
-    const QString spaceId = Workspace::instance()->currentSpaceId();
+    unsplitSpace(Workspace::instance()->currentSpaceId(), m_active);
+}
+
+void MainWindow::unsplitSpace(const QString& spaceId, BrowserTab* keep, BrowserTab* closing) {
     SplitView* sv = m_splits.take(spaceId);
     if (!sv) return;
-    BrowserTab* keep = m_active;
+    if (keep == closing) keep = nullptr;
     for (auto* t : sv->releaseAll()) {
         t->setParent(m_stack);
         m_stack->addWidget(t);
@@ -1963,7 +1980,9 @@ void MainWindow::unsplit() {
     m_stack->removeWidget(sv);
     sv->deleteLater();
     Workspace::instance()->setSplitJson(spaceId, {});
-    if (keep) activateTab(keep); else showCurrent();
+    if (closing) return;                         // closeTab() picks the next tab itself
+    if (spaceId != Workspace::instance()->currentSpaceId()) return;   // another space: shown when the user goes there
+    if (keep && m_tabs.contains(keep)) activateTab(keep); else showCurrent();
 }
 
 void MainWindow::saveSplit(const QString& spaceId) {
@@ -2395,19 +2414,33 @@ void MainWindow::suspendTick() {
 }
 
 // ============================================================ session
-void MainWindow::saveSession() {
-    if (s_ephemeral) return;           // extra / private windows never overwrite the main window's session
+QList<MainWindow::SessionRow> MainWindow::sessionSnapshot() const {
+    QList<SessionRow> rows;
+    QSet<QString> seen;
+    for (auto* t : m_tabs) {
+        if (t->isPrivate() || t->url().isEmpty()) continue;
+        if (seen.contains(t->id())) continue;              // one row per tab, whatever happened to the list
+        seen.insert(t->id());
+        rows.push_back({t->id(), t->spaceId(), t->groupId(), t->url().toString(), t->title(), t->keepAwake(),
+                        m_activeBySpace.value(t->spaceId()) == t->id(), t->pinId()});
+    }
+    return rows;
+}
+
+void MainWindow::writeSession(const QList<SessionRow>& rows) {
     Database::transaction();
     Database::exec("DELETE FROM open_tabs");
     int pos = 0;
-    for (auto* t : m_tabs) {
-        if (t->isPrivate() || t->url().isEmpty()) continue;
+    for (const auto& r : rows)
         Database::exec("INSERT INTO open_tabs(id,space_id,group_id,url,title,position,keep_awake,active,pin_id)"
                        " VALUES(?,?,?,?,?,?,?,?,?)",
-                       {t->id(), t->spaceId(), t->groupId(), t->url().toString(), t->title(), pos++,
-                        int(t->keepAwake()), int(m_activeBySpace.value(t->spaceId()) == t->id()), t->pinId()});
-    }
+                       {r.id, r.spaceId, r.groupId, r.url, r.title, pos++, int(r.keepAwake), int(r.active), r.pinId});
     Database::commit();
+}
+
+void MainWindow::saveSession() {
+    if (s_ephemeral) return;           // extra / private windows never overwrite the main window's session
+    writeSession(sessionSnapshot());
     for (auto it = m_splits.begin(); it != m_splits.end(); ++it) saveSplit(it.key());
 }
 
@@ -2418,9 +2451,14 @@ void MainWindow::restoreSession() {
     if (!forced && !Database::setting("tabs.restore", true).toBool()) return;
     m_restoring = true;
     auto q = Database::exec("SELECT id,space_id,group_id,url,title,keep_awake,active,pin_id FROM open_tabs ORDER BY position");
+    QSet<QString> seen;
+    for (auto* t : m_tabs) seen.insert(t->id());
     while (q.next()) {
         const Space s = Workspace::instance()->space(q.value(1).toString());
         if (s.id.isEmpty()) continue;
+        const QString id = q.value(0).toString();
+        if (id.isEmpty() || seen.contains(id) || QUrl(q.value(3).toString()).isEmpty()) continue;   // never the same tab twice
+        seen.insert(id);
         auto* t = new BrowserTab(s.id, s.profileId, QUrl(q.value(3).toString()), false, m_stack);
         t->setId(q.value(0).toString());
         t->setGroupId(q.value(2).toString());
