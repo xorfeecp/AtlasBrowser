@@ -21,6 +21,7 @@ set(ATLAS_LOGIC_SOURCES
   ${ATLAS_ROOT}/src/storage/Database.cpp
   ${ATLAS_ROOT}/src/storage/Migrations.cpp
   ${ATLAS_ROOT}/src/features/Search.cpp
+  ${ATLAS_ROOT}/src/model/Workspace.cpp
   ${ATLAS_ROOT}/src/perf/PerfPolicy.cpp
   ${ATLAS_ROOT}/src/features/ExtensionManifest.cpp
 )
@@ -34,7 +35,7 @@ if(MSVC)
   target_compile_options(atlas_logic PUBLIC /utf-8 /permissive- /Zc:__cplusplus)
 endif()
 
-foreach(t tst_instancelock tst_migrations tst_edition tst_search tst_backup tst_perfpolicy tst_extmanifest)
+foreach(t tst_instancelock tst_migrations tst_edition tst_search tst_backup tst_perfpolicy tst_extmanifest tst_bookmarks)
   add_executable(${t} ${t}.cpp)
   target_link_libraries(${t} PRIVATE atlas_logic Qt6::Test)
   add_test(NAME ${t} COMMAND ${t})

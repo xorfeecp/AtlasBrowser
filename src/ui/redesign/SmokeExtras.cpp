@@ -2,6 +2,7 @@
 // Runs inside the real AtlasBrowser-Redesign.exe on the Windows runner (see tests/smoke/run-smoke.ps1).
 #include "ui/MainWindow.h"
 #include "core/WebView.h"
+#include "core/ComUtil.h"
 #include "ui/BrowserTab.h"
 #include "ui/Controls.h"
 #include "ui/QuickSwitcher.h"
@@ -66,7 +67,7 @@ void MainWindow::smokeToolbar(const SmokeCheck& check, const QString& shots, con
               bad.isEmpty() ? QStringLiteral("width %1, address bar %2 px, in More: %3%4")
                                   .arg(width()).arg(m_omnibox ? m_omnibox->width() : 0)
                                   .arg(more.isEmpty() ? QStringLiteral("nothing") : more.join(", "))
-                                  .arg(m_ramInd && m_ramInd->isVisible() ? QStringLiteral(", memory \"%1\" fully shown").arg(m_ramInd->toolTip().section('\n', 2, 2))
+                                  .arg(m_ramInd && m_ramInd->isVisible() ? QStringLiteral(", memory \"%1\" fully shown").arg(m_ramInd->label())
                                                                          : QString())
                             : bad);
         shot(this, shots, tag + "-toolbar-" + QString(label).replace(' ', '-'));
@@ -138,7 +139,7 @@ var a=document.getElementById('a');a.src=tone(%2);a.volume=0.05;
 navigator.mediaSession.metadata=new MediaMetadata({title:'Atlas Test Track %1',artist:'Atlas CI'});
 navigator.mediaSession.setActionHandler('nexttrack',function(){document.title='next %1';});
 navigator.mediaSession.setActionHandler('previoustrack',function(){document.title='previous %1';});
-a.play().catch(function(){a.muted=true;a.play();});
+window.__playErr='';a.play().catch(function(e){window.__playErr=String(e);a.muted=true;a.play().catch(function(e2){window.__playErr+=' | muted: '+e2;});});
 </script></body></html>)").arg(id).arg(id == "A" ? 440 : 660);
 }
 
@@ -155,6 +156,7 @@ void waitUntil(QObject* ctx, std::function<bool()> cond, int timeoutMs, std::fun
 } // namespace
 
 void MainWindow::smokeMedia(SmokeCheck check, QString shots, QString tag, std::function<void()> done) {
+    smokeToolbar(check, shots, tag);                            // layout without media first
     auto* dir = new QTemporaryDir;
     for (const QString id : {"A", "B"}) {
         QFile f(dir->filePath("media" + id + ".html"));
@@ -169,13 +171,29 @@ void MainWindow::smokeMedia(SmokeCheck check, QString shots, QString tag, std::f
         check("media: a playing tab gets a session", ok, ok ? QStringLiteral("\"%1\" on %2 after %3 ms%4").arg(s->title, s->site).arg(ms)
                                                                     .arg(s->muted ? " (autoplay muted)" : "")
                                                          : QStringLiteral("no session after %1 ms").arg(ms));
-        if (!ok) { finish(); return; }
+        if (!ok) {                                           // say why: page state, play() error, media error
+            if (a && a->view())
+                a->view()->executeScript("JSON.stringify({err:window.__playErr,boot:!!window.__sbMedia,paused:document.getElementById('a').paused,"
+                                         "ready:document.getElementById('a').readyState,mediaError:(document.getElementById('a').error||{}).code||0,"
+                                         "state:window.__sbMedia?window.__sbMedia.state():null})",
+                                         [check, finish](const QString& json) {
+                                             check("media: page state when no session appeared", false, com::decodeScriptResult(json).toString());
+                                             finish();
+                                         });
+            else finish();
+            return;
+        }
         QPointer<BrowserTab> b = newTab(QUrl::fromLocalFile(dir->filePath("mediaB.html")), true);
         waitUntil(this, [=] { return playing(b); }, 20000, [=](bool ok2, int) {
             check("media: two playing tabs are two sessions", ok2 && mc->sessions().size() == 2,
                   QStringLiteral("%1 sessions").arg(mc->sessions().size()));
             check("media: toolbar button shown", mc->button()->isVisible(), mc->button()->toolTip());
-            smokeToolbar(check, shots, tag);                    // layout with the media button present
+            relayoutHeader();
+            settle();
+            {
+                const QString bad = layoutProblems(m_header, m_ramInd);
+                check("toolbar fits with the media button", bad.isEmpty(), bad.isEmpty() ? QStringLiteral("width %1").arg(width()) : bad);
+            }
             newTab(QUrl("about:blank"), true);                  // switch away from both
             QTimer::singleShot(1500, this, [=] {
                 mc->refreshAll();

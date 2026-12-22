@@ -30,6 +30,7 @@
 #include "ui/BrowserTab.h"
 #include "ui/Dialogs.h"
 #include "ui/redesign/MediaController.h"
+#include "ui/redesign/BookmarksPopover.h"
 #include "perf/AdaptivePerformance.h"
 #include "ui/FirefoxImportDialog.h"
 #include "ui/OnboardingDialog.h"
@@ -50,6 +51,8 @@
 #include "features/Updater.h"
 #include "app/Edition.h"
 #include <QPixmapCache>
+#include <QSessionManager>
+#include <QCryptographicHash>
 #include <QProcess>
 #include <QPlainTextEdit>
 
@@ -204,6 +207,9 @@ MainWindow::MainWindow() {
     m_saveSoon.setSingleShot(true);
     m_saveSoon.setInterval(1200);
     connect(&m_saveSoon, &QTimer::timeout, this, [this] { if (!m_restoring) saveSession(); });
+    // Windows sign-out / shutdown ends the process without a close event: snapshot the tabs first.
+    connect(qApp, &QGuiApplication::commitDataRequest, this, [this](QSessionManager&) { if (!m_restoring) saveSession(); },
+            Qt::DirectConnection);
     // Hover previews: refresh the visible tab's snapshot every 20 s (cheap JPEG via CapturePreview).
     m_thumbTimer.setInterval(20 * 1000);
     connect(&m_thumbTimer, &QTimer::timeout, this, [this] {
@@ -637,6 +643,8 @@ void MainWindow::buildUi() {
     m_normalOnly << m_omnibox;
     connect(m_omnibox, &Omnibox::copyCleanClicked, this, &MainWindow::copyCleanLink);
     connect(m_omnibox, &Omnibox::qrClicked, this, &MainWindow::showQr);
+    connect(m_omnibox, &Omnibox::bookmarkClicked, this, &MainWindow::bookmarkCurrentPage);
+    connect(Workspace::instance(), &Workspace::pinsChanged, this, [this] { updateBookmarkStar(); });
     m_headerMediaSlot->addWidget(m_mediaCtl->button(), 0, Qt::AlignVCenter);
     m_headerMediaSlot->setSpacing(0);
     m_sidebar->setHeaderMode(true);          // nav buttons live in the header now
@@ -1196,6 +1204,7 @@ void MainWindow::wireTab(BrowserTab* t) {
             m_omnibox->setCurrentUrl(t->url());
             setWindowTitle(t->title() + " — Atlas");
             updateNavState();
+            updateBookmarkStar();
         }
         scheduleRebuild();
     });
@@ -1251,6 +1260,7 @@ void MainWindow::wireView(BrowserTab* t, WebView* v) {
     if (m_zen && t != m_active) v->setMemoryTargetLow(true);
     connect(v, &WebView::navigationCompleted, this, [this, tp](bool ok) {
         if (tp && tp == m_active) updateZoomBadge();
+        if (tp) m_mediaCtl->pageNavigated(tp);
         if (!tp || !ok) return;
         if (!tp->isPrivate()) Search::instance()->recordVisit(tp->url(), tp->title());
         m_markdownHints.remove(tp);
@@ -1353,6 +1363,7 @@ void MainWindow::activateTab(BrowserTab* t) {
     }
     m_omnibox->setCurrentUrl(t->url());
     setWindowTitle(t->title() + " — Atlas");
+    updateBookmarkStar();
     updateZoomBadge();
     if (t->url().isEmpty()) { if (m_zen) m_palette->open(); else m_omnibox->focusAndSelect(); }
     else if (t->view()) t->view()->focusPage();
@@ -1361,13 +1372,19 @@ void MainWindow::activateTab(BrowserTab* t) {
 }
 
 void MainWindow::closeTab(BrowserTab* t) {
-    if (!t) return;
+    // A tab can be asked to close twice in one moment (window.close() and a click, a double-click on ×): the second
+    // request finds it gone and does nothing (no second "recently closed" entry, no second tab activation).
+    if (!t || !m_tabs.contains(t)) return;
     if (m_pip && m_pip->tab() == t) m_pip->close();
     if (!t->url().isEmpty() && !t->isPrivate()) { m_closedUrls.push_back(t->url()); m_closedTitles.insert(t->url().toString(), t->title()); }
-    if (m_closedUrls.size() > 25) m_closedUrls.removeFirst();
+    while (m_closedUrls.size() > 25) m_closedTitles.remove(m_closedUrls.takeFirst().toString());
+    // Split view: take the tab out first. With one pane left the split ends; the closing tab is never re-shown
+    // (the old order re-activated it on its way out, recreating its page for a moment).
+    BrowserTab* partner = nullptr;              // the page that stays when a two-pane split ends
     if (auto* sv = splitFor(t->spaceId()); sv && sv->contains(t)) {
         sv->removeTab(t);
-        if (sv->tabs().size() < 2) unsplit();
+        if (sv->tabs().size() < 2) { partner = sv->tabs().value(0); unsplitSpace(t->spaceId(), partner, t); }
+        else saveSplit(t->spaceId());
     }
     const QList<BrowserTab*> list = spaceTabs(t->spaceId());
     const int idx = list.indexOf(t);
@@ -1377,13 +1394,18 @@ void MainWindow::closeTab(BrowserTab* t) {
     if (!t->customTitle().isEmpty() && !s_ephemeral) Database::setSetting("tabTitle." + t->id(), QString());
     m_mediaCtl->tabClosed(t);
     const bool wasActive = t == m_active;
+    if (!wasActive && m_activeBySpace.value(t->spaceId()) == t->id()) m_activeBySpace.remove(t->spaceId());
     m_stack->removeWidget(t);
     t->deleteLater();
     if (wasActive) {
         m_active = nullptr;
         const QList<BrowserTab*> rest = spaceTabs(t->spaceId());
-        if (!rest.isEmpty()) activateTab(rest.value(std::min(idx, int(rest.size()) - 1)));
-        else showCurrent();
+        if (partner && rest.contains(partner)) activateTab(partner);
+        else if (!rest.isEmpty()) activateTab(rest.value(std::min(idx, int(rest.size()) - 1)));
+        else {
+            if (m_activeBySpace.value(t->spaceId()) == t->id()) m_activeBySpace.remove(t->spaceId());
+            showCurrent();
+        }
     }
     scheduleRebuild();
 }
@@ -1584,7 +1606,7 @@ void MainWindow::refreshTopTabBar() {
     relayoutHeader();                                    // New Tab button: tabs-on-top only
     if (!m_topTabsMode) {                // sidebar layout: the strip is hidden, keep it empty so nothing lingers
         if (m_topTabs->count()) { QSignalBlocker b(m_topTabs); while (m_topTabs->count()) m_topTabs->removeTab(0); }
-        while (auto* item = m_topPins->takeAt(0)) { delete item->widget(); delete item; }
+        while (auto* item = m_topPins->takeAt(0)) { if (auto* w = item->widget()) { w->hide(); w->deleteLater(); } delete item; }
         return;
     }
     const auto tabs = currentTabs();
@@ -1632,7 +1654,7 @@ void MainWindow::refreshTopTabBar() {
             if (t == m_active) m_topTabs->setCurrentIndex(i);
         }
     }
-    while (auto* item = m_topPins->takeAt(0)) { delete item->widget(); delete item; }
+    while (auto* item = m_topPins->takeAt(0)) { if (auto* w = item->widget()) { w->hide(); w->deleteLater(); } delete item; }
     for (const auto& p : favs) {
         auto* b = new QToolButton(m_topBar);
         b->setObjectName("PinnedTab");
@@ -1941,7 +1963,7 @@ void MainWindow::closeSplitPane(const QString& spaceId, BrowserTab* t) {
         BrowserTab* keep = nullptr;
         for (auto* x : sv->tabs()) if (x != t) keep = x;
         if (keep) { m_active = keep; m_activeBySpace[spaceId] = keep->id(); }
-        unsplit();
+        unsplitSpace(spaceId, keep);
         return;
     }
     sv->removeTab(t);
@@ -1951,10 +1973,13 @@ void MainWindow::closeSplitPane(const QString& spaceId, BrowserTab* t) {
 }
 
 void MainWindow::unsplit() {
-    const QString spaceId = Workspace::instance()->currentSpaceId();
+    unsplitSpace(Workspace::instance()->currentSpaceId(), m_active);
+}
+
+void MainWindow::unsplitSpace(const QString& spaceId, BrowserTab* keep, BrowserTab* closing) {
     SplitView* sv = m_splits.take(spaceId);
     if (!sv) return;
-    BrowserTab* keep = m_active;
+    if (keep == closing) keep = nullptr;
     for (auto* t : sv->releaseAll()) {
         t->setParent(m_stack);
         m_stack->addWidget(t);
@@ -1963,7 +1988,9 @@ void MainWindow::unsplit() {
     m_stack->removeWidget(sv);
     sv->deleteLater();
     Workspace::instance()->setSplitJson(spaceId, {});
-    if (keep) activateTab(keep); else showCurrent();
+    if (closing) return;                         // closeTab() picks the next tab itself
+    if (spaceId != Workspace::instance()->currentSpaceId()) return;   // another space: shown when the user goes there
+    if (keep && m_tabs.contains(keep)) activateTab(keep); else showCurrent();
 }
 
 void MainWindow::saveSplit(const QString& spaceId) {
@@ -2044,11 +2071,16 @@ void MainWindow::toggleExtensions() {
         connect(m_extPop, &ExtensionsPopover::openUrl, this, [this](const QUrl& u) { newTab(u, true); });
         connect(m_extPop, &ExtensionsPopover::loadUnpacked, this, [this] { Commands::instance()->run("load unpacked"); });
         connect(m_extPop, &ExtensionsPopover::installFromStore, this, [this] { Commands::instance()->run("install extension"); });
+        // Same popup host as the toolbar buttons: anchored, sized to the page, chrome.tabs.query({active}) -> this tab.
         connect(m_extPop, &ExtensionsPopover::openPopup, this, [this](const QUrl& u) {
-            if (m_active) peek(m_active, u); else newTab(u, true);
+            QWidget* a = anchorFor(m_hExt);
+            ExtensionPopupHost::open(m_active ? m_active->profileId() : Workspace::instance()->currentSpace().profileId, u,
+                                     QRect(a->mapToGlobal(QPoint(0, 0)), a->size()), this);
         });
     }
-    m_extPop->openFor(activeView(), anchorFor(m_hExt)->mapToGlobal(QPoint(anchorFor(m_hExt)->width(), anchorFor(m_hExt)->height())));
+    const QPoint at = anchorFor(m_hExt)->mapToGlobal(QPoint(anchorFor(m_hExt)->width(), anchorFor(m_hExt)->height()));
+    if (activeView()) m_extPop->openFor(activeView(), at);
+    else m_extPop->openForProfile(Workspace::instance()->currentSpace().profileId, at);   // New Tab: no page needed
 }
 
 void MainWindow::refreshExtensionsPopover() {
@@ -2395,19 +2427,44 @@ void MainWindow::suspendTick() {
 }
 
 // ============================================================ session
-void MainWindow::saveSession() {
-    if (s_ephemeral) return;           // extra / private windows never overwrite the main window's session
+QList<MainWindow::SessionRow> MainWindow::sessionSnapshot() const {
+    QList<SessionRow> rows;
+    QSet<QString> seen;
+    for (auto* t : m_tabs) {
+        if (t->isPrivate() || t->url().isEmpty()) continue;
+        if (seen.contains(t->id())) continue;              // one row per tab, whatever happened to the list
+        seen.insert(t->id());
+        rows.push_back({t->id(), t->spaceId(), t->groupId(), t->url().toString(), t->title(), t->keepAwake(),
+                        m_activeBySpace.value(t->spaceId()) == t->id(), t->pinId()});
+    }
+    return rows;
+}
+
+void MainWindow::writeSession(const QList<SessionRow>& rows) {
     Database::transaction();
     Database::exec("DELETE FROM open_tabs");
     int pos = 0;
-    for (auto* t : m_tabs) {
-        if (t->isPrivate() || t->url().isEmpty()) continue;
+    for (const auto& r : rows)
         Database::exec("INSERT INTO open_tabs(id,space_id,group_id,url,title,position,keep_awake,active,pin_id)"
                        " VALUES(?,?,?,?,?,?,?,?,?)",
-                       {t->id(), t->spaceId(), t->groupId(), t->url().toString(), t->title(), pos++,
-                        int(t->keepAwake()), int(m_activeBySpace.value(t->spaceId()) == t->id()), t->pinId()});
-    }
+                       {r.id, r.spaceId, r.groupId, r.url, r.title, pos++, int(r.keepAwake), int(r.active), r.pinId});
     Database::commit();
+}
+
+void MainWindow::saveSession() {
+    if (s_ephemeral) return;           // extra / private windows never overwrite the main window's session
+    // Saves are asked for after every tab change (titles change many times while a page loads): only write when the
+    // rows differ from the last write, so a busy page doesn't rewrite the table every second.
+    const auto rows = sessionSnapshot();
+    QByteArray sig;
+    for (const auto& r : rows)
+        sig += (r.id + '\x1f' + r.spaceId + '\x1f' + r.groupId + '\x1f' + r.url + '\x1f' + r.title + '\x1f' + r.pinId
+                + QChar(r.keepAwake ? '1' : '0') + QChar(r.active ? '1' : '0') + '\x1e').toUtf8();
+    const QByteArray hash = QCryptographicHash::hash(sig, QCryptographicHash::Sha1);
+    if (hash != m_lastSessionHash) {
+        writeSession(rows);
+        m_lastSessionHash = hash;
+    }
     for (auto it = m_splits.begin(); it != m_splits.end(); ++it) saveSplit(it.key());
 }
 
@@ -2418,9 +2475,14 @@ void MainWindow::restoreSession() {
     if (!forced && !Database::setting("tabs.restore", true).toBool()) return;
     m_restoring = true;
     auto q = Database::exec("SELECT id,space_id,group_id,url,title,keep_awake,active,pin_id FROM open_tabs ORDER BY position");
+    QSet<QString> seen;
+    for (auto* t : m_tabs) seen.insert(t->id());
     while (q.next()) {
         const Space s = Workspace::instance()->space(q.value(1).toString());
         if (s.id.isEmpty()) continue;
+        const QString id = q.value(0).toString();
+        if (id.isEmpty() || seen.contains(id) || QUrl(q.value(3).toString()).isEmpty()) continue;   // never the same tab twice
+        seen.insert(id);
         auto* t = new BrowserTab(s.id, s.profileId, QUrl(q.value(3).toString()), false, m_stack);
         t->setId(q.value(0).toString());
         t->setGroupId(q.value(2).toString());
@@ -2567,27 +2629,44 @@ void MainWindow::pollFullscreenPill() {
     }
 }
 
-// ============================================================ bookmarks drawer
+// ============================================================ bookmarks popover
+// Ctrl+Shift+B and the toolbar's bookmark button open the bookmarks popover; the star bookmarks the page. The sidebar
+// keeps its own collapsible Bookmarks section (toggled from its header), reading the same store.
+BookmarksPopover* MainWindow::bookmarksPopover() {
+    if (!m_bmPop) {
+        m_bmPop = new BookmarksPopover(this);
+        m_bmPop->currentUrl = [this] { return m_active ? m_active->url() : QUrl(); };
+        m_bmPop->currentTitle = [this] { return m_active ? m_active->title() : QString(); };
+        m_bmPop->openUrl = [this](const QUrl& u, bool inNewTab) { openUrl(u, inNewTab); };
+        m_bmPop->openLibrary = [this] { openLibrary("bookmarks"); };
+        connect(m_bmPop, &BookmarksPopover::bookmarksChanged, this, [this] { updateBookmarkStar(); scheduleRebuild(); });
+    }
+    return m_bmPop;
+}
+
 void MainWindow::toggleBookmarks() {
-    auto* ws = Workspace::instance();
-    const QString sp = ws->currentSpaceId();
-    const auto roots = ws->bookmarkRoots(sp);
-    if (roots.isEmpty()) { toast(tr("No bookmarks yet · import them from Firefox or Chrome (Ctrl+K › Welcome & Import)")); return; }
-    const bool sidebarShown = !m_topTabsMode && !m_drawer && !m_pageFullscreen && !m_userFullscreen && !m_rail;
-    if (sidebarShown) { m_sidebar->setBookmarksOpen(!m_sidebar->bookmarksOpen()); return; }
-    // Sidebar hidden, icon rail or tabs on top: the bookmarks open as a menu under the header bookmark button.
-    QMenu m;
-    auto* th = Theme::instance();
-    std::function<void(QMenu*, const QString&)> fill = [&](QMenu* menu, const QString& folderId) {
-        for (const auto& f : ws->folders(sp))
-            if (f.parentId == folderId && !f.isLive()) fill(menu->addMenu(th->glyph(Theme::Folder, 16), f.name), f.id);
-        for (const auto& p : ws->pins(sp))
-            if (p.folderId == folderId)
-                menu->addAction(FaviconCache::instance()->icon(QUrl(p.url)), p.title.isEmpty() ? p.url : p.title,
-                                [this, url = p.url] { openUrl(QUrl(url), true); });
-    };
-    for (const auto& r : roots) fill(m.addMenu(th->glyph(Theme::Folder, 16), r.name), r.id);
-    m.exec(anchorFor(m_hBookmarks)->mapToGlobal(QPoint(0, anchorFor(m_hBookmarks)->height() + 4)));
+    auto* pop = bookmarksPopover();
+    if (pop->isVisible() || pop->justClosed()) { pop->hide(); return; }
+    QWidget* anchor = (m_hBookmarks && m_hBookmarks->isVisible()) ? static_cast<QWidget*>(m_hBookmarks) : anchorFor(m_hBookmarks);
+    QRect a = anchor && anchor->isVisible() ? QRect(anchor->mapToGlobal(QPoint(0, 0)), anchor->size()) : QRect();
+    if (!a.isValid()) a = QRect(contentGlobalRect().topRight() - QPoint(40, 0), QSize(28, 2));   // no button: top-right corner
+    pop->openAt(a, QRect(mapToGlobal(QPoint(0, 0)), size()));
+}
+
+void MainWindow::bookmarkCurrentPage() {
+    if (!m_active || m_active->url().isEmpty()) return;
+    auto* pop = bookmarksPopover();
+    if (pop->isVisible()) { pop->hide(); return; }
+    QRect a = m_omnibox && m_omnibox->isVisible() ? m_omnibox->starGlobalRect() : QRect();
+    if (!a.isValid()) a = QRect(contentGlobalRect().topRight() - QPoint(40, 0), QSize(28, 2));
+    pop->openForCurrentPage(a, QRect(mapToGlobal(QPoint(0, 0)), size()));
+    updateBookmarkStar();
+}
+
+void MainWindow::updateBookmarkStar() {
+    if (!m_omnibox) return;
+    const QUrl u = m_active ? m_active->url() : QUrl();
+    m_omnibox->setBookmarked(!u.isEmpty() && !Workspace::instance()->bookmarkForUrl(m_active->spaceId(), u).id.isEmpty());
 }
 
 // ============================================================ Ctrl+Tab MRU switcher

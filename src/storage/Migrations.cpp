@@ -38,6 +38,16 @@ QList<Step> steps() {
             "CREATE TABLE IF NOT EXISTS workflows(id TEXT PRIMARY KEY, name TEXT NOT NULL, steps_json TEXT NOT NULL,"
             " shortcut TEXT DEFAULT '', position INTEGER DEFAULT 0)",
         }},
+        {4, QStringLiteral("one bookmark store: favourites and tags on bookmark pins"), {
+            // Library favourites / tags now belong to the bookmarks themselves (pins inside bookmark roots), the same
+            // store the star, the bookmarks popover, the sidebar and Ctrl+K use. Existing marks move over by address.
+            "CREATE TABLE IF NOT EXISTS pin_meta(pin_id TEXT PRIMARY KEY, favorite INTEGER DEFAULT 0, tags TEXT DEFAULT '',"
+            " added INTEGER DEFAULT 0)",
+            "INSERT OR IGNORE INTO pin_meta(pin_id,favorite,tags,added)"
+            " SELECT p.id, MAX(COALESCE(m.favorite,0)), MAX(COALESCE(m.tags,'')), MAX(COALESCE(b.created,0))"
+            " FROM pins p JOIN bookmarks b ON b.url = p.url JOIN bookmark_meta m ON m.bookmark_id = b.id"
+            " WHERE COALESCE(m.favorite,0) <> 0 OR COALESCE(m.tags,'') <> '' GROUP BY p.id",
+        }},
     };
 }
 

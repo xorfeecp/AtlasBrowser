@@ -40,6 +40,7 @@ public:
     void onState(BrowserTab* tab, const QJsonObject& state);   // "media" web message from the page
     void onAudio(BrowserTab* tab, bool audible);                // WebView2 IsDocumentPlayingAudio
     void tabClosed(BrowserTab* tab);
+    void pageNavigated(BrowserTab* tab);   // a cross-document navigation finished in this tab
     void refreshAll();                                          // re-read every session (popover open)
 
     bool hasSessions() const { return !m_sessions.isEmpty(); }

@@ -2,6 +2,8 @@
 #include "storage/Database.h"
 #include <algorithm>
 #include <QStringList>
+#include <QHash>
+#include <QDateTime>
 
 namespace sb {
 
@@ -24,6 +26,7 @@ static int nextPos(const QList<T>& list) {
 
 void Workspace::load() {
     m_profiles.clear(); m_spaces.clear(); m_folders.clear(); m_pins.clear(); m_groups.clear();
+    invalidateBookmarks();
 
     auto q = Database::exec("SELECT id,name,color FROM profiles ORDER BY position");
     while (q.next()) m_profiles.push_back({q.value(0).toString(), q.value(1).toString(), QColor(q.value(2).toString())});
@@ -47,6 +50,7 @@ void Workspace::load() {
         f.name = q.value(3).toString(); f.collapsed = q.value(4).toBool(); f.position = q.value(5).toInt();
         f.feedUrl = q.value(6).toString(); f.lastFetch = q.value(7).toLongLong();
         m_folders.push_back(f);
+    invalidateBookmarks();
     }
     m_pins.clear();  // first-run seeding above already pushed them; reload from DB to avoid duplicates
     q = Database::exec("SELECT id,space_id,folder_id,title,url,position,favorite FROM pins ORDER BY position");
@@ -173,6 +177,7 @@ void Workspace::removeSpace(const QString& id) {
     auto gone = [&](const auto& x) { return x.spaceId == id; };
     m_pins.erase(std::remove_if(m_pins.begin(), m_pins.end(), gone), m_pins.end());
     m_folders.erase(std::remove_if(m_folders.begin(), m_folders.end(), gone), m_folders.end());
+    invalidateBookmarks();
     m_groups.erase(std::remove_if(m_groups.begin(), m_groups.end(), gone), m_groups.end());
     m_spaces.erase(std::remove_if(m_spaces.begin(), m_spaces.end(), [&](auto& s) { return s.id == id; }),
                    m_spaces.end());
@@ -198,12 +203,32 @@ void Workspace::markBookmarkRoot(const QString& folderId) {
     if (roots.contains(folderId)) return;
     roots << folderId;
     Database::setSetting("bookmarks.roots", roots.join(','));
+    invalidateBookmarks();
     for (const auto& f : m_folders) if (f.id == folderId) { emit pinsChanged(f.spaceId); break; }
+}
+
+void Workspace::buildBookmarkCache() const {
+    m_bmRoots = Database::setting("bookmarks.roots").toString().split(',', Qt::SkipEmptyParts);
+    m_bmFolders.clear();
+    m_bmValid = true;                                 // set first: isBookmarkRoot() below reads m_bmRoots
+    QHash<QString, QStringList> kids;
+    QStringList roots;
+    for (const auto& f : m_folders) {
+        if (!f.parentId.isEmpty()) kids[f.parentId] << f.id;
+        if (isBookmarkRoot(f)) roots << f.id;
+    }
+    while (!roots.isEmpty()) {
+        const QString id = roots.takeLast();
+        if (m_bmFolders.contains(id)) continue;        // guards against a parent loop in old data
+        m_bmFolders.insert(id);
+        roots += kids.value(id);
+    }
 }
 
 bool Workspace::isBookmarkRoot(const PinFolder& f) const {
     if (f.id.isEmpty() || !f.parentId.isEmpty() || f.isLive()) return false;
-    if (Database::setting("bookmarks.roots").toString().split(',', Qt::SkipEmptyParts).contains(f.id)) return true;
+    if (!m_bmValid) buildBookmarkCache();
+    if (m_bmRoots.contains(f.id)) return true;
     // Folders created by older importers, before roots were recorded.
     static const QStringList names = {"Firefox Bookmarks", "Bookmarks Menu", "Other Bookmarks", "Bookmarks Toolbar",
                                       "Chrome Bookmarks", "Edge Bookmarks", "Brave Bookmarks", "Arc Bookmarks"};
@@ -211,20 +236,61 @@ bool Workspace::isBookmarkRoot(const PinFolder& f) const {
 }
 
 bool Workspace::isInBookmarks(const QString& folderId) const {
-    QString id = folderId;
-    for (int guard = 0; !id.isEmpty() && guard < 64; ++guard) {
-        const PinFolder f = folder(id);
-        if (f.id.isEmpty()) return false;
-        if (isBookmarkRoot(f)) return true;
-        id = f.parentId;
-    }
-    return false;
+    if (folderId.isEmpty()) return false;
+    if (!m_bmValid) buildBookmarkCache();
+    return m_bmFolders.contains(folderId);
 }
 
 QList<PinFolder> Workspace::bookmarkRoots(const QString& spaceId) const {
     QList<PinFolder> r;
     for (const auto& f : m_folders) if (f.spaceId == spaceId && isBookmarkRoot(f)) r.push_back(f);
     return r;
+}
+
+PinFolder Workspace::ensureBookmarksRoot(const QString& spaceId) {
+    const QString key = "bookmarks.default." + spaceId;
+    const QString id = Database::setting(key).toString();
+    for (const auto& f : m_folders)
+        if (f.id == id && f.spaceId == spaceId && f.parentId.isEmpty()) return f;
+    for (const auto& f : m_folders)            // an earlier "Bookmarks" root (e.g. made in another mode)
+        if (f.spaceId == spaceId && f.parentId.isEmpty() && f.name == QObject::tr("Bookmarks") && isBookmarkRoot(f)) {
+            Database::setSetting(key, f.id);
+            return f;
+        }
+    const PinFolder f = addFolder(spaceId, QObject::tr("Bookmarks"));
+    markBookmarkRoot(f.id);
+    Database::setSetting(key, f.id);
+    return f;
+}
+
+Pin Workspace::addBookmark(const QString& spaceId, const QString& title, const QString& url, const QString& folderId) {
+    const QString folder = folderId.isEmpty() ? ensureBookmarksRoot(spaceId).id : folderId;
+    const Pin p = addPin(spaceId, title, url, folder, false);
+    Database::exec("INSERT INTO pin_meta(pin_id,added) VALUES(?,?) ON CONFLICT(pin_id) DO UPDATE SET added=excluded.added",
+                   {p.id, QDateTime::currentMSecsSinceEpoch()});
+    return p;
+}
+
+QList<Pin> Workspace::bookmarks(const QString& spaceId) const {
+    QList<Pin> r;
+    for (const auto& p : m_pins) if (p.spaceId == spaceId && !p.folderId.isEmpty() && isInBookmarks(p.folderId)) r.push_back(p);
+    return r;
+}
+
+QString Workspace::bookmarkKey(const QUrl& url) {
+    QUrl u = url.adjusted(QUrl::RemoveFragment | QUrl::StripTrailingSlash | QUrl::NormalizePathSegments);
+    QString k = u.toString(QUrl::FullyEncoded);
+    if (k.startsWith("http://")) k = k.mid(7);
+    else if (k.startsWith("https://")) k = k.mid(8);
+    if (k.startsWith("www.")) k = k.mid(4);
+    return k.toLower();
+}
+
+Pin Workspace::bookmarkForUrl(const QString& spaceId, const QUrl& url) const {
+    if (url.isEmpty()) return {};
+    const QString k = bookmarkKey(url);
+    for (const auto& p : bookmarks(spaceId)) if (bookmarkKey(QUrl(p.url)) == k) return p;
+    return {};
 }
 
 PinFolder Workspace::folder(const QString& id) const {
@@ -289,6 +355,7 @@ void Workspace::removePin(const QString& id) {
     const Pin p = pin(id);
     m_pins.erase(std::remove_if(m_pins.begin(), m_pins.end(), [&](auto& x) { return x.id == id; }), m_pins.end());
     Database::exec("DELETE FROM pins WHERE id=?", {id});
+    Database::exec("DELETE FROM pin_meta WHERE pin_id=?", {id});
     emit pinsChanged(p.spaceId);
     if (!p.id.isEmpty()) emit pinRemoved(p);
 }
@@ -301,12 +368,14 @@ PinFolder Workspace::addFolder(const QString& spaceId, const QString& name, cons
     Database::exec("INSERT INTO pin_folders(id,space_id,parent_id,name,position,feed_url) VALUES(?,?,?,?,?,?)",
                    {f.id, f.spaceId, f.parentId, f.name, f.position, f.feedUrl});
     m_folders.push_back(f);
+    invalidateBookmarks();
     emit pinsChanged(spaceId);
     return f;
 }
 
 void Workspace::updateFolder(const PinFolder& f) {
     for (auto& x : m_folders) if (x.id == f.id) x = f;
+    invalidateBookmarks();
     Database::exec("UPDATE pin_folders SET parent_id=?,name=?,collapsed=?,position=?,feed_url=?,last_fetch=? WHERE id=?",
                    {f.parentId, f.name, int(f.collapsed), f.position, f.feedUrl, f.lastFetch, f.id});
     emit pinsChanged(f.spaceId);
@@ -323,6 +392,7 @@ void Workspace::removeFolder(const QString& id) {
     m_pins.erase(std::remove_if(m_pins.begin(), m_pins.end(), [&](auto& p) { return p.folderId == id; }), m_pins.end());
     m_folders.erase(std::remove_if(m_folders.begin(), m_folders.end(), [&](auto& x) { return x.id == id; }),
                     m_folders.end());
+    invalidateBookmarks();
     emit pinsChanged(f.spaceId);
 }
 

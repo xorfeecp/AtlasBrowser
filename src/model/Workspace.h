@@ -1,7 +1,10 @@
 #pragma once
 #include "model/Types.h"
 #include <QObject>
+#include <QUrl>
 #include <QList>
+#include <QSet>
+#include <QStringList>
 
 namespace sb {
 
@@ -59,6 +62,13 @@ public:
     bool isBookmarkRoot(const PinFolder& f) const;
     bool isInBookmarks(const QString& folderId) const;   // the folder is a bookmark root or inside one
     QList<PinFolder> bookmarkRoots(const QString& spaceId) const;
+    // One bookmark store: pins inside a bookmark root. The "Bookmarks" root is where new bookmarks go; it is made on
+    // first use, so the star and the bookmarks popover work before anything was imported.
+    PinFolder ensureBookmarksRoot(const QString& spaceId);
+    QList<Pin> bookmarks(const QString& spaceId) const;              // every pin inside a bookmark root
+    Pin bookmarkForUrl(const QString& spaceId, const QUrl& url) const;   // empty id when the page isn't bookmarked
+    static QString bookmarkKey(const QUrl& url);
+    Pin addBookmark(const QString& spaceId, const QString& title, const QString& url, const QString& folderId = {});   // dated, for Library                     // url compared without fragment / trailing slash
 
     // Feed items (Live Folders)
     QList<FeedItem> feedItems(const QString& folderId, int limit = 25) const;
@@ -89,6 +99,13 @@ private:
     QList<Profile> m_profiles;
     QList<Space> m_spaces;
     QList<PinFolder> m_folders;
+    // Which folders sit inside a bookmark root. The sidebar asks for every pin on every rebuild, so this is cached
+    // (rebuilt after any folder change) instead of walking parents and reading settings each time.
+    mutable QSet<QString> m_bmFolders;
+    mutable QStringList m_bmRoots;
+    mutable bool m_bmValid = false;
+    void invalidateBookmarks() { m_bmValid = false; }
+    void buildBookmarkCache() const;
     QList<Pin> m_pins;
     QList<TabGroup> m_groups;
     QString m_current;

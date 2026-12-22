@@ -26,6 +26,7 @@ namespace sb {
 class BrowserTab;
 class WebView;
 class Omnibox;
+class BookmarksPopover;
 class CommandPalette;
 class SplitView;
 class PeekWindow;
@@ -126,6 +127,7 @@ private:
     using SmokeCheck = std::function<void(const QString&, bool, const QString&)>;
     void smokeToolbar(const SmokeCheck& check, const QString& shots, const QString& tag);
     void smokeMedia(SmokeCheck check, QString shots, QString tag, std::function<void()> done);
+    void smokeTabs(SmokeCheck check, std::function<void()> done);   // tab / split / session lifecycle, repeated
     QString m_settingsPage;
     class NotificationCenter* m_notices = nullptr;
     class UpdateManager* m_updates = nullptr;
@@ -187,6 +189,8 @@ private:
     SplitView* splitFor(const QString& spaceId) const { return m_splits.value(spaceId); }
     void splitAdd(BrowserTab* other = nullptr);
     void unsplit();
+    // Leaves split view in `spaceId`; `keep` (when still open) becomes the visible tab, `closing` is never re-activated.
+    void unsplitSpace(const QString& spaceId, BrowserTab* keep, BrowserTab* closing = nullptr);
     void closeSplitPane(const QString& spaceId, BrowserTab* t);
     void saveSplit(const QString& spaceId);
     void restoreSplit(const QString& spaceId);
@@ -213,6 +217,10 @@ private:
     void suspendTick();
 
     // session
+    struct SessionRow { QString id, spaceId, groupId, url, title; bool keepAwake = false, active = false; QString pinId; };
+    QList<SessionRow> sessionSnapshot() const;      // what saveSession() writes: one row per restorable tab
+    static void writeSession(const QList<SessionRow>& rows);
+    QByteArray m_lastSessionHash;                   // last rows written by saveSession()
     void saveSession();
     void restoreSession();
 
@@ -260,6 +268,7 @@ private:
     class ExtensionToolbar* m_extBar = nullptr;
     QToolButton* m_hSplit = nullptr;
     QToolButton* m_hBookmarks = nullptr;
+    QPointer<BookmarksPopover> m_bmPop;
     QToolButton* m_hDownloads = nullptr;
     QToolButton* m_hReload = nullptr;
     QToolButton* m_hNewTab = nullptr;   // "+" beside the Zen pill, tabs-on-top layout only
@@ -273,8 +282,11 @@ private:
     void pollFullscreenPill();
     bool exitFullscreenIfAny();
 
-    // Bookmarks drawer (Ctrl+Shift+B)
+    // Bookmarks popover (Ctrl+Shift+B, toolbar button) and the address bar's star
     void toggleBookmarks();
+    void bookmarkCurrentPage();          // the address bar's star
+    void updateBookmarkStar();
+    BookmarksPopover* bookmarksPopover();
 
     // Ctrl+Tab MRU switcher
     QList<QPointer<BrowserTab>> m_mru;

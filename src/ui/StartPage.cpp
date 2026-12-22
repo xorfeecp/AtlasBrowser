@@ -205,8 +205,20 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     m_linkGrid->setContentsMargins(0, 4, 0, 0);
     m_linkGrid->setSpacing(8);
     col->addWidget(m_links);
+    // Bookmarks row (off unless the user turns it on in Settings › Appearance or the bookmarks setting): Ctrl+K and
+    // the bookmarks popover reach them either way.
+    m_bmRow = new QWidget(m_col);
+    m_bmGrid = new QGridLayout(m_bmRow);
+    m_bmGrid->setContentsMargins(0, 10, 0, 0);
+    m_bmGrid->setHorizontalSpacing(6);
+    m_bmGrid->setVerticalSpacing(6);
+    col->addWidget(m_bmRow);
+    m_bmRow->hide();
     if (dashboard) buildDashboard();
 
+    m_relink.setSingleShot(true);
+    m_relink.setInterval(0);
+    connect(&m_relink, &QTimer::timeout, this, &StartPage::rebuildLinks);
     connect(Theme::instance(), &Theme::changed, this, &StartPage::refresh);
     connect(Workspace::instance(), &Workspace::pinsChanged, this, [this] { if (isVisible()) rebuildLinks(); });
     refresh();
@@ -255,8 +267,41 @@ void StartPage::submit() {
     if (r.kind == Search::Resolved::Url && r.url.isValid()) { m_edit->clear(); emit navigate(r.url); }
 }
 
+bool StartPage::showsBookmarks() { return Database::setting("ntp.showBookmarks", false).toBool(); }
+void StartPage::setShowsBookmarks(bool on) { Database::setSetting("ntp.showBookmarks", on); }
+
+void StartPage::rebuildBookmarks() {
+    while (auto* it = m_bmGrid->takeAt(0)) { if (auto* w = it->widget()) { w->hide(); w->deleteLater(); } delete it; }
+    auto* ws = Workspace::instance();
+    const QString sp = ws->currentSpaceId();
+    const auto list = showsBookmarks() ? ws->bookmarks(sp) : QList<Pin>();
+    m_bmRow->setVisible(!list.isEmpty());
+    if (list.isEmpty()) return;
+    // The default Bookmarks folder first (what the star saves), then the rest; 8 at most.
+    const QString def = Database::setting("bookmarks.default." + sp).toString();
+    QList<Pin> pick;
+    for (const auto& p : list) if (p.folderId == def && pick.size() < 8) pick << p;
+    for (const auto& p : list) if (p.folderId != def && pick.size() < 8) pick << p;
+    auto* th = Theme::instance();
+    const int cols = std::clamp(m_linkCols * 2, 2, 4);
+    for (int i = 0; i < pick.size(); ++i) {
+        auto* b = new QPushButton(m_bmRow);
+        b->setObjectName("Flat");
+        b->setIcon(FaviconCache::instance()->icon(QUrl(pick[i].url), 16));
+        b->setIconSize({16, 16});
+        b->setFont(th->uiFont(12));
+        const QString name = pick[i].title.isEmpty() ? QUrl(pick[i].url).host() : pick[i].title;
+        b->setText(" " + QFontMetrics(b->font()).elidedText(name, Qt::ElideRight, 120));
+        b->setToolTip(pick[i].url);
+        b->setCursor(Qt::PointingHandCursor);
+        connect(b, &QPushButton::clicked, this, [this, u = pick[i].url] { emit navigate(QUrl(u)); });
+        m_bmGrid->addWidget(b, i / cols, i % cols);
+    }
+}
+
 void StartPage::rebuildLinks() {
-    while (auto* it = m_linkGrid->takeAt(0)) { delete it->widget(); delete it; }
+    rebuildBookmarks();
+    while (auto* it = m_linkGrid->takeAt(0)) { if (auto* w = it->widget()) { w->hide(); w->deleteLater(); } delete it; }
     struct L { QString title, url; };
     QList<L> links;
     for (const auto& f : Workspace::instance()->favorites(Workspace::instance()->currentSpaceId())) {
@@ -296,7 +341,9 @@ void StartPage::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
     m_title->setFont(Theme::instance()->headerFont(width() < 520 ? 24 : 32, QFont::Bold));
     const int avail = std::max(120, std::min(640, width() - 48));
-    if (std::clamp((avail + 8) / (150 + 8), 1, 4) != m_linkCols) rebuildLinks();
+    // Never rebuild inside a resize: Qt can be in the middle of showing one of these buttons (a layout activation
+    // reaches this resize), and deleting it there crashed. Re-grid on the next turn of the event loop instead.
+    if (std::clamp((avail + 8) / (150 + 8), 1, 4) != m_linkCols) m_relink.start();
 }
 
 QString StartPage::wallpaper() { return Database::setting("newtab.wall", QString()).toString(); }
@@ -462,7 +509,7 @@ static QPushButton* dashRow(QWidget* parent, const QString& text, const QString&
 
 void StartPage::fillDashboard() {
     if (!m_dash || m_dash->isHidden()) return;
-    while (auto* it = m_dashGrid->takeAt(0)) { delete it->widget(); delete it; }
+    while (auto* it = m_dashGrid->takeAt(0)) { if (auto* w = it->widget()) { w->hide(); w->deleteLater(); } delete it; }
     auto* em = EditionManager::instance();
     auto* th = Theme::instance();
     QList<QWidget*> cards;

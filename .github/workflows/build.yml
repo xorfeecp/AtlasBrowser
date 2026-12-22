@@ -17,6 +17,8 @@ jobs:
       - name: Detect changes and version
         id: meta
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $before = '${{ github.event.before }}'
           $changed = @()
@@ -24,8 +26,13 @@ jobs:
           $classic = ($changed | Where-Object { $_ -match '^(stable/|shared/|installer\.iss$)' }).Count -gt 0
           if ('${{ github.event_name }}' -eq 'workflow_dispatch') { $classic = $false }
           $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(Atlas VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          # A version is published once. Later pushes with the same version build and test, but never replace it.
+          gh release view "redesign-v$version" --repo "${{ github.repository }}" *> $null
+          $published = ($LASTEXITCODE -eq 0)
           "classic=$($classic.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
+          "redesignPublished=$($published.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          Write-Host "redesign-v$version already published: $published"
           Write-Host "classic sources changed: $classic; redesign version: $version"
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -113,7 +120,30 @@ jobs:
           } else { "- the harness produced no report (exit $($p.ExitCode))" >> $env:GITHUB_STEP_SUMMARY }
           if ($p.ExitCode -ne 0 -or $p2.ExitCode -ne 0) { exit 1 }
 
+      # Real extensions from the Chrome Web Store (needs the network): reported, never a release gate, because a store
+      # outage must not block a build. A failure here is still listed as a failure in the run summary.
+      - name: Real-extension tests (Chrome Web Store downloads)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $harness = 'build\tests\extensions'           # Qt DLLs were copied beside it by the step above
+          $report = Join-Path $pwd 'extension-real-report.json'
+          $data = Join-Path $env:RUNNER_TEMP 'atlas-ext-real'
+          $p = Start-Process "$harness\atlas_extension_tests.exe" -ArgumentList "--phase=3","--report=$report","--data-dir=$data" -PassThru
+          if (-not $p.WaitForExit(900000)) { Stop-Process -Id $p.Id -Force; Write-Host 'real-extension tests timed out' }
+          "## Real extensions (Chrome Web Store)" >> $env:GITHUB_STEP_SUMMARY
+          if (Test-Path $report) {
+            $r = Get-Content $report -Raw | ConvertFrom-Json
+            foreach ($c in $r.checks) {
+              $line = "$(if ($c.ok) {'PASS'} else {'FAIL'}) $($c.name): $($c.detail)"
+              Write-Host $line
+              "- $line" >> $env:GITHUB_STEP_SUMMARY
+            }
+          } else { Write-Host "no report (exit $($p.ExitCode))"; "- no report (exit $($p.ExitCode))" >> $env:GITHUB_STEP_SUMMARY }
+          if ($p.ExitCode -ne 0) { exit 1 }
+
       - name: Smoke test, shared data and launch-order lock (both executables)
+        id: smoke
         continue-on-error: true
         shell: pwsh
         run: ./tests/smoke/run-smoke.ps1 -Classic dist-classic\Atlas.exe -Redesign dist-redesign\AtlasBrowser-Redesign.exe -Out smoke-report.json
@@ -124,6 +154,7 @@ jobs:
           name: test-reports
           path: |
             extension-report.json
+            extension-real-report.json
             smoke-*.json
             smoke-*.png
           if-no-files-found: ignore
@@ -152,8 +183,10 @@ jobs:
           $exe = Join-Path $dir 'AtlasBrowser-Redesign.exe'
           if (-not (Test-Path $exe)) { Write-Host "installer exit $($inst.ExitCode); $exe missing"; exit 1 }
           $rep = Join-Path $pwd 'smoke-installed.json'
+          $started = Get-Date
           $p = Start-Process $exe -ArgumentList "--smoke-test=$rep", '--smoke-edition=balanced', '--smoke-label=installed', "--smoke-shots=$pwd" -PassThru
           if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; Write-Host 'installed build did not finish'; exit 1 }
+          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 1) { ./tests/smoke/show-crashes.ps1 -Since $started }
           if (-not (Test-Path $rep)) { Write-Host "installed build wrote no report (exit $($p.ExitCode))"; exit 1 }
           "## Packaged build ($exe)" >> $env:GITHUB_STEP_SUMMARY
           $r = Get-Content $rep -Raw | ConvertFrom-Json
@@ -163,6 +196,29 @@ jobs:
             "- $line" >> $env:GITHUB_STEP_SUMMARY
           }
           Write-Host "installed build exit $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }            # a failed check or a crash in the packaged build stops the release
+
+      # Only when a test run crashed: fetch Qt's own debug symbols and print the crash stacks again, readable inside Qt.
+      - name: Crash stacks with Qt symbols (only after a crash)
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Atlas\crashes'
+          $dumps = Get-ChildItem $dir -Filter 'crash-*.dmp' -ErrorAction SilentlyContinue
+          if (-not $dumps) { Write-Host 'no crashes in this run'; exit 0 }
+          $qtver = (& qmake -query QT_VERSION).Trim()
+          $sym = Join-Path $env:RUNNER_TEMP 'qtsym'
+          python -m aqt install-qt windows desktop $qtver win64_msvc2022_64 -m debug_info --archives qtbase -O $sym
+          $pdbDirs = (Get-ChildItem $sym -Recurse -Filter 'Qt6Widgets.pdb' | Select-Object -First 1).DirectoryName
+          Write-Host "Qt symbols: $pdbDirs"
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          foreach ($d in $dumps) {
+            Write-Host "==== $($d.Name)"
+            Get-Content ([IO.Path]::ChangeExtension($d.FullName, '.json')) -Raw -ErrorAction SilentlyContinue | Write-Host
+            & $cdb -z $d.FullName -y "$((Resolve-Path build).Path);$pdbDirs" -c '.ecxr; kn 40; dv /t; q' 2>&1 |
+              Select-String -Pattern '^\s*[0-9a-f]{2} ', 'ExceptionAddress', 'Attempt to', '^\S+ = ' | ForEach-Object { Write-Host $_.Line }
+          }
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -185,7 +241,7 @@ jobs:
             out/AtlasBrowser-Redesign-portable.zip
 
       - name: Publish classic release (unchanged asset names)
-        if: steps.meta.outputs.classic == 'true'
+        if: steps.meta.outputs.classic == 'true' && steps.smoke.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -199,6 +255,7 @@ jobs:
       # own tag and file names, so publishing never overwrites an executable that was released before.
       # (redesign-latest, which the in-app updater reads, is left as it is: promoting a version there is a manual step.)
       - name: Publish redesign release
+        if: steps.meta.outputs.redesignPublished != 'true' && steps.smoke.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: redesign-v${{ steps.meta.outputs.version }}

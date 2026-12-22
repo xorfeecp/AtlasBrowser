@@ -276,7 +276,8 @@ public:
             for (const auto& o : all) playing += o.playing ? 1 : 0;
             m_listSub->setText(playing ? tr("%n playing", "", playing) : tr("%n paused", "", int(all.size())));
             m_listSub->setStyleSheet(QString("color:%1;").arg(pal.muted.name()));
-            while (auto* it = m_rows->takeAt(0)) { delete it->widget(); delete it; }
+            // deleteLater: the row that was just clicked may be the one being replaced
+            while (auto* it = m_rows->takeAt(0)) { if (auto* w = it->widget()) { w->hide(); w->deleteLater(); } delete it; }
             for (const auto& o : all) {
                 auto* r = new SessionRow(m_list);
                 r->s = o;
@@ -460,6 +461,13 @@ void MediaController::onAudio(BrowserTab* tab, bool audible) {
     query(tab);          // titles, artwork, position and whether the page still has media
 }
 
+void MediaController::pageNavigated(BrowserTab* tab) {
+    if (!tab || !m_sessions.contains(tab)) return;
+    // A new document replaced the one that played: ask again once its scripts are in (the old session must not linger).
+    QPointer<BrowserTab> tp(tab);
+    QTimer::singleShot(400, this, [this, tp] { if (tp) query(tp); });
+}
+
 void MediaController::tabClosed(BrowserTab* tab) {
     if (m_selected == tab) m_selected = nullptr;
     if (m_sessions.remove(tab)) { updateButton(); emit changed(); }
@@ -484,7 +492,10 @@ void MediaController::query(BrowserTab* tab) {
     v->executeScript("window.__sbMedia ? JSON.stringify(window.__sbMedia.state()) : ''", [this, tp](const QString& json) {
         if (!tp) return;
         const QString text = com::decodeScriptResult(json).toString();
-        if (text.isEmpty()) return;
+        if (text.isEmpty()) {                    // no media API in this document (a new page, an error page): no session
+            if (!tp->isPlayingAudio() && m_sessions.remove(tp)) { if (m_selected == tp) m_selected = nullptr; updateButton(); emit changed(); }
+            return;
+        }
         onState(tp, QJsonDocument::fromJson(text.toUtf8()).object());
     });
 }

@@ -23,6 +23,7 @@ $runs = @(
   @{ ed = 'premium'; label = 'premium'; scale = '' },
   @{ ed = 'balanced'; label = 'balanced-150'; scale = '1.5' }
 )
+$started = Get-Date
 foreach ($run in $runs) {
   $ed = $run.ed; $label = $run.label
   $rep = Join-Path $pwd "smoke-$label.json"
@@ -36,6 +37,7 @@ foreach ($run in $runs) {
     foreach ($c in $r.checks) { Check "redesign [$label] $($c.name)" $c.ok $c.detail }
     Check "redesign [$label] exits cleanly" ($exited -and $p.ExitCode -eq 0) "exit $($p.ExitCode)"
   } else { Check "redesign [$label] smoke report" $false "no report (exited=$exited, code=$($p.ExitCode))" }
+  if ($exited -and $p.ExitCode -ne 0 -and $p.ExitCode -ne 1) { & (Join-Path $PSScriptRoot 'show-crashes.ps1') -Since $started }
 }
 Remove-Item Env:QT_SCALE_FACTOR -ErrorAction SilentlyContinue
 

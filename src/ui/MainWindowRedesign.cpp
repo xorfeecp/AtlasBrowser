@@ -481,8 +481,13 @@ namespace {
 struct Smoke {
     QJsonArray checks;
     QString report, shots, edition;
+    // Every check is written at once (and named in the crash record), so a crash still leaves the report up to it.
     void check(const QString& name, bool ok, const QString& detail) {
         checks.append(QJsonObject{{"name", name}, {"ok", ok}, {"detail", detail}});
+        Diagnostics::setContext("smokeStep", name.left(80));
+        QFile out(report);
+        if (!report.isEmpty() && out.open(QIODevice::WriteOnly))
+            out.write(QJsonDocument(QJsonObject{{"checks", checks}, {"finished", false}}).toJson(QJsonDocument::Indented));
     }
 };
 }
@@ -576,6 +581,7 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                         s->check("setup flow renders every page", true, QStringLiteral("%1 pages").arg(flow.pageCount()));
                     }
                     auto chk = [s](const QString& n, bool ok, const QString& d) { s->check(n, ok, d); };
+                    smokeTabs(chk, [this, s, tmp, clock, chk, tag] {
                     smokeMedia(chk, s->shots, tag, [this, s, tmp, clock] {
                         // Real resource figures for this mode: one fresh sample with a page and a New Tab open.
                         AdaptivePerformance::instance()->sampleNow();
@@ -588,12 +594,14 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                         for (const auto& c : s->checks) if (!c.toObject().value("ok").toBool()) ++failed;
                         QFile out(s->report);
                         if (out.open(QIODevice::WriteOnly))
-                            out.write(QJsonDocument(QJsonObject{{"checks", s->checks}, {"elapsedMs", qint64(clock->elapsed())}})
+                            out.write(QJsonDocument(QJsonObject{{"checks", s->checks}, {"elapsedMs", qint64(clock->elapsed())},
+                                                                {"finished", true}})
                                           .toJson(QJsonDocument::Indented));
                         delete tmp;
                         delete clock;
                         delete s;
                         qApp->exit(failed ? 1 : 0);
+                    });
                     });
                 });
             });
