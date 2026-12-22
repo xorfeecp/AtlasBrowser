@@ -735,7 +735,7 @@ void WebView::callDevTools(const QString& method, const QJsonObject& params, Jso
 
 void WebView::openDevTools() { if (m_core) m_core->OpenDevToolsWindow(); }
 
-void WebView::probeContextMenu(const QPoint& pt, std::function<void(QStringList)> done) {
+void WebView::probeContextMenu(const QPoint& pt, std::function<void(QStringList)> done, const QString& pickLabel) {
     auto w11 = m_core ? m_core.as<ICoreWebView2_11>() : ComPtr<ICoreWebView2_11>();
     if (!w11) { done({QStringLiteral("(ContextMenuRequested not available)")}); return; }
     auto state = std::make_shared<std::pair<bool, EventRegistrationToken>>(false, EventRegistrationToken{});
@@ -748,8 +748,9 @@ void WebView::probeContextMenu(const QPoint& pt, std::function<void(QStringList)
         done(labels);
     };
     w11->add_ContextMenuRequested(cb<ICoreWebView2ContextMenuRequestedEventHandler>(
-        [finish](ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs* args) -> HRESULT {
+        [finish, pickLabel](ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs* args) -> HRESULT {
             QStringList labels;
+            INT32 picked = -1;
             std::function<void(ICoreWebView2ContextMenuItemCollection*, int)> walk = [&](ICoreWebView2ContextMenuItemCollection* items, int depth) {
                 if (!items || depth > 3) return;
                 UINT32 n = 0;
@@ -761,13 +762,15 @@ void WebView::probeContextMenu(const QPoint& pt, std::function<void(QStringList)
                     it->get_Label(&label);
                     const QString l = take(label);
                     if (!l.isEmpty()) labels << QString(depth * 2, QChar(' ')) + l;
+                    if (!pickLabel.isEmpty() && picked < 0 && QString(l).remove('&') == pickLabel) it->get_CommandId(&picked);
                     ComPtr<ICoreWebView2ContextMenuItemCollection> kids;
                     if (SUCCEEDED(it->get_Children(kids.put())) && kids) walk(kids.get(), depth + 1);
                 }
             };
             ComPtr<ICoreWebView2ContextMenuItemCollection> items;
             if (SUCCEEDED(args->get_MenuItems(items.put()))) walk(items.get(), 0);
-            args->put_Handled(TRUE);               // probe only: nothing is shown
+            if (picked >= 0) { args->put_SelectedCommandId(picked); labels << QStringLiteral("(picked %1)").arg(picked); }
+            args->put_Handled(TRUE);               // probe only: nothing is shown (a picked item still runs)
             QTimer::singleShot(0, [finish, labels] { finish(labels); });
             return S_OK;
         }).get(), &state->second);

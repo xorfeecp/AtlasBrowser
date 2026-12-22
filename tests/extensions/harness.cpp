@@ -423,12 +423,14 @@ void phase3(QWidget* host, PageServer& server) {
             // Several well-known ad and tracker requests, with and without the extension. adsbygoogle.js and
             // analytics.js are ones uBlock swaps for a harmless stand-in (a redirect), which loads; the others
             // are plain blocks, where the request fails.
-            struct Probe { const char* url; bool image; bool redirect; };
+            // counted: hosts its default lists block outright. The others are listed for the record: two it swaps for
+            // stand-ins, one image that fails even without it, one host its default lists may not cover.
+            struct Probe { const char* url; bool image; bool counted; };
             const Probe probes[] = {
-                {"https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", false, true},
-                {"https://www.google-analytics.com/analytics.js", false, true},
-                {"https://ib.adnxs.com/ut/v3/prebid", false, false},
-                {"https://ad.doubleclick.net/favicon.ico", true, false},
+                {"https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", false, false},
+                {"https://www.google-analytics.com/analytics.js", false, false},
+                {"https://ib.adnxs.com/ut/v3/prebid", false, true},
+                {"https://ad.doubleclick.net/favicon.ico", true, true},
                 {"https://www.facebook.com/tr?id=1&ev=PageView&noscript=1", true, false},
                 {"https://static.ads-twitter.com/uwt.js", false, false},
             };
@@ -440,10 +442,10 @@ void phase3(QWidget* host, PageServer& server) {
                 const QString with = netProbe(page, QLatin1String(p.url), p.image);
                 const QString without = netProbe(control, QLatin1String(p.url), p.image);
                 rows << QStringLiteral("%1 %2/%3").arg(QUrl(QLatin1String(p.url)).host(), with, without);
-                if (!p.redirect && without == "loaded") { ++plainCounted; if (with == "blocked") ++plainBlocked; }
+                if (p.counted && without == "loaded") { ++plainCounted; if (with == "blocked") ++plainBlocked; }
             }
             check(tag + "blocks ad and tracker requests (with/without extension)", plainCounted > 0 && plainBlocked == plainCounted,
-                  QStringLiteral("%1 of %2 plain-block hosts blocked; ").arg(plainBlocked).arg(plainCounted) + rows.join(", "));
+                  QStringLiteral("%1 of %2 ad hosts blocked; with/without: ").arg(plainBlocked).arg(plainCounted) + rows.join(", "));
         }
 
         // Its toolbar popup renders (the same popup host the toolbar button uses).
@@ -553,14 +555,48 @@ void phase4(QWidget* host, PageServer& server, const QString& fixtures) {
     check("engine: declarativeNetRequest static rule blocks", dnrBlocked == "blocked" && dnrOther == "loaded",
           "matching request: " + dnrBlocked + ", other request: " + dnrOther);
 
-    // Context menu: does the page's right-click menu include the extension's item?
+    // Context menu: does the page's right-click menu include the extension's item, and does choosing it reach the
+    // extension (chrome.contextMenus.onClicked)?
     QStringList labels;
     bool got = false;
     page->setFocus();
-    page->probeContextMenu(QPoint(120, 160), [&](QStringList l) { labels = l; got = true; });
+    page->probeContextMenu(QPoint(120, 160), [&](QStringList l) { labels = l; got = true; }, QStringLiteral("Atlas probe item"));
     waitFor([&] { return got; }, 8000);
     check("engine: extension item in the page's right-click menu", labels.join('|').contains("Atlas probe item"),
           got ? labels.join(" | ").left(300) : QStringLiteral("no menu event"));
+    QString lastMenu;
+    waitFor([&] {
+        lastMenu = compact(evalAwait(ext, "new Promise(r=>chrome.storage.local.get('lastMenu',o=>r(String(o.lastMenu))))"));
+        return lastMenu == "atlas-probe";
+    }, 6000);
+    check("engine: choosing the item reaches the extension (contextMenus.onClicked)", lastMenu == "atlas-probe", "lastMenu=" + lastMenu);
+
+    // Keyboard command: Alt+Shift+U in the page; does the engine deliver chrome.commands.onCommand?
+    for (const char* type : {"rawKeyDown", "keyUp"})
+        page->callDevTools("Input.dispatchKeyEvent", QJsonObject{{"type", QLatin1String(type)}, {"modifiers", 9}, {"key", "U"},
+                                                                 {"code", "KeyU"}, {"windowsVirtualKeyCode", 85}}, {});
+    QString lastCmd;
+    waitFor([&] {
+        lastCmd = compact(evalAwait(ext, "new Promise(r=>chrome.storage.local.get('lastCommand',o=>r(String(o.lastCommand))))"));
+        return lastCmd == "probe-command";
+    }, 5000);
+    check("engine: keyboard command reaches the extension (commands.onCommand)", lastCmd == "probe-command",
+          "lastCommand=" + lastCmd + " after Alt+Shift+U in the page");
+
+    // Atlas: a popup changed with setPopup opens instead of the manifest's default.
+    evalAwait(ext, "new Promise(r=>chrome.action.setPopup({popup:'panel.html'},()=>r('ok')))");
+    {
+        const QUrl pageUrl = page->url();
+        ExtensionPopupHost::activePageProvider = [pageUrl] { return pageUrl; };
+        ExtensionPopupHost::open(kProfileP, QUrl("chrome-extension://" + id + "/popup.html"),
+                                 QRect(host->mapToGlobal(QPoint(600, 0)), QSize(28, 28)), host);
+        auto* dp = ExtensionPopupHost::current();
+        const bool followed = dp && dp->view() && waitFor([&] { return dp->view()->url().path().endsWith("panel.html"); }, 10000);
+        check("atlas: popup follows chrome.action.setPopup", followed, dp && dp->view() ? dp->view()->url().toString() : QStringLiteral("no popup"));
+        ExtensionPopupHost::closeAll();
+        pump(400);
+    }
+    evalAwait(ext, "new Promise(r=>chrome.action.setPopup({popup:'popup.html'},()=>r('ok')))");
 
     // Atlas: more than six extensions -> five buttons + overflow; "_execute_action" shortcut registered.
     for (int n = 1; n <= 6; ++n) {

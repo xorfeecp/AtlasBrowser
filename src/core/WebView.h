@@ -70,7 +70,7 @@ public:
     void openDevTools();
     // Test hook: right-clicks at `pt` (DevTools input) and reports the labels of the context menu WebView2 would show,
     // without showing it. Empty list + "(no event)" when no ContextMenuRequested arrived within 5 s.
-    void probeContextMenu(const QPoint& pt, std::function<void(QStringList labels)> done);
+    void probeContextMenu(const QPoint& pt, std::function<void(QStringList labels)> done, const QString& pickLabel = {});
 
     bool isMuted() const { return m_muted; }
     bool isPlayingAudio() const { return m_playing; }

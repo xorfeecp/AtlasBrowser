@@ -46,6 +46,14 @@ ExtensionPopupHost::ExtensionPopupHost(const QString& profileId, const QUrl& url
     o.fixedZoom = true;
     m_view = new WebView(std::move(o), this);
     if (activePageProvider) m_view->addDocumentScript(activeTabShim(activePageProvider()));
+    // Dynamic popups: Atlas opens the manifest's default_popup, then asks the extension (chrome.action.getPopup, for
+    // the page's tab) whether it set another one with setPopup, and switches to it. Runs once per popup window.
+    m_view->addDocumentScript(QStringLiteral(
+        "(function(){try{if(window.top!==window||sessionStorage.getItem('atlasPopupChecked'))return;"
+        "sessionStorage.setItem('atlasPopupChecked','1');if(!self.chrome||!chrome.action||!chrome.action.getPopup)return;"
+        "var go=function(d){chrome.action.getPopup(d,function(p){if(p&&p.split('#')[0]!==location.href.split('#')[0])location.replace(p);});};"
+        "if(chrome.tabs&&chrome.tabs.query)chrome.tabs.query({active:true,currentWindow:true},function(t){"
+        "go(t&&t[0]&&t[0].id!==undefined?{tabId:t[0].id}:{});});else go({});}catch(e){}})();"));
     m_view->setCornerRadius(10);
     lay->addWidget(m_view);
     m_view->setAcceleratorOverride([this](const QKeySequence& k) {
