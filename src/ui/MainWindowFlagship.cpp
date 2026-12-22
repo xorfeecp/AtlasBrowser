@@ -200,6 +200,7 @@ void MainWindow::pollCtrl() {
     bool held = false;
 #endif
     if (!held) {
+        m_ctrlTimer.stop();   // polling runs only while Ctrl is held; the key hook starts it again
         m_ctrlSince = 0;
         m_ctrlUsed = false;
         if (m_badges && m_badges->isVisible()) m_badges->hide();

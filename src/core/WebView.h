@@ -68,6 +68,9 @@ public:
     void addDocumentScript(const QString& js);
     void callDevTools(const QString& method, const QJsonObject& params, JsonCallback cb);
     void openDevTools();
+    // Test hook: right-clicks at `pt` (DevTools input) and reports the labels of the context menu WebView2 would show,
+    // without showing it. Empty list + "(no event)" when no ContextMenuRequested arrived within 5 s.
+    void probeContextMenu(const QPoint& pt, std::function<void(QStringList labels)> done);
 
     bool isMuted() const { return m_muted; }
     bool isPlayingAudio() const { return m_playing; }
@@ -116,6 +119,7 @@ public:
     // Global shortcut router: WebView2 swallows keys while focused, so every
     // view forwards key chords here first (set once by MainWindow).
     static std::function<bool(const QKeySequence&)> s_acceleratorHandler;
+    static inline std::function<void()> s_ctrlPressed;   // a bare Ctrl went down inside a page (starts the Ctrl-hold badges)
     static inline bool s_keyRepeat = false;   // true while s_acceleratorHandler runs for an auto-repeated key
     // Optional per-view handler checked before the global one (Peek panel).
     void setAcceleratorOverride(std::function<bool(const QKeySequence&)> fn) { m_accelOverride = std::move(fn); }

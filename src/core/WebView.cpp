@@ -540,6 +540,7 @@ void WebView::wireEvents() {
                 return S_OK;
             UINT vk = 0;
             args->get_VirtualKey(&vk);
+            if ((vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL) && s_ctrlPressed) s_ctrlPressed();
             const QKeySequence seq = keyFromVirtualKey(vk);
             if (seq.isEmpty()) return S_OK;
             COREWEBVIEW2_PHYSICAL_KEY_STATUS ks{};
@@ -733,6 +734,51 @@ void WebView::callDevTools(const QString& method, const QJsonObject& params, Jso
 }
 
 void WebView::openDevTools() { if (m_core) m_core->OpenDevToolsWindow(); }
+
+void WebView::probeContextMenu(const QPoint& pt, std::function<void(QStringList)> done) {
+    auto w11 = m_core ? m_core.as<ICoreWebView2_11>() : ComPtr<ICoreWebView2_11>();
+    if (!w11) { done({QStringLiteral("(ContextMenuRequested not available)")}); return; }
+    auto state = std::make_shared<std::pair<bool, EventRegistrationToken>>(false, EventRegistrationToken{});
+    QPointer<WebView> self(this);
+    std::function<void(QStringList)> finish = [state, self, done](QStringList labels) {
+        if (state->first) return;
+        state->first = true;
+        if (self && self->m_core)
+            if (auto w = self->m_core.as<ICoreWebView2_11>()) w->remove_ContextMenuRequested(state->second);
+        done(labels);
+    };
+    w11->add_ContextMenuRequested(cb<ICoreWebView2ContextMenuRequestedEventHandler>(
+        [finish](ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs* args) -> HRESULT {
+            QStringList labels;
+            std::function<void(ICoreWebView2ContextMenuItemCollection*, int)> walk = [&](ICoreWebView2ContextMenuItemCollection* items, int depth) {
+                if (!items || depth > 3) return;
+                UINT32 n = 0;
+                items->get_Count(&n);
+                for (UINT32 i = 0; i < n; ++i) {
+                    ComPtr<ICoreWebView2ContextMenuItem> it;
+                    if (FAILED(items->GetValueAtIndex(i, it.put())) || !it) continue;
+                    LPWSTR label = nullptr;
+                    it->get_Label(&label);
+                    const QString l = take(label);
+                    if (!l.isEmpty()) labels << QString(depth * 2, QChar(' ')) + l;
+                    ComPtr<ICoreWebView2ContextMenuItemCollection> kids;
+                    if (SUCCEEDED(it->get_Children(kids.put())) && kids) walk(kids.get(), depth + 1);
+                }
+            };
+            ComPtr<ICoreWebView2ContextMenuItemCollection> items;
+            if (SUCCEEDED(args->get_MenuItems(items.put()))) walk(items.get(), 0);
+            args->put_Handled(TRUE);               // probe only: nothing is shown
+            QTimer::singleShot(0, [finish, labels] { finish(labels); });
+            return S_OK;
+        }).get(), &state->second);
+    const QJsonObject press{{"type", "mousePressed"}, {"x", pt.x()}, {"y", pt.y()}, {"button", "right"}, {"clickCount", 1}};
+    QJsonObject release = press;
+    release["type"] = "mouseReleased";
+    callDevTools("Input.dispatchMouseEvent", press, [self, release](const QString&) {
+        if (self) self->callDevTools("Input.dispatchMouseEvent", release, {});
+    });
+    QTimer::singleShot(5000, this, [finish] { finish({QStringLiteral("(no event)")}); });
+}
 
 void WebView::setMuted(bool muted) {
     if (auto w8 = m_core.as<ICoreWebView2_8>()) w8->put_IsMuted(muted ? TRUE : FALSE);

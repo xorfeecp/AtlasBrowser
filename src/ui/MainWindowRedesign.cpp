@@ -581,6 +581,7 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                         s->check("setup flow renders every page", true, QStringLiteral("%1 pages").arg(flow.pageCount()));
                     }
                     auto chk = [s](const QString& n, bool ok, const QString& d) { s->check(n, ok, d); };
+                    smokePerf(chk, [this, s, tmp, clock, chk, tag] {
                     smokeTabs(chk, [this, s, tmp, clock, chk, tag] {
                     smokeMedia(chk, s->shots, tag, [this, s, tmp, clock] {
                         // Real resource figures for this mode: one fresh sample with a page and a New Tab open.
@@ -601,6 +602,7 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                         delete clock;
                         delete s;
                         qApp->exit(failed ? 1 : 0);
+                    });
                     });
                     });
                 });

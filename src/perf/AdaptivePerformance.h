@@ -43,9 +43,10 @@ signals:
 private:
     AdaptivePerformance();
     void probeLag();
-    QTimer m_timer, m_lagTimer;
+    QTimer m_timer;
     QElapsedTimer m_lagClock;
-    qint64 m_lagExpected = 0;
+    qint64 m_busySince = -1;
+    bool m_busyWired = false;
     int m_worstLag = 0;
     PerfPolicy::Hardware m_hw;
     PerfPolicy::Evaluator m_eval{PerfPolicy::thresholdsFor({})};

@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Atlas API Probe",
+  "version": "1.0.0",
+  "description": "Fixture for Atlas's extension tests: which Chrome extension APIs the WebView2 engine provides, and which work.",
+  "permissions": ["storage", "tabs", "contextMenus", "declarativeNetRequest", "alarms", "notifications", "scripting",
+                  "cookies", "webNavigation", "bookmarks", "history", "downloads", "sidePanel", "offscreen", "idle",
+                  "management", "sessions", "topSites", "tabGroups", "tts", "search", "webRequest"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "sw.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Atlas API Probe", "default_icon": { "32": "icon32.png" } },
+  "icons": { "32": "icon32.png" },
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+Y" } },
+    "probe-command": { "suggested_key": { "default": "Alt+Shift+U" }, "description": "Probe command" }
+  },
+  "side_panel": { "default_path": "panel.html" },
+  "declarative_net_request": { "rule_resources": [{ "id": "block", "enabled": true, "path": "rules.json" }] }
+}

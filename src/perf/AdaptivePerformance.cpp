@@ -1,4 +1,5 @@
 #include "perf/AdaptivePerformance.h"
+#include <QAbstractEventDispatcher>
 #include "app/Edition.h"
 #include "core/Engine.h"
 #include <QDateTime>
@@ -20,10 +21,9 @@ AdaptivePerformance::AdaptivePerformance() {
     m_hw.cores = QThread::idealThreadCount();
     m_eval = PerfPolicy::Evaluator(PerfPolicy::thresholdsFor(m_hw));
     connect(&m_timer, &QTimer::timeout, this, &AdaptivePerformance::sampleNow);
-    // Responsiveness probe: a 200 ms tick; how late it fires is how busy the UI thread is.
-    m_lagTimer.setInterval(200);
-    m_lagTimer.setTimerType(Qt::PreciseTimer);
-    connect(&m_lagTimer, &QTimer::timeout, this, &AdaptivePerformance::probeLag);
+    // Responsiveness: the longest stretch the UI thread spent busy between two waits for events, measured from the
+    // event dispatcher's own awake / aboutToBlock signals. (This used to be a 200 ms timer, which woke Atlas five times
+    // a second even when nothing happened.)
     connect(EditionManager::instance(), &EditionManager::leanChanged, this, [this](bool lean) {
         m_timer.setInterval(lean ? 15000 : 10000);
     });
@@ -33,15 +33,18 @@ void AdaptivePerformance::start() {
     m_timer.setInterval(EditionManager::instance()->leanActive() ? 15000 : 10000);
     m_timer.start();
     m_lagClock.start();
-    m_lagExpected = 200;
-    m_lagTimer.start();
+    if (auto* d = QAbstractEventDispatcher::instance(thread()); d && !m_busyWired) {
+        m_busyWired = true;
+        connect(d, &QAbstractEventDispatcher::awake, this, [this] { m_busySince = m_lagClock.elapsed(); }, Qt::DirectConnection);
+        connect(d, &QAbstractEventDispatcher::aboutToBlock, this, &AdaptivePerformance::probeLag, Qt::DirectConnection);
+    }
 }
 
 void AdaptivePerformance::probeLag() {
-    const qint64 now = m_lagClock.elapsed();
-    const int late = int(std::max<qint64>(0, now - m_lagExpected));
-    m_worstLag = std::max(m_worstLag, late);
-    m_lagExpected = now + 200;
+    if (m_busySince < 0) return;
+    const int busy = int(m_lagClock.elapsed() - m_busySince);
+    m_busySince = -1;
+    m_worstLag = std::max(m_worstLag, busy);
 }
 
 static quint64 fileTime100ns(const FILETIME& f) { return (quint64(f.dwHighDateTime) << 32) | f.dwLowDateTime; }

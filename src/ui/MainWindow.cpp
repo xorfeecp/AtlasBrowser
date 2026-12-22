@@ -97,6 +97,21 @@
 
 namespace sb {
 
+namespace {
+// Starts the Ctrl-hold poll when Ctrl goes down in a Qt widget (sidebar, address bar, dialogs).
+class CtrlKeyWatcher : public QObject {
+public:
+    CtrlKeyWatcher(QObject* parent, std::function<void()> fn) : QObject(parent), m_fn(std::move(fn)) {}
+    bool eventFilter(QObject*, QEvent* e) override {
+        if (e->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Control) m_fn();
+        return false;
+    }
+private:
+    std::function<void()> m_fn;
+};
+} // namespace
+
+
 static QString jsStr(const QString& s) {
     const QByteArray a = QJsonDocument(QJsonArray{s}).toJson(QJsonDocument::Compact);
     return QString::fromUtf8(a.mid(1, a.size() - 2));
@@ -239,9 +254,13 @@ MainWindow::MainWindow() {
     // anyway; no separate process scan. One early sample so the toolbar shows a number soon after start.
     connect(AdaptivePerformance::instance(), &AdaptivePerformance::sampled, this, [this] { updateRamBadge(); });
     QTimer::singleShot(2500, this, [] { AdaptivePerformance::instance()->sampleNow(); });
-    m_ctrlTimer.setInterval(50);                          // Ctrl held 300 ms -> number badges
+    // Ctrl held 300 ms -> number badges. The 50 ms poll runs only while Ctrl is down: it starts when a Ctrl press
+    // reaches a page (WebView2's accelerator event) or a Qt widget (key event), and stops itself on release.
+    // (It used to run all the time: 20 wake-ups a second with nothing happening.)
+    m_ctrlTimer.setInterval(50);
     connect(&m_ctrlTimer, &QTimer::timeout, this, &MainWindow::pollCtrl);
-    m_ctrlTimer.start();
+    WebView::s_ctrlPressed = [this] { if (!m_ctrlTimer.isActive()) m_ctrlTimer.start(); };
+    qApp->installEventFilter(new CtrlKeyWatcher(this, [this] { if (!m_ctrlTimer.isActive()) m_ctrlTimer.start(); }));
     m_fsTimer.setInterval(80);
     connect(&m_fsTimer, &QTimer::timeout, this, &MainWindow::pollFullscreenPill);
 
@@ -1765,7 +1784,7 @@ void MainWindow::applyShellLayout() {
     m_grip->setVisible(!fs && side);
     placeMedia();
     m_header->setVisible(!fs);
-    if (!fs && m_drawer && !m_topTabsMode) m_drawerTimer.start(); else m_drawerTimer.stop();
+    if (!fs && m_drawer && !m_topTabsMode && isActiveWindow()) m_drawerTimer.start(); else m_drawerTimer.stop();
     applySidebarWidth();
     if (fs) m_fsTimer.start(); else { m_fsTimer.stop(); if (m_fsPill) m_fsPill->hide(); }
 }
@@ -1774,6 +1793,7 @@ void MainWindow::applyShellLayout() {
 // sidebar out as a floating card; it folds away when the cursor leaves it.
 void MainWindow::pollDrawer() {
     if (!m_drawer || m_topTabsMode) { m_drawerTimer.stop(); hideFloatDrawer(); return; }
+    if (!isActiveWindow() && !(m_drawerHost && m_drawerHost->isVisible())) { m_drawerTimer.stop(); return; }   // restarts on activation
     if (!m_drawer || m_topTabsMode || isMinimized() || !isVisible()) return;
     const QPoint c = QCursor::pos();
     const QRect win(mapToGlobal(QPoint(0, 0)), size());
@@ -1919,6 +1939,12 @@ QRect MainWindow::contentGlobalRect() const {
 void MainWindow::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
     if (e->type() == QEvent::ActivationChange && !isActiveWindow() && m_linkPill) m_linkPill->hide();
+    // Hidden sidebar: the left-edge hover poll runs only while Atlas is the active window (or its drawer is open).
+    if (e->type() == QEvent::ActivationChange) {
+        const bool fs = m_pageFullscreen || m_userFullscreen;
+        if (isActiveWindow() && m_drawer && !m_topTabsMode && !fs) { if (!m_drawerTimer.isActive()) m_drawerTimer.start(); }
+        else if (!isActiveWindow() && !(m_drawerHost && m_drawerHost->isVisible())) m_drawerTimer.stop();
+    }
     if (e->type() == QEvent::WindowStateChange) { applyShellLayout(); syncOverlays(); }
 }
 

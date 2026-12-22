@@ -68,6 +68,7 @@ public:
     // CI / QA: start, load a local page, check the data folder, save screenshots, write a JSON report and quit.
     void runSmokeTest(const QString& reportPath);
     static inline QString s_smokeShotsDir;
+    static inline QList<QPair<QString, qint64>> s_startupMarks;   // main(): startup phases (ms since epoch)
     static inline qint64 s_processStartMs = 0;
     static inline int s_smokeHoldSeconds = 0;
     static inline QString s_smokeLabel;       // overrides the edition in report/screenshot names (e.g. balanced-150)
@@ -127,7 +128,8 @@ private:
     using SmokeCheck = std::function<void(const QString&, bool, const QString&)>;
     void smokeToolbar(const SmokeCheck& check, const QString& shots, const QString& tag);
     void smokeMedia(SmokeCheck check, QString shots, QString tag, std::function<void()> done);
-    void smokeTabs(SmokeCheck check, std::function<void()> done);   // tab / split / session lifecycle, repeated
+    void smokeTabs(SmokeCheck check, std::function<void()> done);
+    void smokePerf(SmokeCheck check, std::function<void()> done);   // startup, idle wake-ups, CPU, processes   // tab / split / session lifecycle, repeated
     QString m_settingsPage;
     class NotificationCenter* m_notices = nullptr;
     class UpdateManager* m_updates = nullptr;

@@ -1,6 +1,7 @@
 #pragma once
 #include "core/ComUtil.h"
 #include <QObject>
+#include <QMap>
 #include <QHash>
 #include <QString>
 #include <QStringList>
@@ -38,7 +39,7 @@ public:
     quint64 memoryUsageBytes() const;
     // WebView2 memory by process kind: renderers (web pages, extension workers, frames) vs the rest of the engine
     // (browser process, GPU, network and other utilities). Private bytes; Atlas's own process is not included.
-    struct MemoryBreakdown { quint64 pagesBytes = 0, engineBytes = 0; int pageProcesses = 0; };
+    struct MemoryBreakdown { quint64 pagesBytes = 0, engineBytes = 0; int pageProcesses = 0; QMap<QString, int> kinds; };   // kinds: process kind -> count
     MemoryBreakdown memoryBreakdown() const;
     // This process plus every WebView2 process of every live profile (for CPU sampling).
     QList<unsigned long> processIds() const;

@@ -259,6 +259,8 @@ Engine::MemoryBreakdown Engine::memoryBreakdown() const {
             if (seen.contains(DWORD(pid))) continue;
             seen.insert(DWORD(pid));
             info->get_Kind(&kind);
+            static const char* names[] = {"browser", "renderer", "utility", "sandbox helper", "GPU", "PPAPI plugin", "PPAPI broker"};
+            out.kinds[QString::fromLatin1(int(kind) >= 0 && int(kind) < 7 ? names[int(kind)] : "other")] += 1;
             HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(pid));
             if (!h) continue;
             PROCESS_MEMORY_COUNTERS_EX pmc{};

@@ -101,11 +101,13 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
+    MainWindow::s_startupMarks << qMakePair(QStringLiteral("lock acquired"), QDateTime::currentMSecsSinceEpoch());
     QString error;
     if (!Engine::instance()->initialize(&error)) {
         CustomModalDialog::info(nullptr, "Atlas", error);
         return 1;
     }
+    MainWindow::s_startupMarks << qMakePair(QStringLiteral("engine ready"), QDateTime::currentMSecsSinceEpoch());
     if (!Database::open(&error)) {
         CustomModalDialog::info(nullptr, "Atlas", QObject::tr("Can't open the browser database:\n%1").arg(error));
         return 1;
@@ -124,6 +126,7 @@ int main(int argc, char* argv[]) {
         if (!smokeReport.isEmpty()) args += " --autoplay-policy=no-user-gesture-required";
         Engine::instance()->setExtraBrowserArgs(args.trimmed());
     }
+    MainWindow::s_startupMarks << qMakePair(QStringLiteral("database open"), QDateTime::currentMSecsSinceEpoch());
     Theme::instance()->init();
     Workspace::instance()->load();
     Workspace::instance()->ensureDefaultWorkspaces();
@@ -143,7 +146,9 @@ int main(int argc, char* argv[]) {
     MainWindow::s_ephemeral = MainWindow::s_privateWindow || flags.contains("--window") || !smokeReport.isEmpty() || smokeHold > 0;
     if (!smokeReport.isEmpty() || smokeHold > 0) Database::setSetting("hasCompletedOnboarding", true);   // no tour in CI runs
 
+    MainWindow::s_startupMarks << qMakePair(QStringLiteral("data loaded"), QDateTime::currentMSecsSinceEpoch());
     MainWindow w;
+    MainWindow::s_startupMarks << qMakePair(QStringLiteral("window built"), QDateTime::currentMSecsSinceEpoch());
     w.show();
     if (!setupImports.isEmpty()) QTimer::singleShot(600, &w, [&w, setupImports] { w.importFromSetup(setupImports); });
     if (!smokeReport.isEmpty()) w.runSmokeTest(smokeReport);
