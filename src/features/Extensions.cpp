@@ -108,7 +108,10 @@ void Extensions::runBridge() {
     };
     auto go = [self, v, r, finish] {
         if (!v) { finish({{"ok", false}, {"error", "no view"}}); return; }
+        static int s_seq = 0;
+        const QString n = QString::number(++s_seq);
         QUrlQuery q;
+        q.addQueryItem("n", n);
         q.addQueryItem("op", r.op);
         q.addQueryItem("url", r.page.toString());
         if (!r.command.isEmpty()) q.addQueryItem("command", r.command);
@@ -117,12 +120,12 @@ void Extensions::runBridge() {
         v->navigate(u);
         auto tries = std::make_shared<int>(0);
         auto poll = std::make_shared<std::function<void()>>();
-        *poll = [v, tries, poll, finish] {
+        *poll = [v, tries, poll, finish, n] {
             if (!v) { finish({{"ok", false}, {"error", "view gone"}}); return; }
-            v->executeScript(QStringLiteral("JSON.stringify(window.__atlasResult||null)"), [v, tries, poll, finish](const QString& json) {
+            v->executeScript(QStringLiteral("JSON.stringify(window.__atlasResult||null)"), [v, tries, poll, finish, n](const QString& json) {
                 const QJsonValue val = com::decodeScriptResult(json);
-                const QJsonObject o = QJsonDocument::fromJson(val.toString().toUtf8()).object();
-                if (!o.isEmpty()) { finish(o); return; }
+                QJsonObject o = QJsonDocument::fromJson(val.toString().toUtf8()).object();
+                if (o.value("n").toString() == n) { o.remove("n"); finish(o); return; }   // this request's answer, not an older one
                 if (++*tries > 30) { finish({{"ok", false}, {"error", "timed out"}}); return; }
                 QTimer::singleShot(100, v, *poll);
             });

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Atlas VERSION 0.3.3 LANGUAGES CXX)
+project(Atlas VERSION 0.4.0 LANGUAGES CXX)
 
 if(NOT WIN32)
   message(FATAL_ERROR "Atlas targets Windows only (it embeds Microsoft Edge WebView2). "

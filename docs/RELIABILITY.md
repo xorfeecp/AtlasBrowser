@@ -1,4 +1,4 @@
-# Atlas Redesign: reliability audit and regression plan (0.3.3)
+# Atlas Redesign: reliability audit and regression plan (0.4.0)
 
 What was checked, what was wrong and why, what changed, and how every fix is tested. "CI" means the test ran inside
 the real `AtlasBrowser-Redesign.exe` on GitHub's Windows Server 2022 runner (WebView2 Evergreen runtime, real
@@ -160,3 +160,78 @@ measurement is new): a 50 ms Ctrl-badge poll that ran all the time (now only whi
 drawer poll that ran whenever the sidebar was hidden (now only while the window is active), and a 200 ms UI-lag timer
 (now measured from the event dispatcher instead). Together they could wake Atlas up to about 39 times a second; the measured idle
 rate is now about 2 per second, nearly all of it the blinking cursor.
+
+
+## 7. 0.4.0: lag, look, resizing and extensions (round 5)
+
+The first report from a real PC said Atlas lagged even in Minimal, the font looked bad, resizing cut things off and
+extensions didn't work. What was measured and changed:
+
+### How the feel is measured now
+
+`SmokeFeel` (src/ui/redesign/SmokeFeel.cpp) drives the real window the way a person would, at display rate, while
+`FrameProbe` (src/perf/FrameProbe.*) records every stretch of UI-thread work, how late each 16 ms tick came, and which
+widget and event the time went to. Stages: window resize (120 frames, 1400 to 900 px and back), sidebar drag
+(120 frames, down to one icon column and back), Ctrl+S hide and show, 24 tab switches, 6 Space switches, Ctrl+K open
+and close, typing 24 characters in Ctrl+K, and the bookmarks popover. It runs in every mode and on the installed copy
+in every CI run. The same probe runs on a real PC from Ctrl+K › Record performance (30 s, report saved to the Desktop).
+
+### What was slow, and why (0.3.3 code, CI runner)
+
+| Interaction | 0.3.3 | Cause | 0.4.0 |
+|---|---|---|---|
+| Switching Spaces | 230 to 300 ms per switch | each Space's tint rebuilt and re-applied the whole application style sheet | longest 44 to 46 ms (style sheet only re-applied when it really changes; the tint is painted) |
+| Dragging the sidebar edge | stalls of 288 to 502 ms | every step re-polished and rebuilt the sidebar | 0 of 120 frames late, worst gap 17 to 19 ms |
+| Resizing the window | single stalls of 650 to 1050 ms | every hidden tab's page was resized too (a cross-process call and a window-region redraw each), and every hidden New Tab rebuilt its tiles | 0 to 8 of 120 frames late, worst gap 22 to 47 ms (varies between runner machines) |
+| Switching tabs | 45 to 60 ms | stack re-polish on every switch | longest 35 to 50 ms |
+| Ctrl+K open | about 45 ms | palette rebuilt its layout from scratch | longest 32 to 39 ms |
+| Typing in Ctrl+K | worst 87 ms | | worst 16 ms (Minimal), 95 to 98 ms once per run in Balanced and Premium (the first key builds the full result list) |
+
+Idle: 0.0% CPU, 0.3 to 2.2 timer wake-ups per second (the address bar's blinking cursor when it has focus).
+
+What the runner can't show: it has no real GPU, and the page's own scrolling and video run in WebView2's processes.
+Those need the user's PC (Record performance).
+
+### Crash found and fixed
+
+Twice in the tab-switch stage the app ended with heap corruption (0xC0000374). The event timer read the receiving
+object after its event was delivered; a handler that deletes its receiver made that a read of freed memory. It now
+reads the class and name first. CI now also keeps Windows Error Reporting dumps of fail-fast crashes and runs one
+Balanced smoke run under full page heap; that run was clean.
+
+### Look
+
+* One palette for every mode (warm neutral canvas, white page card, violet accent), with the Space colour as a soft glow
+  instead of a tint over everything.
+* Font: Segoe UI Variable (Windows 11's own, rendered by DirectWrite with default hinting) with Segoe UI as the fallback
+  on Windows 10. The bundled Inter / Plus Jakarta Sans are no longer used by the redesign; a custom font saved earlier
+  is ignored.
+* Calmer New Tab: search field, site tiles, nothing else unless there's room. Softer favourites, ghost toolbar buttons.
+
+### One sizing system
+
+* The sidebar drags down to a single column of site icons (56 px) and back; below 120 px it becomes the icon rail.
+* Space names: the switcher shows every name when they fit, else the current one plus dots; in the rail, dots in a column.
+  The "+3" button is gone.
+* Popovers and notifications measure their content for their real width (height-for-width), stay inside the window,
+  and stack from the top right; a card that doesn't fit is hidden, never cut.
+* New Tab hides whole sections by priority as the window gets small instead of squeezing them.
+
+### Extensions: the compatibility layer
+
+Atlas now adapts the copies of extensions it keeps in its own Extensions folder (store installs), quietly, at install
+and again at launch and after updates. It adds a folder `atlas-compat/` and points the manifest's service worker at a
+small loader that runs Atlas's shim first and then the extension's own worker. The shim records the listeners the
+extension adds to `action.onClicked` and `commands.onCommand`; a hidden bridge page lets the toolbar fire them with the
+current tab and read the badge. Permissions are shown at install as before. If the engine ever refuses an adapted copy,
+the shim is removed and the extension loads exactly as it came. Developer folders outside Atlas's data are never touched.
+
+CI (tests/extensions/fixtures/atlas-click-probe, and the real store extensions with the layer on):
+
+| | Result |
+|---|---|
+| Dark Reader, uBlock Origin Lite, Google Translate with the layer on | install, run, popups, blocking, disable and remove all pass |
+| Badge read through the bridge | works ("5" and its colour) |
+| Keyboard commands (`commands.onCommand`) | works through the layer (WebView2 alone never delivers them) |
+| Toolbar click (`action.onClicked`) | first 0.4.0 test failed: the bridge answered with an older reply (a fragment change doesn't reload the page). Fixed by numbering each request; see the latest run |
+| Badges on toolbar buttons | painted on the button, refreshed every 20 s while the window is active and after a click; also in the » menu |

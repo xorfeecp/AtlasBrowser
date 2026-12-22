@@ -346,15 +346,14 @@ void ExtensionToolbar::activate(const QString& id, QWidget* anchor) {
 // Badges: read through the bridge for each shown extension that has the compatibility layer, one after another.
 void ExtensionToolbar::refreshBadges() {
     QPointer<ExtensionToolbar> self(this);
-    for (auto it = m_buttons.cbegin(); it != m_buttons.cend(); ++it) {
-        const QString id = it.key();
-        bool compat = false;
-        for (const auto& i : Extensions::instance()->cached(m_profile)) if (i.id == id) compat = i.compat;
-        if (!compat) continue;
+    // Every shown extension with the layer, in the » menu too (its badge shows there as "Name  3").
+    for (const auto& info : Extensions::instance()->cached(m_profile)) {
+        if (!info.enabled || !info.compat || !info.hasAction) continue;
+        const QString id = info.id;
         const QUrl page = ExtensionPopupHost::activePageProvider ? ExtensionPopupHost::activePageProvider() : QUrl();
         Extensions::instance()->bridge(m_profile, id, QStringLiteral("badge"), page, {}, [self, id](const QJsonObject& r) {
             if (!self || !r.value("ok").toBool()) return;
-            if (auto* b = static_cast<ExtButton*>(self->m_buttons.value(id).data())) b->setBadge(r.value("text").toString(), colorFrom(r.value("color")));
+            if (auto* b = dynamic_cast<ExtButton*>(self->m_buttons.value(id).data())) b->setBadge(r.value("text").toString(), colorFrom(r.value("color")));
             self->m_badges.insert(id, r.value("text").toString());
         });
     }
@@ -436,16 +435,18 @@ void ExtensionToolbar::rebuild() {
             QMenu m(more);
             for (const Extensions::Info& e : extra) {
                 const QIcon ic = e.icon.isNull() ? Theme::letterIcon(e.name, QColor("#6366F1"), 18) : e.icon;
+                const QString badge = m_badges.value(e.id);
+                const QString label = badge.isEmpty() ? e.name : QStringLiteral("%1   %2").arg(e.name, badge);
                 if (!e.options.isEmpty() || !e.sidePanel.isEmpty()) {
                     // A submenu keeps Options / side panel / Disable / Remove reachable for extensions in the overflow.
-                    QMenu* sub = m.addMenu(ic, e.name);
+                    QMenu* sub = m.addMenu(ic, label);
                     const QString id = e.id;
                     sub->addAction(e.popup.isEmpty() ? tr("Open") : tr("Open popup"), this, [this, more, id] { activate(id, more); });
                     sub->addSeparator();
                     fillMenu(*sub, e);
                 } else {
                     const QString id = e.id;
-                    QAction* a = m.addAction(ic, e.name, this, [this, more, id] { activate(id, more); });
+                    QAction* a = m.addAction(ic, label, this, [this, more, id] { activate(id, more); });
                     if (!e.actionShortcut.isEmpty()) a->setShortcut(chromeKey(e.actionShortcut));
                 }
             }

@@ -43,38 +43,44 @@ const char* kBridgeHtml = R"HTML(<!doctype html><meta charset="utf-8"><title>Atl
 
 const char* kBridgeJs = R"JS(/* Atlas bridge page: asks this extension's worker on behalf of the browser. */
 (function () {
-  var q = new URLSearchParams(location.hash.slice(1));
-  var op = q.get('op'), url = q.get('url') || '';
-  function done(r) { window.__atlasResult = r; try { document.title = 'done'; } catch (e) {} }
-  function findTab(cb) {
-    if (!chrome.tabs || !chrome.tabs.query) return cb(null);
-    chrome.tabs.query({}, function (tabs) {
-      tabs = tabs || [];
-      var t = tabs.filter(function (x) { return x.url === url; })[0]
-           || tabs.filter(function (x) { return url && x.url && x.url.split('#')[0] === url.split('#')[0]; })[0] || null;
-      if (t) t.active = true;
-      cb(t || (url ? { id: -1, url: url, active: true, windowId: -1, index: 0 } : null));
-    });
+  /* Each request comes as a new fragment with its own number n; the page answers every one (a fragment change doesn't
+     reload the page, so it listens for hashchange too) and tags the answer with n so the browser never reads an old one. */
+  function run() {
+    var q = new URLSearchParams(location.hash.slice(1));
+    var op = q.get('op'), url = q.get('url') || '', n = q.get('n') || '';
+    function done(r) { r = r || {}; r.n = n; window.__atlasResult = r; }
+    function findTab(cb) {
+      if (!chrome.tabs || !chrome.tabs.query) return cb(null);
+      chrome.tabs.query({}, function (tabs) {
+        tabs = tabs || [];
+        var t = tabs.filter(function (x) { return x.url === url; })[0]
+             || tabs.filter(function (x) { return url && x.url && x.url.split('#')[0] === url.split('#')[0]; })[0] || null;
+        if (t) t.active = true;
+        cb(t || (url ? { id: -1, url: url, active: true, windowId: -1, index: 0 } : null));
+      });
+    }
+    var act = chrome.action || chrome.browserAction;
+    if (op === 'badge') {
+      if (!act || !act.getBadgeText) return done({ ok: false, error: 'no action api' });
+      findTab(function (t) {
+        var d = t && t.id >= 0 ? { tabId: t.id } : {};
+        act.getBadgeText(d, function (text) {
+          var r = { ok: true, text: text || '' };
+          if (!act.getBadgeBackgroundColor) return done(r);
+          act.getBadgeBackgroundColor(d, function (c) { r.color = c; done(r); });
+        });
+      });
+    } else if (op === 'click' || op === 'command') {
+      findTab(function (t) {
+        chrome.runtime.sendMessage({ __atlasHost: op, tab: t, command: q.get('command') || '' }, function (r) {
+          void chrome.runtime.lastError;
+          done(r ? Object.assign({}, r) : { ok: false, error: 'no answer from the extension' });
+        });
+      });
+    } else if (op) done({ ok: false, error: 'unknown op' });
   }
-  var act = chrome.action || chrome.browserAction;
-  if (op === 'badge') {
-    if (!act || !act.getBadgeText) return done({ ok: false, error: 'no action api' });
-    findTab(function (t) {
-      var d = t && t.id >= 0 ? { tabId: t.id } : {};
-      act.getBadgeText(d, function (text) {
-        var r = { ok: true, text: text || '' };
-        if (!act.getBadgeBackgroundColor) return done(r);
-        act.getBadgeBackgroundColor(d, function (c) { r.color = c; done(r); });
-      });
-    });
-  } else if (op === 'click' || op === 'command') {
-    findTab(function (t) {
-      chrome.runtime.sendMessage({ __atlasHost: op, tab: t, command: q.get('command') || '' }, function (r) {
-        void chrome.runtime.lastError;
-        done(r || { ok: false, error: 'no answer from the extension' });
-      });
-    });
-  } else done({ ok: false, error: 'unknown op' });
+  window.addEventListener('hashchange', run);
+  run();
 })();
 )JS";
 

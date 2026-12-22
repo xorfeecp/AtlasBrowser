@@ -12,6 +12,7 @@
 #include "core/Engine.h"
 #include "core/WebView.h"
 #include "features/Extensions.h"
+#include "features/ExtensionCompat.h"
 #include "features/CrxInstaller.h"
 #include "core/AdBlocker.h"
 #include "storage/Database.h"
@@ -388,7 +389,8 @@ void phase3(QWidget* host, PageServer& server) {
         waitFor([&] { return done; }, 45000);
         bool enabled = false;
         const QString ids = listIds(kProfileR, &enabled, QLatin1String(e.id));
-        check(tag + "installs and is enabled", ok && enabled, (ok ? QStringLiteral("installed") : res) + " · [" + ids + "]");
+        check(tag + "installs and is enabled", ok && enabled, (ok ? QStringLiteral("installed") : res) + " · [" + ids + "]"
+              + (ExtensionCompat::isApplied(folderOrErr) ? QStringLiteral(" · compatibility layer on") : QStringLiteral(" · loaded unchanged")));
         if (!ok || !enabled) continue;
         pump(2500);                                                         // service worker start-up, first-run work
 
