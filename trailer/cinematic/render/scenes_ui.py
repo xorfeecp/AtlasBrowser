@@ -128,7 +128,10 @@ def keys(r, t):
 def palette(r, t):
     q = t - 27.7; i = max(j for j in range(4) if t >= C.QUERIES[j][2] - .16) if t >= C.QUERIES[0][2] - .16 else 0; fl = snap(t, C.QUERIES[i][2], .26, .16) if i else 1
     r.lights(studio_dark(.95, tilt=.3 * math.sin(q * .8)), (.03, .028, .045), (.006, .006, .01)); e, a, f, ro = cam(t, [(27.7, (0, 0, 4.75), (0, 0, 0), 32, 0), (28.9, (-1.05, .18, 3.75), (-.12, .12, 0), 32, -2), (29.8, (-.35, .1, 4.4), (0, 0, 0), 32, 0), (30.9, (1.05, .25, 3.8), (.05, .10, 0), 32, 2), (31.7, (.2, .5, 4.2), (0, .12, 0), 32, 0), (32.6, (-.7, .1, 4.1), (0, 0, 0), 32, -1), (33.05, (0, .0, 4.6), (0, 0, 0), 32, 0)])
-    r.camera(e, a, f, roll=ro, focus=np.array([a[0] - .5, .5, 0]), aperture=.022); dark_bg(r, .5, .5, 1.4)
+    j_ = lambda x: max(j for j in range(4) if x >= C.QUERIES[j][2] - .16) if x >= C.QUERIES[0][2] - .16 else 0
+    hs = sum(size(pal_key(j_(t + .05 * n), t + .05 * n))[1] * (1 - abs(n) / 9) for n in range(-8, 9)) / 9; cy = (.62 * PS * .92 - hs / 2 * PS) * smooth(seg(t, 27.7, 28.0)); zm = mix(1.0, mix(.72, 1.02, cl((hs - .44) / .75)), smooth(seg(t, 27.7, 28.1)))
+    e = np.array([e[0] * zm, e[1] + cy, e[2] * zm]); a = np.array([a[0], cy + .3 * a[1], 0])      # the camera follows the card as it grows and shrinks
+    r.camera(e, a, f, roll=ro, focus=np.array([a[0] - .4, a[1], 0]), aperture=.014); dark_bg(r, .5, .5, 1.4)
     k = pal_key(i, t); M = np.eye(4)
     if fl < .5: p = pal_key(i - 1, C.QUERIES[i][2] - .17); palette_panel(r, T(0, 0, -.6 * math.sin(math.pi * fl)) @ R("x", -180 * fl), p)
     else: palette_panel(r, T(0, 0, -.6 * math.sin(math.pi * fl)) @ R("x", 180 * (1 - fl)), k)
