@@ -425,7 +425,7 @@ QTreeWidget#Tree, QTreeWidget#Tree > QWidget { background: transparent; border: 
 #ContentFrame { background: transparent; border: none; }
 #SpaceBar { background: transparent; border-top: 1px solid %HAIR%; }
 #AccountBar { background: transparent; border: none; }
-QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 12px; border-top-right-radius: 12px; }
+QWidget#PaneHeader { background: %SURFACE%; border-top-left-radius: 10px; border-top-right-radius: 10px; }
 QPushButton#BoostZap { border: 1px solid transparent; border-radius: 8px; background: transparent; text-align: left; padding: 6px 12px; font-weight: 500; }
 QPushButton#BoostZap:hover { background: transparent; }
 QToolButton#Chrome { border: none; border-radius: 8px; padding: 4px; color: %TEXT%; background: transparent; }

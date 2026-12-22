@@ -103,7 +103,7 @@ public:
     static QString chromeUserAgent();
 
     // Rounds the native child window's corners (the page sits in a 10px-radius card).
-    void setCornerRadius(int px) { m_radius = px; applyRegion(); }
+    void setCornerRadius(int px, bool roundTop = true) { m_radius = px; m_roundTop = roundTop; applyRegion(); }
 
     // Browser-level profile helpers (ICoreWebView2Profile)
     void clearCache(std::function<void(bool)> done = {});
@@ -194,6 +194,7 @@ private:
     bool m_muted = false, m_playing = false, m_suspended = false;
     bool m_visible = true;
     bool m_lowMemory = false;
+    bool m_roundTop = true;   // false: only the bottom corners are rounded (a pane header sits on top)
     int m_radius = 0;   // >0 clips the native window with a region, which leaves unpainted corners
     int m_blocked = 0;
     int m_styleRevision = -1;

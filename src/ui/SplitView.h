@@ -33,7 +33,7 @@ signals:
     void closePaneRequested(sb::BrowserTab* tab);
 
 protected:
-    void paintEvent(QPaintEvent*) override;
+    void paintRings();
 
 private:
     void relayout();

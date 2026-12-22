@@ -408,14 +408,15 @@ void Omnibox::setKeyVisible(bool on) {
 void Omnibox::setZoom(double z, bool autoFit) {
     const bool show = std::abs(z - 1.0) > 0.004;
     m_zoomPill->setText(QString("%1%").arg(qRound(z * 100)));
-    // Hand-set zoom: indigo pill. Auto-Fit: quiet grey outline, so it reads as "fitted", not "changed".
-    m_zoomPill->setStyleSheet(autoFit
-        ? "QToolButton#OmniZoom{background:#FFFFFF;color:#4B5563;border:1px solid #E5E7EB;border-radius:9px;padding:0 7px;}"
-          "QToolButton#OmniZoom:hover{background:#F3F4F6;}"
-        : "QToolButton#OmniZoom{background:#EEF2FF;color:#4338CA;border:1px solid #E0E7FF;border-radius:9px;padding:0 7px;}"
-          "QToolButton#OmniZoom:hover{background:#E0E7FF;}");
+    // Hand-set zoom: accent pill. Auto-Fit: quiet outline, so it reads as "fitted", not "changed".
+    auto* th = Theme::instance();
+    m_zoomPill->setStyleSheet(QString("QToolButton#OmniZoom{background:%1;color:%2;border:1px solid %3;border-radius:9px;"
+                                      "padding:0 7px;}QToolButton#OmniZoom:hover{background:%4;}")
+        .arg(autoFit ? th->surface().name() : th->accentSoft().name(), autoFit ? th->text2().name() : th->accent().name(),
+             th->hairline().name(), th->hover().name()));
     m_zoomPill->setVisible(show);
     if (show) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
+    else setTextMargins(0, 0, 0, 0);
 }
 
 QRect Omnibox::zoomPillGlobalRect() const {
@@ -442,6 +443,7 @@ void Omnibox::layoutZoomPill() {
     const int h = std::min(18, height() - 6);
     m_zoomPill->setGeometry(right - sh.width(), (height() - h) / 2, sh.width(), h);
     m_zoomPill->raise();
+    setTextMargins(0, 0, sh.width() + 6, 0);   // the address ends before the pill instead of running under it
 }
 
 void Omnibox::mousePressEvent(QMouseEvent* e) {

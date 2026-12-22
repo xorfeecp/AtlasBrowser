@@ -1057,7 +1057,12 @@ void WebView::applyRegion() {
     }
     const qreal dpr = devicePixelRatioF();
     const int w = int(width() * dpr + 0.5), hh = int(height() * dpr + 0.5), d = int(m_radius * dpr * 2);
-    if (HRGN rgn = CreateRoundRectRgn(0, 0, w + 1, hh + 1, d, d)) SetWindowRgn(h, rgn, TRUE); // system owns rgn
+    HRGN rgn = CreateRoundRectRgn(0, 0, w + 1, hh + 1, d, d);
+    if (!rgn) return;
+    if (!m_roundTop) {
+        if (HRGN top = CreateRectRgn(0, 0, w, hh / 2)) { CombineRgn(rgn, rgn, top, RGN_OR); DeleteObject(top); }
+    }
+    SetWindowRgn(h, rgn, TRUE); // system owns rgn
 }
 
 void WebView::resizeEvent(QResizeEvent* e) {

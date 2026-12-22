@@ -28,6 +28,8 @@
 #include "ui/Dialogs.h"
 #include "model/Workspace.h"
 #include "core/ComUtil.h"
+#include <QScreen>
+#include <QImage>
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -588,7 +590,45 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                             splitAdd(page);
                             settleMs(900);
                             shoot(this, s->shots, tag + "-split");
-                            s->check("split view opens", splitFor(m_active ? m_active->spaceId() : QString()) != nullptr, page->title());
+                            auto* sv = splitFor(m_active ? m_active->spaceId() : QString());
+                            s->check("split view opens", sv != nullptr, page->title());
+                            // The active pane's outline is drawn whole, in the accent, from the real screen pixels:
+                            // top, bottom, left and right edges sampled every 6 px between the rounded corners.
+                            auto ringWhole = [&](QString* why) {
+                                QWidget* f = sv && sv->focusedTab() ? sv->focusedTab()->parentWidget() : nullptr;
+                                if (!f) { *why = "no pane"; return false; }
+                                QScreen* scr = f->screen();
+                                const qreal dpr = scr->devicePixelRatio();
+                                const QImage img = scr->grabWindow(0).toImage();
+                                const QPoint o = f->mapToGlobal(QPoint(0, 0)) - scr->geometry().topLeft();
+                                const QColor acc = Theme::instance()->accent();
+                                auto onRing = [&](int x, int y) {   // logical point on the edge; either device row/column
+                                    for (int d = 0; d < 2; ++d) for (int e = 0; e < 2; ++e) {
+                                        const QColor c = img.pixelColor(int((o.x() + x) * dpr) + d, int((o.y() + y) * dpr) + e);
+                                        if (std::abs(c.red() - acc.red()) + std::abs(c.green() - acc.green())
+                                            + std::abs(c.blue() - acc.blue()) < 90) return true;
+                                    }
+                                    return false;
+                                };
+                                const int w = f->width() - 1, h = f->height() - 1;
+                                int miss = 0, all = 0;
+                                for (int x = 14; x < w - 14; x += 6) { all += 2; miss += !onRing(x, 0) + !onRing(x, h - 1); }
+                                for (int y = 14; y < h - 14; y += 6) { all += 2; miss += !onRing(0, y) + !onRing(w - 1, y); }
+                                *why = QString("%1 of %2 edge points off-accent, pane %3x%4").arg(miss).arg(all).arg(w + 1).arg(h + 1);
+                                return miss == 0;
+                            };
+                            QString why;
+                            s->check("split: active pane outline is whole and in the accent", ringWhole(&why), why);
+                            if (sv) for (auto* t : sv->tabs()) if (t != sv->focusedTab()) { sv->setFocusedTab(t); break; }
+                            settleMs(400);
+                            shoot(this, s->shots, tag + "-split-other");
+                            s->check("split: outline follows the other pane", ringWhole(&why), why);
+                            th->setMode(Theme::Mode::Dark);
+                            settleMs(600);
+                            shoot(this, s->shots, tag + "-split-dark");
+                            s->check("split: outline whole in dark", ringWhole(&why), why);
+                            th->setMode(prev);
+                            settleMs(400);
                             unsplit();
                             settleMs(400);
                         }

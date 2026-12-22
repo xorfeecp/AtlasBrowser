@@ -18,7 +18,9 @@ public:
     PaneFrame(BrowserTab* tab, SplitView* sv, std::function<void()> onClose, std::function<void()> onSwap)
         : QWidget(sv), m_tab(tab), m_close(std::move(onClose)), m_swap(std::move(onSwap)) {
         auto* v = new QVBoxLayout(this);
-        v->setContentsMargins(0, 0, 0, 0);
+        // The outline is painted by the pane itself in this 2px band: anything behind the native page windows (the
+        // split view, the splitter) is not flushed again when focus moves, which left the old outline half drawn.
+        v->setContentsMargins(2, 2, 2, 2);
         v->setSpacing(0);
         m_header = new QWidget(this);
         m_header->setFixedHeight(28);
@@ -55,7 +57,16 @@ public:
         v->addWidget(m_header);
         v->addWidget(tab, 1);
         QObject::connect(tab, &BrowserTab::changed, this, [this] { sync(); });
+        if (tab->view()) tab->view()->setCornerRadius(10, false);
+        QObject::connect(tab, &BrowserTab::viewCreated, this, [](WebView* wv) { wv->setCornerRadius(10, false); });
         sync();
+    }
+    enum Ring { None, Hairline, Active };
+    void setRing(Ring r) {
+        if (m_ring == r) return;
+        m_ring = r;
+        update();
+        m_header->update();   // the top corners of the outline lie inside the header's own window
     }
     void sync() {
         const QIcon ic = m_tab->icon();
@@ -71,8 +82,18 @@ public:
     }
 protected:
     void resizeEvent(QResizeEvent* e) override { QWidget::resizeEvent(e); sync(); }
+    void paintEvent(QPaintEvent*) override {
+        if (m_ring == None) return;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        auto* th = Theme::instance();
+        const qreal w = m_ring == Active ? 1.5 : 1.0;
+        p.setPen(QPen(m_ring == Active ? th->accent() : th->hairline(), w));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(QRectF(rect()).adjusted(w / 2, w / 2, -w / 2, -w / 2), 12 - w / 2, 12 - w / 2);
+    }
     void mousePressEvent(QMouseEvent* e) override {
-        if (e->pos().y() < 28) for (QWidget* w = parentWidget(); w; w = w->parentWidget())
+        if (m_header->geometry().contains(e->pos())) for (QWidget* w = parentWidget(); w; w = w->parentWidget())
             if (auto* sv = qobject_cast<SplitView*>(w)) { sv->setFocusedTab(m_tab); break; }
     }
 private:
@@ -80,13 +101,14 @@ private:
     std::function<void()> m_close;
     std::function<void()> m_swap;
     QWidget* m_header;
+    Ring m_ring = None;
     QLabel* m_icon;
     QLabel* m_text;
 };
 
 SplitView::SplitView(QWidget* parent) : QWidget(parent) {
     auto* lay = new QVBoxLayout(this);
-    lay->setContentsMargins(2, 2, 2, 2); // room for the focused-pane outline
+    lay->setContentsMargins(0, 0, 0, 0);
 }
 
 QList<BrowserTab*> SplitView::tabs() const {
@@ -113,6 +135,7 @@ void SplitView::removeTab(BrowserTab* t) {
     disconnect(t, nullptr, this, nullptr);
     if (t->view()) disconnect(t->view(), nullptr, this, nullptr);
     t->setParent(nullptr);
+    if (t->view()) t->view()->setCornerRadius(0);
     if (m_focused == t) m_focused = tabs().isEmpty() ? nullptr : tabs().first();
     relayout();
 }
@@ -138,7 +161,7 @@ void SplitView::swapPanes(BrowserTab* t) {
 void SplitView::setFocusedTab(BrowserTab* t) {
     if (m_focused == t) return;
     m_focused = t;
-    update();
+    paintRings();
     emit focusedTabChanged(t);
 }
 
@@ -195,27 +218,14 @@ void SplitView::relayout() {
     }
     layout()->addWidget(m_outer);
     for (auto* t : list) { t->show(); t->activate(); }
+    paintRings();
 }
 
-void SplitView::paintEvent(QPaintEvent*) {
-    // Each pane is a white 10px card; the focused one gets an accent outline, the rest a hairline.
-    if (tabs().size() < 2) return;
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    auto* th = Theme::instance();
-    for (auto* t : tabs()) {
-        QWidget* pf = m_panes.value(t);
-        if (!pf) continue;
-        const QRectF r(QRect(pf->mapTo(this, QPoint(0, 0)), pf->size()));
-        const bool focused = t == m_focused;
-        // Active pane: a soft 1.5px indigo ring; the others a 1px slate hairline (both antialiased, 12px corners).
-        const QColor ring = focused ? QColor("#6366E1") : (th->dark() ? th->hairline() : QColor("#E2E8F0"));
-        const qreal w = focused ? 1.5 : 1.0;
-        p.setPen(QPen(ring, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.setBrush(Qt::NoBrush);
-        const qreal grow = w / 2.0 + 0.25;
-        p.drawRoundedRect(r.adjusted(-grow, -grow, grow, grow), 12 + grow, 12 + grow);
-    }
+void SplitView::paintRings() {
+    const auto list = tabs();
+    for (auto* t : list)
+        if (auto* f = static_cast<PaneFrame*>(m_panes.value(t)))
+            f->setRing(list.size() < 2 ? PaneFrame::None : t == m_focused ? PaneFrame::Active : PaneFrame::Hairline);
 }
 
 } // namespace sb
