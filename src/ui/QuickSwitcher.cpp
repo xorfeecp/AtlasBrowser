@@ -355,12 +355,26 @@ void Omnibox::setCurrentUrl(const QUrl& url) {
     if (m_zoomPill->isVisible()) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
     if (!hasFocus()) {
         // Idle: show just the clean root domain ("youtube.com"); clicking or Ctrl+L reveals the full address to edit.
-        QString shown;
-        if (!url.isEmpty()) shown = url.scheme().startsWith("http") ? rootDomain(url.host()) : url.toDisplayString(QUrl::RemoveUserInfo);
-        setText(shown);
-        setCursorPosition(0);
         setToolTip(url.isEmpty() ? QString() : url.toDisplayString(QUrl::RemoveUserInfo));
+        showIdleText();
     }
+}
+
+// Idle text, shortened in the middle with an ellipsis to the room left by the icons and the zoom pill, so a long
+// file or app address never ends in half a letter. Focus shows the full address again.
+void Omnibox::showIdleText() {
+    if (hasFocus()) return;
+    QString shown;
+    if (!m_url.isEmpty()) shown = m_url.scheme().startsWith("http") ? rootDomain(m_url.host()) : m_url.toDisplayString(QUrl::RemoveUserInfo);
+    int left = 6, right = width() - 6;
+    for (QObject* o : children())
+        if (auto* w = qobject_cast<QWidget*>(o); w && !w->isWindow() && w->isVisible() && w != m_zoomPill && w->height() < height()) {
+            if (w->x() < width() / 2) left = std::max(left, w->x() + w->width());
+            else right = std::min(right, w->x());
+        }
+    if (m_zoomPill->isVisible()) right = std::min(right, m_zoomPill->x());
+    setText(fontMetrics().elidedText(shown, Qt::ElideMiddle, std::max(40, right - left - 10)));
+    setCursorPosition(0);
 }
 
 QString Omnibox::rootDomain(const QString& hostIn) {
@@ -416,7 +430,7 @@ void Omnibox::setZoom(double z, bool autoFit) {
              th->hairline().name(), th->hover().name()));
     m_zoomPill->setVisible(show);
     if (show) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
-    else setTextMargins(0, 0, 0, 0);
+    else { setTextMargins(0, 0, 0, 0); showIdleText(); }
 }
 
 QRect Omnibox::zoomPillGlobalRect() const {
@@ -427,6 +441,7 @@ QRect Omnibox::zoomPillGlobalRect() const {
 void Omnibox::resizeEvent(QResizeEvent* e) {
     QLineEdit::resizeEvent(e);
     if (m_zoomPill && m_zoomPill->isVisible()) QTimer::singleShot(0, this, &Omnibox::layoutZoomPill);
+    else QTimer::singleShot(0, this, &Omnibox::showIdleText);
 }
 
 // Sit just left of the visible trailing action buttons (Boost / Reader / Link / QR), vertically centred.
@@ -444,6 +459,7 @@ void Omnibox::layoutZoomPill() {
     m_zoomPill->setGeometry(right - sh.width(), (height() - h) / 2, sh.width(), h);
     m_zoomPill->raise();
     setTextMargins(0, 0, sh.width() + 6, 0);   // the address ends before the pill instead of running under it
+    showIdleText();
 }
 
 void Omnibox::mousePressEvent(QMouseEvent* e) {

@@ -90,6 +90,7 @@ protected:
 
 private:
     void layoutZoomPill();
+    void showIdleText();
     void refresh();
     void positionPopup();
     void activate(bool newTab);

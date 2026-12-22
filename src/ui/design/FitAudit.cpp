@@ -2,6 +2,8 @@
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
 #include <QLabel>
+#include <QLineEdit>
+#include <QToolButton>
 #include <QWidget>
 
 namespace sb::FitAudit {
@@ -12,6 +14,16 @@ QStringList cutText(QWidget* root, int max) {
     for (QWidget* w : root->findChildren<QWidget*>()) {
         if (bad.size() >= max) break;
         if (!w->isVisibleTo(root) || w->width() <= 0) continue;
+        if (auto* e = qobject_cast<QLineEdit*>(w); e && e->text().isEmpty() && !e->placeholderText().isEmpty()) {
+            // A hint the field would elide ("Search or e…"): Qt shortens placeholders silently.
+            const QMargins tm = e->textMargins();
+            int avail = e->width() - tm.left() - tm.right() - 6;
+            for (QToolButton* b : e->findChildren<QToolButton*>(Qt::FindDirectChildrenOnly)) if (b->isVisibleTo(e)) avail -= b->width();
+            const int need = e->fontMetrics().horizontalAdvance(e->placeholderText());
+            if (need > avail)
+                bad << QStringLiteral("hint '%1' needs %2 px, has %3").arg(e->placeholderText().left(32)).arg(need).arg(avail);
+            continue;
+        }
         auto* l = qobject_cast<QLabel*>(w);
         auto* b = qobject_cast<QAbstractButton*>(w);
         const QString text = l ? l->text() : b ? b->text() : QString();

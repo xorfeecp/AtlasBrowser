@@ -539,6 +539,20 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
         if (m_omnibox && m_omnibox->hasFocus() && m_active) m_active->setFocus();   // the idle address bar, as people see it
         QCoreApplication::processEvents();
         shoot(this, s->shots, tag + "-browser");
+        // The page follows the card's rounded corners: the web view's top-left screen pixel is the canvas, not the page.
+        if (m_active && m_active->view()) {
+            WebView* v = m_active->view();
+            QScreen* scr = v->screen();
+            const QImage img = scr->grabWindow(0).toImage();
+            const QPoint o = v->mapToGlobal(QPoint(0, 0)) - scr->geometry().topLeft();
+            const qreal dpr = scr->devicePixelRatio();
+            const QColor c = img.pixelColor(int(o.x() * dpr), int(o.y() * dpr));
+            const QColor mid = img.pixelColor(int((o.x() + 60) * dpr), int((o.y() + 300) * dpr));
+            s->check("page: corners rounded like the page card", c != mid,
+                     QStringLiteral("corner %1, page %2").arg(c.name(), mid.name()));
+        }
+        // FitAudit over the browser window (labels, buttons and field hints) with a page open.
+        s->check("browser: no cut or hidden text", FitAudit::cutText(this, 8).isEmpty(), FitAudit::cutText(this, 8).join(" | "));
         // New Tab
         newTab();
         QTimer::singleShot(900, this, [this, s, tmp, clock, tag] {
@@ -594,6 +608,8 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                             splitAdd(page);
                             settleMs(900);
                             shoot(this, s->shots, tag + "-split");
+                            s->check("split: no cut or hidden text (New Tab hint included)", FitAudit::cutText(this, 8).isEmpty(),
+                                     FitAudit::cutText(this, 8).join(" | "));
                             auto* sv = splitFor(m_active ? m_active->spaceId() : QString());
                             s->check("split view opens", sv != nullptr, page->title());
                             // The active pane's outline is drawn whole, in the accent, from the real screen pixels:

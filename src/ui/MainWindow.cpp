@@ -1849,6 +1849,12 @@ void MainWindow::applyShellLayout() {
     m_hbox->setContentsMargins(l, t, r, b);
     if (m_contentFrame->property("edge").toBool() != (edge || fs)) {
         m_contentFrame->setProperty("edge", edge || fs);
+        WebView::s_pageRadius = (edge || fs) ? 0 : 9;   // square pages edge-to-edge, rounded inside the card
+        for (BrowserTab* t : findChildren<BrowserTab*>()) {
+            bool split = false;   // split panes keep their own corners
+            for (QWidget* w = t->parentWidget(); w && !split; w = w->parentWidget()) split = qobject_cast<SplitView*>(w);
+            if (t->view() && !split) t->view()->setCornerRadius(WebView::s_pageRadius);
+        }
         m_contentFrame->style()->unpolish(m_contentFrame);
         m_contentFrame->style()->polish(m_contentFrame);
         m_contentFrame->update();

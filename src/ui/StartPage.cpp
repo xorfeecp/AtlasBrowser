@@ -440,6 +440,15 @@ void StartPage::resizeEvent(QResizeEvent* e) {
 }
 
 void StartPage::fitToSize() {
+    // The search hint is the longest wording that fits beside the Google / YouTube pills, measured once laid out.
+    QTimer::singleShot(0, this, [this] {
+        const QString hints[] = {tr("Search or enter an address"), tr("Search or type a URL"), tr("Search")};
+        for (const QString& h : hints)
+            if (m_edit->fontMetrics().horizontalAdvance(h) <= m_edit->width() - 6 || h == hints[2]) {
+                if (m_edit->placeholderText() != h) m_edit->setPlaceholderText(h);
+                break;
+            }
+    });
     const bool wide = width() >= 520;
     if (wide != m_wideTitle || !m_fitOnce) {
         m_wideTitle = wide;
