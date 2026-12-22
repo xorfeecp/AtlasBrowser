@@ -104,12 +104,12 @@ def layouts(r, t):
     """four layouts on the four sides of one block"""
     lit(r); v = r.asp < 1; q = t - 24; F = [WL(FN), WL("rail"), WL("toptabs"), WL("hidden")]; n = sum(snap(t, b, .34, .13) for b in C.LAYOUTS[1:]); en = outE(q / .6, 6); ex = inE(seg(t, 25.72, 26.0), 4); D = mix(4.4, 5.0, en) - .10 * q
     r.camera((-.9 + .5 * q, .42, D), (-.06, 0, 0), 32, focus=D - 1, aperture=.015, roll=3 - 2.0 * q - 20 * ex); white(r); st = Stack(r); h = 1.0
-    B = T(1.10 + 3.4 * ex, 0, -h - .05) @ R("y", -17 - 60 * ex) @ R("x", n * 90 - 90 * (1 - en)); r.shadow(T(1.0 + 3.4 * ex, -.35, -2.4), (3.3, 2.0), .4, .2, .30 * en, SHD)
+    B = T(1.04 + 3.4 * ex, 0, -h + .07) @ R("y", -17 - 60 * ex) @ R("x", n * 90 - 90 * (1 - en)); r.shadow(T(1.0 + 3.4 * ex, -.35, -2.4), (3.3, 2.0), .4, .2, .30 * en, SHD)
     for i in range(4):
-        L = B @ R("x", -90 * i) @ T(0, 0, h); vis = float(np.dot(L[:3, 2], norm(r.eye - L[:3, 3])))
+        L = B @ Sc(.88) @ R("x", -90 * i) @ T(0, 0, h); vis = float(np.dot(L[:3, 2], norm(r.eye - L[:3, 3])))
         if vis > .02: st.add(L, lambda L=L, i=i, vis=vis: quad(r, L, F[i], None, 0, R0, 1, mix(.72, 1.0, smooth(vis * 1.3)), .3, .2, .006, (.6, .58, .7), False))
     st.flush()
-    for j, (s, a) in enumerate((("YOUR", 24.02), ("RULES.", 24.22))): line(r, T(-2.28 - 2.5 * ex, .08 - .46 * j, .30) @ R("y", 8), s, .43, t, a, 25.9, align=-1, stagger=.016, dur=.45, out=.16, col=INK, track=-.03)
+    for j, (s, a) in enumerate((("YOUR", 24.02), ("RULES.", 24.22))): line(r, T(-2.20 - 2.5 * ex, .08 - .46 * j, .30) @ R("y", 8), s, .43, t, a, 25.9, align=-1, stagger=.016, dur=.45, out=.16, col=INK, track=-.03)
     return post()
 
 # ------------------------------------------------------------------ 26-34  one shortcut
@@ -262,8 +262,8 @@ def detail(r, t):
             for m, p in enumerate(("atlas", "aurora", "sunset", "sage", "midnight", "graphite")):
                 tj = C.PRESETS[m]; gg = spring(t - tj + .10, 2.6, .55) if t > tj - .10 else 0
                 if gg <= 0: continue
-                k = f"balanced-preset-{p}-light"; L = O @ T(.34 + .22 * m + .3 * (1 - gg), .34 - .10 * m, -1.1 + .24 * m) @ R("y", 16) @ R("x", 70 * (1 - gg)) @ Sc(.56); st.add(L, lambda L=L, k=k, gg=gg: window(r, L, k, gloss=.3, shadow=.34, full="s" if v else False, alpha=smooth(gg * 2)), m * .05)
-        line(r, O @ T(-2.16, -.15, .2), s, .43, t, t0 - .02 if j else t0, t0 + (.96 if j < 5 else .86), font=SEMI, track=-.03, col=INK, align=-1, stagger=.010, dur=.36, out=.12)
+                k = f"balanced-preset-{p}-light"; L = O @ T(.47 + .21 * m + .3 * (1 - gg), .34 - .10 * m, -1.1 + .24 * m) @ R("y", 16) @ R("x", 70 * (1 - gg)) @ Sc(.56); st.add(L, lambda L=L, k=k, gg=gg: window(r, L, k, gloss=.3, shadow=.34, full="s" if v else False, alpha=smooth(gg * 2)), m * .05)
+        line(r, O @ T(-2.06, -.15, .2), s, .40, t, t0 - .02 if j else t0, t0 + (.96 if j < 5 else .86), font=SEMI, track=-.03, col=INK, align=-1, stagger=.010, dur=.36, out=.12)
     st.flush(); return post(ca=.008 * ws)
 
 # ------------------------------------------------------------------ 54-64  one browser, a world, the compass
@@ -317,7 +317,7 @@ def climax(r, t):
         g = spring(t - tn, 2.0, .5) if t > tn else 0; an = mark.HEADING + 540 * math.exp(-max(0, t - tn) * 2.6) - 900 * col; s = 1.42 * max(g, .001) * (1 - .97 * col); M = R("y", 30 * math.sin((t - 61) * 1.5)) @ Sc(s)
         if g > .01: compass_shadow(r, M, an, alpha=.30 * cl(g), ring=0); compass(r, M, an, ring=0, mer=0, glow=.10, light=True)
     if 58 < t < G0 + .6:
-        if not v: [line(r, T(-2.62, .44 - .62 * j, .2), s_, .56, t, 58.35 + .12 * j, G0, align=-1, col=INK, stagger=.016, dur=.55, track=-.03, out=.2) for j, s_ in enumerate(("YOUR", "ENTIRE", "WORLD."))]
+        if not v: [line(r, T(-2.50, .42 - .59 * j, .2), s_, .53, t, 58.35 + .12 * j, G0, align=-1, col=INK, stagger=.016, dur=.55, track=-.03, out=.2) for j, s_ in enumerate(("YOUR", "ENTIRE", "WORLD."))]
         else: [line(r, T(0, -1.25 - .56 * j, .2), s_, .46, t, (59.9 if G0 > 60 else 58.35) + .10 * j, G0, col=INK, stagger=.016, dur=.55, track=-.03, out=.2) for j, s_ in enumerate(("YOUR ENTIRE", "WORLD."))]
     return post(ca=.012 * math.exp(-q * 5))
 def _slerp(A, B, u):
