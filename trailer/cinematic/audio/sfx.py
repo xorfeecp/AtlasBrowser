@@ -77,6 +77,7 @@ P("balanced_in", whoosh(.8, 200, 3200, .8, 81), 37.35, .42, wet=.2); P("balanced
 for i, t in enumerate((38.5, 39.0, 39.5, 40.0)): P(f"module_{i%2}", popup(2 + i % 2), t - .03, .26, (-1) ** i * .45, .25)
 P("premium_in", whoosh(1.0, 140, 4200, .86, 83, .8, .9), 41.15, .60, wet=.2); P("premium_steel", metal(330, 1.8, 35, 1.0, 20), 42.0, .30, wet=.5)
 for i in range(4): P(f"premium_panel_{i%3}", lock(20 + i % 3, .9), 42.0 + .25 * (i + 1), .34, (-1) ** i * .5, .22)
+for i, t in enumerate(PREMIUM): P(f"look_turn_{i%2}", whoosh(.40, 320, 4600, .62, 120 + i % 2, 1.0, .5), t - .22, .46, (-1) ** i * .4, .15); P(f"look_lock_{i%2}", lock(26 + i % 2, 1.1), t + .10, .40, wet=.2)
 # ---- details
 for i, (k, t) in enumerate(DETAILS):
     if k in ("light", "dark"): P(f"switch_{k}", toggle(k == "light"), t, .72, wet=.2); P("switch_wipe", whoosh(.24, 700, 5200, .45, 90, 1.0, .2), t - .06, .30, (-1) ** i * .5)

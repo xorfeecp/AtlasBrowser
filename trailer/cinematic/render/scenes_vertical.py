@@ -9,6 +9,7 @@ def modes(r, t):
     """one tall window that turns over once per mode"""
     S.lit(r); i = 0 if t < 43 else 1 if t < 44 else 2; e, w, t0, t1, L = MODES[i]; q = t - t0; n = sum(snap(t, b, .36, .15) for b in (43.0, 44.0)); r.camera((.5 * math.sin((t - 42) * 1.3), .05, 7.3 - .16 * q), (0, 0, 0), 32, roll=2.5 * math.sin((t - 42) * 1.7) + 24 * math.exp(-(t - 42) * 4), focus=7.2, aperture=.012); white(r); st = Stack(r)
     a = n * 360 + 190 * math.exp(-(t - 42) * 4.2) + 200 * inE(seg(t, 45.65, 46.0), 3); ex = inE(seg(t, 45.65, 46.0), 3); j = 0 if n < .5 else 1 if n < 1.5 else 2; k = f"{MODES[j][0]}-tall-{MODES[j][1]}-light"; hop = math.sin(math.pi * (n % 1)) if 0 < n % 1 < 1 else 0
+    n2 = [snap(t, b, .36, .14) for b in C.PREMIUM[1:]]; hop += sum(math.sin(math.pi * u) for u in n2); a += 360 * (n2[0] - n2[1])
     M = T(0, .52, .5 * hop) @ R("y", a + 6 * math.sin((t - 42) * 1.1)) @ R("x", 12 * hop) @ Sc(.92 * (1 - .9 * ex)); st.add(M, lambda: window(r, M, k, gloss=.3, full=True, shadow=.36, sig=.2))
     if i == 2:
         for m, (kk, x, y, s) in enumerate((("premium-set-appearance-light", -.42, 1.38, .60), ("premium-pop-media-light", .48, .62, 1.15), ("premium-pop-extensions-light", -.50, -.12, .92))):

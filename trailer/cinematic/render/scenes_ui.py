@@ -221,7 +221,7 @@ def balanced(r, t):
             r.panel(M @ T(c[0], c[1], .0006), (b[2] * U + .02, b[3] * U + .02), tex(r, k, True), ((b[0] - 5) / 1440, (b[1] + b[3] / 2) / 900, 2 / 1440, 2 / 900), rad * U)
             r.shadow(M @ T(c[0] + .02, c[1] - .10 * zz / .4, .001), (b[2] * U, b[3] * U), .03 + .13 * abs(zz), .04, .30, SHD); r.panel(L @ T(0, 0, -.001), (b[2] * U + .012, b[3] * U + .012), radius=rad * U + .006, tint=tuple(CH_L * 1.0), edge=.004, edge_col=(.75, .7, .9)); r.panel(L, (b[2] * U, b[3] * U), tex(r, k, True), (b[0] / 1440, b[1] / 900, b[2] / 1440, b[3] / 900), rad * U, gloss=.4)
         st.add(L, d)
-    st.flush(); label(r, T(0, 1.50, .1), "Atlas Balanced", t, 38.35, 41.6); line(r, T(0, 1.02, .1), "MORE CONTROL.", .37, t, 38.75, 41.6, col=INK, stagger=.018, dur=.7, out=.2, track=-.03); return post()
+    st.flush(); label(r, T(0, 1.42, .1), "Atlas Balanced", t, 38.35, 41.6); line(r, T(0, 1.02, .1), "MORE CONTROL.", .37, t, 38.75, 41.6, col=INK, stagger=.018, dur=.7, out=.2, track=-.03); return post()
 def vis(k): w, h = size(k); return (w, h * .478) if "-diag-" in k else (w, h)
 def whole(r, L, k, full=False, **kw):
     """a floating panel; Diagnostics is framed on its two memory graphs (the other two only show how busy the build machine was)"""
@@ -229,14 +229,16 @@ def whole(r, L, k, full=False, **kw):
         W, H = LAY[k]["size"]; q = 16; r.panel(L, ((W - 2 * q) * U, (H * .478 - q) * U), tex(r, k, full), (q / W, q / H, 1 - 2 * q / W, .478 - q / H), 10 * U, **kw)
     else: r.panel(L, size(k), tex(r, k, full), **kw)
 ORB = [("premium-set-appearance-light", .86), ("premium-pop-media-light", 1.7), ("premium-set-shortcuts-light", .86), ("premium-pop-extensions-light", 1.45)]
+LOOKS = ["premium-win-newtab-light", "premium-preset-sunset-light", "premium-preset-aurora-light", "premium-preset-sage-light"]
 def premium(r, t):
     """everything the mode adds is thrown out of the window and caught in a slow orbit around it"""
     v = r.asp < 1; q = t - 42; lit(r); D = (mix(2.4, 5.7, outE(q / 1.4, 5)) - .10 * max(0, q - 1)) * (1 if not v else 1.7); ex = inE(seg(t, 45.62, 46.0), 3.4); sp = 24 * math.sin(q * .8 - 1.1) + 300 * ex; r.camera((-.5 + .25 * q, .55 - .1 * q, D), (0, -.12, 0), 34, roll=-22 * math.exp(-q * 3) + 2 - q * .8, focus=D, aperture=.016); white(r); st = Stack(r)
-    M = T(0, .34, 0) @ R("y", 16 * math.sin(q * .8 - .6) + 200 * math.exp(-q * 3.6) + 200 * ex) @ Sc(.86 * (1 - .9 * ex)); st.add(M, lambda: window(r, M, "premium-win-newtab-light", gloss=.4, shadow=.34, full=True, sig=.2))
+    M = T(0, .34, 0) @ R("y", 16 * math.sin(q * .8 - .6) + 200 * math.exp(-q * 3.6) + 200 * ex) @ Sc(.86 * (1 - .9 * ex)); nb = [snap(t, b, .36, .14) for b in C.PREMIUM]; k0 = LOOKS[sum(u > .5 for u in nb)]; kick = sum(math.sin(math.pi * u) for u in nb)      # a whole turn and a new look on every beat
+    M = M @ T(0, 0, .5 * kick) @ R("y", 360 * nb[0]) @ R("x", 360 * nb[1]) @ R("y", -360 * nb[2]); st.add(M, lambda: window(r, M, k0, gloss=.4, shadow=.34, full=True, sig=.2))
     for i, (k, s) in enumerate(ORB):
         t0 = 42.25 + i * .25; g = spring(t - t0 + .08, 1.9, .58)
         if t < t0 - .08: continue
-        an = math.radians((-76, 72, 116, -122)[i] + sp); rad = mix(.2, 2.25 if not v else 1.25, g) * (1 - .8 * ex); x, y, z = rad * math.sin(an), .34 + (.30, -.26, .22, -.28)[i] * g, rad * math.cos(an) * (.62 if not v else 1.2)
+        an = math.radians((-76, 72, 116, -122)[i] + sp); rad = mix(.2, 2.25 if not v else 1.25, g) * (1 + .16 * kick) * (1 - .8 * ex); x, y, z = rad * math.sin(an), .34 + (.30, -.26, .22, -.28)[i] * g, rad * math.cos(an) * (.62 if not v else 1.2)
         L = T(x, y, z) @ R("y", 26 * math.sin(an) + 180 * (1 - cl(g))) @ Sc(.62 * s * cl(.4 + .6 * g) * (1 - .8 * ex)); w, h = vis(k); al = smooth((t - t0 + .08) / .12); fg = mix(1, .55, smooth(-z / 1.6))
         def d(L=L, k=k, w=w, h=h, al=al, fg=fg): r.shadow(L @ T(0, -.08, -.03), (w * .94, h * .94), .14, .05, .34 * al, SHD); whole(r, L, k, True, alpha=al)
         st.add(L, d)
