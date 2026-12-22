@@ -53,6 +53,8 @@ for ed in ("balanced", "minimal", "premium"):
     for k in idx:
         if k.startswith(("page-", "_")): continue
         if ed != "balanced" and k.startswith(("pal-", "preset-atlas", "setup")): continue
+        if os.environ.get("ONLY") and not re.search(os.environ["ONLY"], k): continue      # redo a few pictures without touching the rest
         jobs.append((ed, k, idx))
 with ThreadPoolExecutor(4) as ex: list(ex.map(job, jobs))
+if os.environ.get("ONLY") and os.path.exists(f"{out}/layout.json"): L = {**json.load(open(f"{out}/layout.json")), **L}
 json.dump(L, open(f"{out}/layout.json", "w")); print(len(L), "textures")

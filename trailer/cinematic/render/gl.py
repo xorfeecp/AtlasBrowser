@@ -21,8 +21,8 @@ def lin(c):
 ENV = """
 const int NL=7; uniform vec4 Ld[NL]; uniform vec4 Lu[NL]; uniform vec4 Lc[NL]; uniform vec3 envAmb; uniform vec3 envAmb2;
 vec3 env(vec3 d,float rough){ vec3 c=mix(envAmb2,envAmb,smoothstep(-.6,.8,d.y));
- for(int i=0;i<NL;i++){ if(Lc[i].w<=0.) continue; vec3 n=Ld[i].xyz,u=Lu[i].xyz,v=cross(n,u); float k=dot(d,n); if(k<=0.02) continue; vec2 p=vec2(dot(d,u),dot(d,v))/k; vec2 h=vec2(Ld[i].w,Lu[i].w);
-  float s=.03+rough*1.1; vec2 a=smoothstep(-h-s,-h+s,p)*(1.-smoothstep(h-s,h+s,p)); float nrm=1./(1.+rough*1.6/(h.x+h.y+.1)); c+=Lc[i].rgb*Lc[i].w*a.x*a.y*nrm; } return c; }
+ for(int i=0;i<NL;i++){ if(Lc[i].w<=0.) continue; /* negative colours are black flags: they carve dark lines into chrome on white */ vec3 n=Ld[i].xyz,u=Lu[i].xyz,v=cross(n,u); float k=dot(d,n); if(k<=0.02) continue; vec2 p=vec2(dot(d,u),dot(d,v))/k; vec2 h=vec2(Ld[i].w,Lu[i].w);
+  float s=.03+rough*1.1; vec2 a=smoothstep(-h-s,-h+s,p)*(1.-smoothstep(h-s,h+s,p)); float nrm=1./(1.+rough*1.6/(h.x+h.y+.1)); c+=Lc[i].rgb*Lc[i].w*a.x*a.y*nrm; } return max(c,vec3(0)); }
 """
 VS = """#version 330
 uniform mat4 VP; uniform mat4 M; in vec2 p; out vec2 uv; out vec3 wp; out vec2 lp; uniform vec2 size;
@@ -63,12 +63,12 @@ FS_COPY = "#version 330\nin vec2 uv; out vec4 o; uniform sampler2D tex; uniform 
 FS_DOWN = """#version 330
 in vec2 uv; out vec4 o; uniform sampler2D tex; uniform vec2 px; uniform float th; void main(){ vec3 c=vec3(0); float w=0.; for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){ float g=exp(-float(i*i+j*j)*.35); vec3 s=texture(tex,uv+px*vec2(i,j)).rgb; if(!(s.r+s.g+s.b<1e7)) s=vec3(0); if(th>0.){ float l=max(max(s.r,s.g),s.b); s*=smoothstep(th,th*2.2,l); s=min(s,vec3(24.)); } c+=s*g; w+=g; } o=vec4(c/w,1); }"""
 FS_POST = """#version 330
-in vec2 uv; out vec4 o; uniform sampler2D img; uniform sampler2D b0; uniform sampler2D b1; uniform sampler2D b2; uniform sampler2D b3; uniform sampler2D b4; uniform float bloom; uniform float vig; uniform float grain; uniform float seed; uniform float fade; uniform float asp; uniform vec3 flash; uniform float ca; uniform float sat;
+in vec2 uv; out vec4 o; uniform sampler2D img; uniform sampler2D b0; uniform sampler2D b1; uniform sampler2D b2; uniform sampler2D b3; uniform sampler2D b4; uniform float bloom; uniform float vig; uniform float grain; uniform float seed; uniform float fade; uniform float asp; uniform vec3 flash; uniform float ca; uniform float sat; uniform float knee;
 float h(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031+seed); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 void main(){ vec2 d=uv-.5; vec3 c=texture(img,uv).rgb; if(ca>0.){ c.r=texture(img,uv+d*ca).r; c.b=texture(img,uv-d*ca).b; }
  vec3 b=texture(b0,uv).rgb*.30+texture(b1,uv).rgb*.26+texture(b2,uv).rgb*.20+texture(b3,uv).rgb*.14+texture(b4,uv).rgb*.10; c+=b*bloom; c+=flash; float l=dot(c,vec3(.2126,.7152,.0722)); c=max(mix(vec3(l),c,sat),0.);
  c*=1.-vig*smoothstep(.25,1.05,length(d*vec2(asp,1.)/max(asp,1.)*1.55)); c*=fade;
- vec3 x=max(c-.80,0.); c=min(c,.80)+.20*(1.-exp(-x/.20*.8)); c=clamp(c,0.,1.); vec3 s=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
+ float kr=1.-knee; vec3 x=max(c-knee,0.); c=min(c,knee)+kr*(1.-exp(-x/kr*.8)); c=clamp(c,0.,1.); vec3 s=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
  float n=h(gl_FragCoord.xy)+h(gl_FragCoord.xy+71.7)-1.; s+=n*(grain*(1.-.6*l)+.5/255.); o=vec4(s,1); }"""
 
 class Renderer:
@@ -96,7 +96,7 @@ class Renderer:
         if "envAmb" in p: p["envAmb"].value = tuple(map(float, s.amb)); p["envAmb2"].value = tuple(map(float, s.amb2))
     def camera(s, eye, at, fov=32, up=(0, 1, 0), roll=0, focus=None, aperture=0.0, shift=(0, 0)):
         """focus: distance or point that stays sharp; aperture: lens radius in world units"""
-        eye, at = np.asarray(eye, float), np.asarray(at, float); V = look(eye, at, up, roll); r, u, f = V[0, :3], V[1, :3], -V[2, :3]; P = persp(fov, s.asp)
+        eye, at = np.asarray(eye, float), np.asarray(at, float); V = s.V0 = look(eye, at, up, roll); r, u, f = V[0, :3], V[1, :3], -V[2, :3]; P = persp(fov, s.asp)
         if aperture:
             fd = float(np.dot(np.subtract(focus, eye), f)) if focus is not None and not np.isscalar(focus) else (focus or float(np.linalg.norm(at - eye))); o = (r * s.lens[0] + u * s.lens[1]) * aperture
             t = math.tan(math.radians(fov) / 2) * fd; P[0, 2] = -(np.dot(o, r)) / (t * s.asp); P[1, 2] = -(np.dot(o, u)) / t; eye = eye + o; V = V.copy(); V[:3, 3] = -V[:3, :3] @ eye
@@ -161,5 +161,5 @@ class Renderer:
         for k, (tx, fb) in enumerate(s.bl): fb.use(); src.use(0); s._set(s.p["down"], px=(1.0 / src.width, 1.0 / src.height), th=post.get("threshold", 1.0) if k == 0 else 0.0); s.q["down"].render(moderngl.TRIANGLE_STRIP); src = tx
         s.out.use(); p = s.p["post"]; s.comp.use(0)
         for k in range(5): s.bl[k][0].use(k + 1); p[f"b{k}"].value = k + 1
-        p["img"].value = 0; s._set(p, bloom=post.get("bloom", .8), vig=post.get("vig", .25), grain=post.get("grain", .008), seed=float((seed * .1373) % 1), fade=post.get("fade", 1.0), asp=s.asp, flash=post.get("flash", (0, 0, 0)), ca=post.get("ca", 0.0), sat=post.get("sat", 1.0)); s.q["post"].render(moderngl.TRIANGLE_STRIP); s.ctx.enable(moderngl.BLEND)
+        p["img"].value = 0; s._set(p, bloom=post.get("bloom", .8), vig=post.get("vig", .25), grain=post.get("grain", .008), seed=float((seed * .1373) % 1), fade=post.get("fade", 1.0), asp=s.asp, flash=post.get("flash", (0, 0, 0)), ca=post.get("ca", 0.0), sat=post.get("sat", 1.0), knee=post.get("knee", .80)); s.q["post"].render(moderngl.TRIANGLE_STRIP); s.ctx.enable(moderngl.BLEND)
         return np.frombuffer(s.out.read(components=3, alignment=1), "u1").reshape(s.H, s.W, 3)[::-1]

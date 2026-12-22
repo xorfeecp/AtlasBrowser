@@ -1,6 +1,7 @@
 """Easing, typography and shared looks."""
 import math, json, os, sys, numpy as np
 from gl import *; import mark
+from PIL import ImageFilter
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "audio")); from score import needle_ticks, T as BARS
 cl = lambda x, a=0.0, b=1.0: max(a, min(b, x))
 seg = lambda t, a, b: cl((t - a) / (b - a)) if b > a else float(t >= a)
@@ -37,11 +38,35 @@ def plain(r, M, text, em, font=MED, track=-.01, col=WHITE, alpha=1.0, align=0.0)
 def studio_dark(k=1.0, tilt=0.0):
     c, s = math.cos(tilt), math.sin(tilt); rot = lambda v: (v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c)
     return [(rot((-.5, .75, .6)), (1, 0, 0), .9, .28, (1, .98, 1), 4.6 * k), (rot((.9, .1, .5)), (0, 1, 0), .9, .16, (.84, .80, 1), 3.6 * k), (rot((-1, -.1, .15)), (0, 1, 0), 1.2, .22, (.55, .38, 1), 4.2 * k), ((.1, -.9, .5), (1, 0, 0), 1.3, .12, (.5, .42, .9), 1.4 * k), (rot((0, .25, 1)), (1, 0, 0), .5, .05, (1, 1, 1), 1.0 * k)]
+def studio_white(k=1.0, tilt=0.0):
+    """white cyclorama: bright everywhere, with narrow black flags that draw the edges of metal"""
+    c, s = math.cos(tilt), math.sin(tilt); rot = lambda v: (v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c); B = (-1, -1, -.94)
+    return [(rot((-.6, .7, .6)), (1, 0, 0), .8, .30, (1, 1, 1), 1.6 * k), (rot((.95, .25, .5)), (0, 1, 0), 1.0, .22, B, .75), (rot((-1, -.1, .35)), (0, 1, 0), 1.2, .20, B, .72), (rot((.15, -.8, .6)), (1, 0, 0), 1.2, .20, B, .70), (rot((.2, .95, .25)), (1, 0, 0), 1.3, .12, B, .5), (rot((.05, .1, 1)), (1, 0, 0), .7, .07, (1, 1, 1), .9 * k)]
+AMB_W = ((.80, .80, .83), (.46, .45, .52))
+SHD = (.070, .050, .150)                                                 # shadows on white lean violet
+def white(r, k=1.0, tint=0.0):
+    """the room of the whole film: clean white, a breath of cool grey towards the floor"""
+    a, b = (.925, .925, .935), (.835, .83, .865); r.bg(tuple(mix(x, y, tint) * k for x, y in zip(a, (.90, .87, .97))), tuple(mix(x, y, tint) * k for x, y in zip(b, (.78, .72, .93))), (r.asp * .5, .62, .75 * max(r.asp, 1) / 1.78, .6), (.05 * k, .05 * k, .05 * k))
+def post(**k): return {**dict(bloom=.04, threshold=1.2, knee=.93, grain=.0035, vig=.045), **k}
+def _soft(r, key, paint, blur):
+    if key not in r.tex:
+        im = Image.new("L", (512, 512), 0); paint(ImageDraw.Draw(im)); im = im.filter(ImageFilter.GaussianBlur(blur)); w = Image.new("RGBA", im.size, (255, 255, 255, 0)); w.putalpha(im); r.texture(key, w, srgb=False)
+    return r.tex[key]
+def compass_shadow(r, M, needle, drop=(.10, -.22, -.5), alpha=.30, blur=16, ring=1.0, need=1.0):
+    """soft shadow of the mark on the wall behind it (512 px = 3.2 units)"""
+    P = T(*drop) @ M; P[:3, 2] = (0, 0, 1); q = 160; e = lambda d, a, b, w: d.ellipse((256 - a * q, 256 - b * q, 256 + a * q, 256 + b * q), outline=255, width=w)
+    if ring > 0: r.panel(P, (3.2, 3.2), _soft(r, f"sh-ring{blur}", lambda d: (e(d, 1.08, 1.08, 30), d.arc((256 - .66 * q, 256 - q, 256 + .66 * q, 256 + q), -90, 90, 200, 14)), blur), alpha=alpha * ring, tint=SHD)
+    if need > 0: r.panel(P @ R("z", needle), (3.2, 3.2), _soft(r, f"sh-needle{blur}", lambda d: d.polygon([(256 - .25 * q, 256), (256, 256 - .75 * q), (256 + .25 * q, 256), (256, 256 + .65 * q)], 235), blur), alpha=alpha * need, tint=SHD)
+def hud(r, x, y, d):
+    """a place fixed to the lens: x, y in units at distance d"""
+    return np.linalg.inv(r.V0) @ T(x, y, -d)
+def disc(r, M, rad, col, alpha=1.0): r.panel(M, (2 * rad, 2 * rad), radius=rad, tint=tuple(col), alpha=alpha)
 def studio_light(k=1.0): return [((-.4, .9, .5), (1, 0, 0), 1.4, .6, (1, 1, 1), 1.5 * k), ((1, .2, .4), (0, 1, 0), 1.0, .4, (.96, .95, 1), 1.2 * k), ((-1, .1, .3), (0, 1, 0), 1.0, .3, (.9, .87, 1), 1.1 * k), ((0, 0, 1), (1, 0, 0), 1.0, .08, (1, 1, 1), .8 * k)]
-def compass(r, M, needle=mark.HEADING, ring_pulse=(0, .06, 0, 1), mer_pulse=(0, .1, 0, 1), glow=.35, ring=1.0, mer=1.0, north=1.0, south=1.0, draw_ring=9.0, draw_mer=9.0, occ=1.0, light=False, bright=1.0):
-    pc = tuple(VI * 1.0 + VL * .12); steel = (.52, .50, .56) if not light else (.16, .15, .20); dark = (.24, .22, .30) if not light else (.30, .28, .36)
+def compass(r, M, needle=mark.HEADING, ring_pulse=(0, .06, 0, 1), mer_pulse=(0, .1, 0, 1), glow=.35, inv=0.0, ring=1.0, mer=1.0, north=1.0, south=1.0, draw_ring=9.0, draw_mer=9.0, occ=1.0, light=False, bright=1.0):
+    pc = tuple(VI * 1.0 + VL * .12); steel = (.52, .50, .56) if not light else mixv((.070, .064, .098), (.93, .92, .97), inv); dark = (.24, .22, .30) if not light else mixv((.30, .28, .37), (.70, .62, .92), inv)
+    if light: occ = occ * mix(.60, 1.0, inv)
     if ring > 0: r.draw("ring", M, base=steel, rough=.22, pulse=ring_pulse, pulse_col=pc, coat=.5, draw=draw_ring, alpha=ring, occ=occ * bright)
     if mer > 0: r.draw("meridian", M, base=dark, rough=.28, coat=.35, pulse=mer_pulse, pulse_col=pc, draw=draw_mer, alpha=mer, occ=occ * bright)
     N = M @ T(0, 0, .015) @ R("z", needle)
-    if south > 0: r.draw("south", N, base=(.62, .60, .66) if not light else (.2, .19, .25), rough=.2, coat=.5, alpha=south, occ=occ * bright)
-    if north > 0: r.draw("north", N, base=tuple(VI * 1.15 + .015), metal=.6, rough=.27, coat=.9, emis=tuple(VI * glow), alpha=north, occ=max(occ, .6) * bright)
+    if south > 0: r.draw("south", N, base=(.62, .60, .66) if not light else steel, rough=.2, coat=.5, alpha=south, occ=occ * bright)
+    if north > 0: r.draw("north", N, base=mixv(tuple(VI * 1.15 + .015), (.98, .97, 1), inv), metal=mix(.6, .2, inv), rough=.27, coat=.9, emis=mixv(tuple(VI * glow), (.25, .25, .25), inv), alpha=north, occ=max(occ, 1.0 if light else .6) * bright)

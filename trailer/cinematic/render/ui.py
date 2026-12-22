@@ -1,6 +1,6 @@
 """Real Atlas windows as pieces in space. One world unit = 450 logical pixels, so a 1440x900 window is 3.2 x 2.0."""
 import json, os; from kit import *
-UI = os.environ.get("ATLAS_UI", "/home/claude/work/ui"); LAY = json.load(open(UI + "/layout.json")); U = 1 / 450; R0 = 10 * U
+UI = os.environ.get("ATLAS_UI", "/home/claude/work/ui4"); LAY = json.load(open(UI + "/layout.json")); U = 1 / 450; R0 = 10 * U
 CH_L, CH_D = lin("#F6F5FA"), lin("#12121E")
 def tex(r, k, full=False):
     if full == "s":
@@ -27,8 +27,18 @@ def quad(r, M, k, rect=None, z=0.0, radius=0.0, alpha=1.0, bright=1.0, gloss=.5,
     r.panel(L, (w * U, h * U), tex(r, k, full), (x / W, y / H, w / W, h / H), radius, alpha, bright, gloss, rough, edge, edge_col, tint, wipe, shade, rad4); return L
 def window(r, M, k, alpha=1.0, light=None, shadow=.5, gloss=.55, full=False, bright=1.0, edge=None, wipe=None, rim=None, sig=.16, shade=0.0, rough=.2):
     light = k.endswith("light") if light is None else light; w, h = size(k)
-    if shadow: r.shadow(M @ T(0, -.10, -.02), (w * .98, h * .98), sig, .06, shadow * alpha, (.05, .035, .10) if light else (0, 0, 0))
+    if float(np.dot(M[:3, 2], r.eye - M[:3, 3])) < 0:                    # seen from behind: a plain white back with the mark on it
+        if shadow: r.shadow(M @ T(0, -.10, .02), (w * .98, h * .98), sig, .06, shadow * alpha, SHD)
+        B = M @ R("y", 180); r.panel(B, (w, h), radius=R0, tint=(.94, .94, .96) if light else (.022, .021, .032), alpha=alpha, gloss=.5, rough=.25, edge=.008, edge_col=(.5, .48, .6)); r.panel(B @ T(0, 0, .002), (h * .30, h * .30), back_mark(r), tint=tuple(VI) if light else tuple(VL), alpha=alpha); return
+    if shadow: r.shadow(M @ T(0, -.10, -.02), (w * .98, h * .98), sig, .06, shadow * alpha, SHD if light else (0, 0, 0))
     quad(r, M, k, None, 0, R0, alpha, bright, gloss, rough, edge if edge is not None else .006, rim if rim is not None else ((.5, .48, .6) if light else (.42, .38, .62)), full, wipe, shade=shade)
+def back_mark(r):
+    if "back-mark" not in r.tex:
+        n = 1024; im = Image.new("L", (n, n), 0); d = ImageDraw.Draw(im); k = n / 24; c = n / 2; w = int(1.75 * k); a = 8.6 * k + w / 2
+        d.ellipse((c - a, c - a, c + a, c + a), outline=255, width=w); d.arc((c - 5.2 * k, c - 8.6 * k, c + 5.2 * k, c + 8.6 * k), -90, 90, 115, int(w * .75))
+        rt = lambda x, y: (c + (x * math.cos(math.radians(40)) - y * math.sin(math.radians(40))) * k, c + (x * math.sin(math.radians(40)) + y * math.cos(math.radians(40))) * k)
+        d.polygon([rt(0, -6.4), rt(2.1, 0), rt(-2.1, 0)], 255); d.line([rt(1.6, 0), rt(0, 5.6), rt(-1.6, 0)], 255, int(w * .7), "curve"); w_ = Image.new("RGBA", (n, n), (255, 255, 255, 0)); w_.putalpha(im); r.texture("back-mark", w_.resize((512, 512), Image.LANCZOS), srgb=False)
+    return r.tex["back-mark"]
 def cam(t, keys):
     """keys: [(time, eye, at, fov, roll, focus distance or None, aperture)] - smooth motion through every key"""
     n = len(keys); K = [np.array([*k[1], *k[2], k[3], k[4] if len(k) > 4 else 0], float) for k in keys]; ts = [k[0] for k in keys]

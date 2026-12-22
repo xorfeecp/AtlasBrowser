@@ -9,7 +9,7 @@ def boost(t):
     if name == "vertical": t = scenes_vertical.source(t)[1]
     return max([m for a, b, m in BOOST if a <= t < b] or [1])
 def samples(t):
-    x, y = [r.frame(fn, t + s * .25 / 60, samples=1, shutter=0, seed=0)[::12, ::12].astype(float) for s in (-1, 1)]; a = np.abs(x - y).max(2); d, e = np.percentile(a, 90), np.percentile(a, 99.3); return int(np.clip((12 + max(d * 1.1, e * .11)) * q, 12, 40))
+    x, y = [r.frame(fn, t + s * .25 / 60, samples=1, shutter=0, seed=0)[::12, ::12].astype(float) for s in (-1, 1)]; a = np.abs(x - y).max(2); d, e = np.percentile(a, 90), np.percentile(a, 99.3); return int(np.clip((12 + max(d * 1.1, e * .11)) * q, 12, 56))
 f0, f1 = round(a * FPS), round(b * FPS); p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{r.W}x{r.H}", "-r", str(FPS), "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv444p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "8" if scale == 1 else "18", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-threads", "2", out], stdin=subprocess.PIPE); T0 = time.time(); tot = 0
 for f in range(f0, f1):
     t = f / FPS; n = round(samples(t) * boost(t)) if q > 0 else 6; tot += n; p.stdin.write(r.frame(fn, t, fps=FPS, samples=n, seed=f).tobytes())
