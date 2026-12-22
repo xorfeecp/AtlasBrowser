@@ -113,7 +113,7 @@ public:
         Bookmark = 0xE8A4, History = 0xE81C, Swap = 0xE8AB, Fullscreen = 0xE740, Link = 0xE71B,
         Sparkle = 0xE945 + 0x100, Key = 0xE8D7, Qr = 0xED14, Undo = 0xE7A7, Keyboard = 0xE765, Leaf = 0xEC0A,
         ZoomIn = 0xE8A3, ZoomOut = 0xE71F, Translate = 0xF2B7, Layers = 0xF2B8, Command = 0xF2B9,
-        Sun = 0xF300, Monitor = 0xF301, Crown = 0xF302, Grid = 0xF303, Bell = 0xF304, User = 0xF305, Trash = 0xF306, Tag = 0xF307, Note = 0xF308, Clock = 0xF309, Activity = 0xF30A, Swatch = 0xF30B, Info = 0xF30C, CheckSquare = 0xF30D, Inbox = 0xF30E, Database = 0xF30F, Image = 0xF310, Reset = 0xF311, Timer = 0xF312, Collection = 0xF313, Cpu = 0xF314, Filter = 0xF315
+        Sun = 0xF300, Monitor = 0xF301, Crown = 0xF302, Grid = 0xF303, Bell = 0xF304, User = 0xF305, Trash = 0xF306, Tag = 0xF307, Note = 0xF308, Clock = 0xF309, Activity = 0xF30A, Swatch = 0xF30B, Info = 0xF30C, CheckSquare = 0xF30D, Inbox = 0xF30E, Database = 0xF30F, Image = 0xF310, Reset = 0xF311, Timer = 0xF312, Collection = 0xF313, Cpu = 0xF314, Filter = 0xF315, Music = 0xF316, Repeat = 0xF317, SkipBack = 0xF318, SkipForward = 0xF319, MoreVertical = 0xF31A, AudioLines = 0xF31B
     };
     // Lucide SVG icons (1.75 stroke on a 24px grid) rendered by SvgIconFactory / QSvgRenderer.
     QIcon glyph(Glyph g, int px = 16, QColor color = {}) const;   // cached per (glyph, size, colour, theme)

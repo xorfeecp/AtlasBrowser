@@ -59,8 +59,11 @@ void AdaptivePerformance::sampleNow() {
     pmc.cb = sizeof pmc;
     if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc))
         s.atlasMb = pmc.PrivateUsage / (1024 * 1024);
-    const quint64 total = Engine::instance()->memoryUsageBytes() / (1024 * 1024);   // includes this process
-    s.engineMb = total > s.atlasMb ? total - s.atlasMb : 0;
+    const auto mem = Engine::instance()->memoryBreakdown();         // one pass over the engine's processes
+    s.pagesMb = mem.pagesBytes / (1024 * 1024);
+    s.engineCoreMb = mem.engineBytes / (1024 * 1024);
+    s.pageProcesses = mem.pageProcesses;
+    s.engineMb = s.pagesMb + s.engineCoreMb;
 
     quint64 cpu = 0;
     for (DWORD pid : Engine::instance()->processIds()) {

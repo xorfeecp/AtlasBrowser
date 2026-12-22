@@ -3,7 +3,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
-#include <QToolButton>
+#include <QAbstractButton>
 #include <functional>
 
 class QLabel;
@@ -29,13 +29,13 @@ public:
     struct Session {
         QPointer<BrowserTab> tab;
         QString title, artist, site, artwork;
-        bool playing = false, canNext = false, canPrev = false, muted = false;
+        bool playing = false, canNext = false, canPrev = false, muted = false, loop = false;
         double position = 0, duration = -1, volume = 1;
         qint64 lastPlayed = 0;
     };
 
     explicit MediaController(QWidget* window);
-    QToolButton* button() const { return m_button; }
+    QAbstractButton* button() const;
 
     void onState(BrowserTab* tab, const QJsonObject& state);   // "media" web message from the page
     void onAudio(BrowserTab* tab, bool audible);                // WebView2 IsDocumentPlayingAudio
@@ -55,9 +55,11 @@ public:
     void seek(double seconds, BrowserTab* tab = nullptr);
     void setVolume(double v, BrowserTab* tab = nullptr);
     void setMuted(bool on, BrowserTab* tab = nullptr);
+    void setLoop(bool on, BrowserTab* tab = nullptr);
 
     void openPopover(QWidget* anchor);                          // anchor: the button, or the overflow menu button
     std::function<QRect()> windowRect;                          // keep the popover inside this (global) rectangle
+    std::function<QString(BrowserTab*)> describeTab;            // "This tab", "Tab 3", "Work · Tab 2"
     static bool enabledByUser();                                // Settings: "Media controls in the toolbar"
     QWidget* popover() const;                                   // for the CI smoke test
 
@@ -71,7 +73,7 @@ private:
     void query(BrowserTab* tab);
     void updateButton();
     QWidget* m_window;
-    QToolButton* m_button;
+    class ToolbarPill* m_button;
     QHash<BrowserTab*, Session> m_sessions;
     QPointer<BrowserTab> m_selected;
     QPointer<MediaPopover> m_popover;

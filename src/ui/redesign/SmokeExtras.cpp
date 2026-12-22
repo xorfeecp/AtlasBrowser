@@ -8,6 +8,7 @@
 #include "ui/redesign/MediaController.h"
 #include "ui/redesign/ResourceIndicator.h"
 #include <QApplication>
+#include <QMenu>
 #include <QDir>
 #include <QFile>
 #include <QScreen>
@@ -76,6 +77,33 @@ void MainWindow::smokeToolbar(const SmokeCheck& check, const QString& shots, con
     for (int w : {1600, 1280, 1024, 860, 760}) {
         resize(w, 760);
         probe(QStringLiteral("%1 px").arg(w));
+    }
+    // ⋮ menu at the narrowest width: everything that didn't fit must be listed there.
+    {
+        QStringList listed;
+        QTimer::singleShot(500, this, [&listed, shots, tag] {
+            if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+                for (QAction* a : menu->actions()) if (!a->isSeparator()) listed << a->text();
+                shot(menu, shots, tag + "-toolbar-more-menu");
+                menu->close();
+            }
+        });
+        openToolbarOverflow();
+        QStringList missing;
+        for (int i : m_tbOverflow) if (!m_tb[i].label.isEmpty() && !listed.join('|').contains(m_tb[i].label.left(3))) missing << m_tb[i].label;
+        check("toolbar: ⋮ menu lists what doesn't fit", !listed.isEmpty() && missing.isEmpty(),
+              QStringLiteral("menu: %1%2").arg(listed.join(", "), missing.isEmpty() ? QString() : QStringLiteral(" | missing: ") + missing.join(", ")));
+    }
+    resize(1280, 800);
+    settle();
+    if (m_ramInd && m_ramInd->isVisible()) {
+        m_ramInd->openDetails(m_ramInd);
+        settle();
+        if (auto* pop = QApplication::activePopupWidget()) {
+            shot(pop, shots, tag + "-ram-details");
+            check("toolbar: RAM details open", pop->isVisible(), m_ramInd->summary());
+            pop->close();
+        }
     }
     resize(1024, 760);
     const bool rail = m_rail, drawer = m_drawer, top = m_topTabsMode;

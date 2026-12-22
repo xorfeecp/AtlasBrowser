@@ -1857,6 +1857,7 @@ void MainWindow::setRail(bool on) {
 void MainWindow::placeMedia() {
     // The media controller is a toolbar button in every layout (no sidebar card, nothing under the tabs);
     // the toolbar decides what fits.
+    updateResourceIndicator();
     relayoutHeader();
 }
 

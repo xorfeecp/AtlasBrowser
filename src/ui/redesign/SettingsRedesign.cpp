@@ -15,6 +15,7 @@
 #include "ui/SettingsParts.h"
 #include "ui/Theme.h"
 #include "ui/design/Components.h"
+#include "ui/redesign/ToolbarPrefs.h"
 #include <QButtonGroup>
 #include <QColorDialog>
 #include <QComboBox>
@@ -282,27 +283,13 @@ QWidget* SettingsDialog::performancePage() {
         auto* tier = new QLabel(t.tier);
         card->row(tr("Hardware profile"), tr("%1 GB memory, %2 threads. Atlas picks its limits from this; there's nothing to tune.")
                                               .arg(QString::number(hw.totalRamMb / 1024.0, 'f', 0)).arg(hw.cores), tier);
-        auto* em = EditionManager::instance();
-        const QString ramKey = "toolbar.ram." + EditionPolicy::id(em->edition());
-        auto* ram = new ToggleSwitch;
-        ram->setChecked(Database::setting(ramKey, !em->is(Edition::Minimal)).toBool());
-        connect(ram, &QAbstractButton::toggled, this, [ramKey](bool on) { Database::setSetting(ramKey, on); });
-        card->row(tr("Show memory in the toolbar"),
-                  em->is(Edition::Minimal) ? tr("Off by default in Minimal, so the page keeps every pixel. Hover it for details.")
-                                           : tr("Hover it for details. It moves to the More menu when the window is narrow."), ram);
-        if (em->is(Edition::Premium)) {
-            auto* style = new SegmentedControl({tr("Memory"), tr("Memory and CPU"), tr("Atlas + pages")});
-            const QString st = Database::setting("toolbar.ramStyle", "memory").toString();
-            style->setCurrentIndex(st == "cpu" ? 1 : st == "split" ? 2 : 0);
-            connect(style, &SegmentedControl::currentIndexChanged, this, [](int i) {
-                Database::setSetting("toolbar.ramStyle", i == 1 ? "cpu" : i == 2 ? "split" : "memory");
-            });
-            card->row(tr("Indicator shows"), {}, style);
-        }
         auto* motion = new ToggleSwitch;
         motion->setChecked(Database::setting("appearance.reduceMotion", false).toBool());
         connect(motion, &QAbstractButton::toggled, this, [](bool on) { EditionManager::instance()->setReducedMotion(on); });
         card->row(tr("Reduce animations"), tr("Fades and slides become instant."), motion);
+        auto* tb = pill(tr("Toolbar settings"));
+        connect(tb, &QPushButton::clicked, this, [this] { openPage("toolbar"); });
+        card->row(tr("RAM indicator"), tr("Show or hide it in Settings > Toolbar."), tb);
         v->addWidget(card);
         if (EditionManager::instance()->allows(Feature::ResourceDiagnostics)) {
             auto* d = new CardBox;
@@ -311,6 +298,45 @@ QWidget* SettingsDialog::performancePage() {
             d->row(tr("Diagnostics"), tr("Live memory, CPU and interface responsiveness for the last 15 minutes, with export."), open);
             v->addWidget(d);
         }
+    });
+}
+
+// ------------------------------------------------------------------ Toolbar
+QWidget* SettingsDialog::toolbarPage() {
+    return pageShell(tr("Toolbar"), [this](QVBoxLayout* v) {
+        auto* em = EditionManager::instance();
+        v->addWidget(note(tr("Choose which buttons to show on the toolbar in %1. Anything you hide, or that doesn't fit in a "
+                             "narrow window, is still one click away in the ⋮ menu.").arg(EditionPolicy::displayName(em->edition()))));
+        auto* card = new CardBox;
+        for (const auto& it : ToolbarPrefs::items()) {
+            auto* t = new ToggleSwitch;
+            t->setChecked(ToolbarPrefs::shows(it.id));
+            const QString id = it.id;
+            connect(t, &QAbstractButton::toggled, this, [id](bool on) { ToolbarPrefs::setShows(id, on); });
+            card->row(it.label, it.hint, t);
+        }
+        v->addWidget(card);
+        if (em->is(Edition::Premium)) {
+            auto* look = new CardBox;
+            auto* style = new SegmentedControl({tr("Memory"), tr("Memory and CPU"), tr("Atlas + pages")});
+            const QString st = Database::setting("toolbar.ramStyle", "memory").toString();
+            style->setCurrentIndex(st == "cpu" ? 1 : st == "split" ? 2 : 0);
+            connect(style, &SegmentedControl::currentIndexChanged, this, [](int i) {
+                Database::setSetting("toolbar.ramStyle", i == 1 ? "cpu" : i == 2 ? "split" : "memory");
+            });
+            look->row(tr("RAM indicator shows"), tr("Click the indicator for the full breakdown."), style);
+            v->addWidget(look);
+        }
+        auto* reset = new CardBox;
+        auto* b = pill(tr("Reset"));
+        connect(b, &QPushButton::clicked, this, [this] {
+            ToolbarPrefs::reset();
+            CustomModalDialog::info(this, tr("Toolbar"), tr("The toolbar is back to the %1 defaults.")
+                                                             .arg(EditionPolicy::displayName(EditionManager::instance()->edition())));
+            accept();
+        });
+        reset->row(tr("Reset toolbar"), tr("Back to this mode's default buttons."), b);
+        v->addWidget(reset);
     });
 }
 

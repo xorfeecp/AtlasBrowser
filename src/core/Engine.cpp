@@ -241,4 +241,36 @@ quint64 Engine::memoryUsageBytes() const {
     return total;
 }
 
+Engine::MemoryBreakdown Engine::memoryBreakdown() const {
+    MemoryBreakdown out;
+    QSet<DWORD> seen{GetCurrentProcessId()};
+    for (auto it = m_envs.cbegin(); it != m_envs.cend(); ++it) {
+        auto env8 = it->env.as<ICoreWebView2Environment8>();
+        if (!env8) continue;
+        ComPtr<ICoreWebView2ProcessInfoCollection> list;
+        if (FAILED(env8->GetProcessInfos(list.put())) || !list) continue;
+        UINT32 n = 0;
+        list->get_Count(&n);
+        for (UINT32 i = 0; i < n; ++i) {
+            ComPtr<ICoreWebView2ProcessInfo> info;
+            INT32 pid = 0;
+            COREWEBVIEW2_PROCESS_KIND kind = COREWEBVIEW2_PROCESS_KIND_BROWSER;
+            if (FAILED(list->GetValueAtIndex(i, info.put())) || !info || FAILED(info->get_ProcessId(&pid)) || pid <= 0) continue;
+            if (seen.contains(DWORD(pid))) continue;
+            seen.insert(DWORD(pid));
+            info->get_Kind(&kind);
+            HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(pid));
+            if (!h) continue;
+            PROCESS_MEMORY_COUNTERS_EX pmc{};
+            pmc.cb = sizeof pmc;
+            if (GetProcessMemoryInfo(h, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc)) {
+                if (kind == COREWEBVIEW2_PROCESS_KIND_RENDERER) { out.pagesBytes += pmc.PrivateUsage; ++out.pageProcesses; }
+                else out.engineBytes += pmc.PrivateUsage;
+            }
+            CloseHandle(h);
+        }
+    }
+    return out;
+}
+
 } // namespace sb

@@ -284,6 +284,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
         {"general", tr("General"), Theme::Settings, generalPage()},
         {"mode", tr("Atlas Mode"), Theme::Layers, modePage()},
         {"appearance", tr("Appearance"), Theme::Swatch, appearancePage()},
+        {"toolbar", tr("Toolbar"), Theme::Grid, toolbarPage()},
         {"search", tr("Search"), Theme::Search, searchPage()},
         {"privacy", tr("Privacy & Security"), Theme::Shield, privacyPage()},
         {"spaces", tr("Spaces & Profiles"), Theme::Folder, profilesPage()},

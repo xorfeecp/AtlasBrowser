@@ -51,6 +51,22 @@ Both open the same browser data, so you can try the redesign without losing or c
 | Extension manifest parsing | `features/ExtensionManifest.*` |
 | Lock shared by both programs | `shared/InstanceLock.*` |
 
+## Toolbar, media and memory (0.3.1)
+
+* **One layout system** (`ui/redesign/Toolbar.cpp`): every toolbar item has a priority. Back, forward, reload, the
+  address bar (200 to 480 px), ⋮ and the window buttons always stay. Other items are added by priority while they fit
+  at their natural width; the rest are in the ⋮ menu. Nothing is compressed, so nothing is clipped or overlapped.
+* **Settings > Toolbar** shows or hides each button, per mode. Defaults: Minimal shows only the essentials (and the
+  media button while something plays), Balanced adds Zen, RAM, Extensions and Split View, Premium shows everything
+  except Site Boosts.
+* **Media** (`ui/redesign/MediaController.*`): a toolbar button appears while a tab plays audio or video. Its popover
+  lists every session (with play/pause for each) and controls the selected one: artwork, title, site and tab, seek,
+  previous/next (the page's own track handlers, else 10 s), repeat, volume and mute. Commands go to that session's
+  own tab, so switching tabs never touches playback. WebView2's Windows media integration and media keys are untouched.
+* **RAM** (`ui/redesign/ResourceIndicator.*`): "RAM 842 MB", sized from its own text, fed by the 10 s Adaptive
+  Performance sample (no extra polling). A click shows how much of the PC's memory Atlas uses, split into Atlas
+  itself, web pages and extensions (renderer processes) and the browser engine and GPU. Premium can show CPU too.
+
 ## Tests
 
 * Unit tests (`tests/`, run in CI with `ctest -R ^tst_`): instance lock, migrations (a database in the classic v1 format, backup, rollback),

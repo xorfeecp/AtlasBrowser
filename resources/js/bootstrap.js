@@ -65,6 +65,7 @@
     },
     setVolume: function (x) { var v = primary(); if (v) { v.volume = Math.max(0, Math.min(1, x)); if (x > 0) v.muted = false; } return !!v; },
     setMuted: function (on) { var v = primary(); if (v) v.muted = !!on; return !!v; },
+    setLoop: function (on) { var v = primary(); if (v) v.loop = !!on; return !!v; },
     pauseAll: function () { mediaEls().forEach(function (m) { try { m.pause(); } catch (e) {} }); return true; },
     state: function () {
       var md = navigator.mediaSession && navigator.mediaSession.metadata;
@@ -82,7 +83,8 @@
         position: v ? v.currentTime : 0,
         duration: v && isFinite(v.duration) ? v.duration : -1,
         volume: v ? v.volume : 1,
-        muted: v ? v.muted : false
+        muted: v ? v.muted : false,
+        loop: v ? v.loop : false
       };
     }
   };

@@ -100,6 +100,7 @@ private:
     void openSettingsPage(const QString& page);
     // ---- toolbar (ui/redesign/Toolbar.cpp): one priority system for every header item
     struct TbItem {
+        QString id;                            // Settings > Toolbar key ("" = always on in its context)
         QPointer<QWidget> w;
         int priority = 0;                      // >= 100: essential, never moved to the overflow menu
         std::function<bool()> wanted;          // logical visibility (mode, Zen, layout, content)
@@ -110,7 +111,7 @@ private:
     QList<TbItem> m_tb;
     QList<int> m_tbOverflow;
     QToolButton* m_moreBtn = nullptr;
-    QToolButton* m_zenBtn = nullptr;
+    class ToolbarPill* m_zenBtn = nullptr;
     class ResourceIndicator* m_ramInd = nullptr;
     class MediaController* m_mediaCtl = nullptr;
     bool m_inRelayout = false;
@@ -118,6 +119,7 @@ private:
     void relayoutHeader();
     void openToolbarOverflow();
     bool ramIndicatorWanted() const;
+
     void updateResourceIndicator();
     QWidget* anchorFor(QWidget* b) const;
     // CI smoke test extras (ui/redesign/SmokeExtras.cpp)

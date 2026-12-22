@@ -469,7 +469,8 @@ void MainWindow::registerRedesignCommands() {
         {"mode", tr("Atlas Mode")}, {"appearance", tr("Appearance")}, {"privacy", tr("Privacy & Security")},
         {"extensions", tr("Extensions")}, {"downloads", tr("Downloads")}, {"performance", tr("Performance")},
         {"intelligence", tr("Atlas Intelligence")}, {"shortcuts", tr("Keyboard Shortcuts")}, {"data", tr("Backup & Reset")},
-        {"updates", tr("Updates")}, {"spaces", tr("Spaces & Profiles")}, {"search", tr("Search Engines")}};
+        {"updates", tr("Updates")}, {"spaces", tr("Spaces & Profiles")}, {"search", tr("Search Engines")},
+        {"toolbar", tr("Toolbar")}};
     for (const auto& [key, name] : pages)
         addCommand("settings-" + key, tr("Settings: %1").arg(name), {"settings " + name.toLower(), name.toLower()}, {},
                    [this, key](const QString&) { openSettingsPage(key); });

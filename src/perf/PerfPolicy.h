@@ -31,12 +31,15 @@ Thresholds thresholdsFor(const Hardware& hw);
 struct Sample {
     quint64 sysTotalMb = 0, sysAvailMb = 0;
     quint64 atlasMb = 0;          // private bytes of Atlas.exe itself
-    quint64 engineMb = 0;         // private bytes of the WebView2 processes
+    quint64 engineMb = 0;         // private bytes of the WebView2 processes (pagesMb + engineCoreMb)
     double cpuPercent = 0;        // Atlas + engine, share of all cores, 0..100
     int uiLagMs = 0;              // worst event-loop delay in the sampling window
     int awakeTabs = 0;            // tabs with a live renderer
     int openTabs = 0;
     bool leanActive = false;
+    quint64 pagesMb = 0;          // renderer processes: web pages, extension workers
+    quint64 engineCoreMb = 0;     // browser process, GPU, network and other utilities
+    int pageProcesses = 0;
 };
 
 enum class Minor { ReduceMotion, TrimInterfaceCaches, DeferBackgroundWork };

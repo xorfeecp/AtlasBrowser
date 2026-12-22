@@ -5,7 +5,8 @@
 //   1. essentials (sidebar toggle, back, forward, reload, address bar, window buttons) always stay;
 //   2. the address bar gets 200-480 px, shrinking first when space runs short;
 //   3. the remaining items are added by priority while they fit at their natural width;
-//   4. anything that doesn't fit goes to the "More" menu at the right, so nothing is squeezed, clipped or overlapped.
+//   4. anything that doesn't fit, or that Settings > Toolbar hides, is in the ⋮ menu at the right, so nothing is
+//      squeezed, clipped or overlapped and everything stays reachable.
 // Widgets keep their natural size (no compression below sizeHint), which is what clipped the old "Zen • 512 MB" pill.
 #include "ui/MainWindow.h"
 #include "app/Edition.h"
@@ -17,6 +18,10 @@
 #include "ui/Theme.h"
 #include "ui/redesign/MediaController.h"
 #include "ui/redesign/ResourceIndicator.h"
+#include "ui/redesign/ToolbarPill.h"
+#include "ui/redesign/ToolbarPrefs.h"
+#include "ui/BrowserTab.h"
+#include "model/Workspace.h"
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QMenu>
@@ -51,12 +56,7 @@ QWidget* MainWindow::anchorFor(QWidget* b) const {
     return b;
 }
 
-bool MainWindow::ramIndicatorWanted() const {
-    if (m_zen) return false;
-    auto* em = EditionManager::instance();
-    // Minimal keeps every pixel for the page unless the user turns the indicator on (Settings > Performance).
-    return Database::setting("toolbar.ram." + EditionPolicy::id(em->edition()), !em->is(Edition::Minimal)).toBool();
-}
+bool MainWindow::ramIndicatorWanted() const { return !m_zen && ToolbarPrefs::shows("ram"); }
 
 void MainWindow::updateResourceIndicator() {
     if (!m_ramInd) return;
@@ -71,7 +71,6 @@ void MainWindow::updateResourceIndicator() {
 void MainWindow::initToolbar() {
     auto* hl = qobject_cast<QHBoxLayout*>(m_header->layout());
     if (!hl) return;
-    auto* th = Theme::instance();
     auto mkBtn = [this](Theme::Glyph g, const QString& tip) {
         auto* b = new QToolButton(m_header);
         b->setObjectName("Chrome");
@@ -80,13 +79,13 @@ void MainWindow::initToolbar() {
         b->setToolTip(tip);
         b->setAccessibleName(tip);
         b->setAutoRaise(true);
-        b->setFixedSize(28, 28);
+        b->setFixedSize(30, 30);
         b->setFocusPolicy(Qt::NoFocus);
         b->setProperty("glyph", int(g));
         return b;
     };
-    // The old "Zen • 512 MB" pill was a toggle and a readout in one, and got clipped. Now: a Zen button and a
-    // separate memory indicator, both at their natural width.
+    // The old "Zen • 512 MB" pill was a toggle and a readout in one, and got clipped. Now: a Zen pill and a
+    // separate RAM pill, both at their natural width.
     const int pillAt = m_modePill ? hl->indexOf(m_modePill) : hl->count();
     if (m_modePill) {
         hl->removeWidget(m_modePill);
@@ -95,49 +94,65 @@ void MainWindow::initToolbar() {
         m_modePill->deleteLater();
         m_modePill = nullptr;
     }
+    m_zenBtn = new ToolbarPill(Theme::Leaf, tr("Zen"), m_header);
+    m_zenBtn->setIconColor(Theme::instance()->palette().success);
+    connect(Theme::instance(), &Theme::changed, m_zenBtn, [this] { m_zenBtn->setIconColor(Theme::instance()->palette().success); });
+    m_zenBtn->setToolTip(tr("Zen: Ultra-Low RAM Minimalistic Mode (Ctrl+Shift+M)"));
+    connect(m_zenBtn, &QAbstractButton::clicked, this, [this] { setZenMode(!m_zen); });
     m_ramInd = new ResourceIndicator(m_header);
-    connect(m_ramInd, &QAbstractButton::clicked, this, [this] {
+    m_ramInd->windowRect = [this] { return QRect(mapToGlobal(QPoint(0, 0)), size()); };
+    m_ramInd->openMore = [this] {
         if (EditionManager::instance()->allows(Feature::ResourceDiagnostics)) openDiagnostics(); else openSettingsPage("performance");
-    });
-    m_zenBtn = mkBtn(Theme::Leaf, tr("Zen: Ultra-Low RAM Minimalistic Mode (Ctrl+Shift+M)"));
-    connect(m_zenBtn, &QToolButton::clicked, this, [this] { setZenMode(!m_zen); });
-    hl->insertWidget(pillAt, m_ramInd, 0, Qt::AlignVCenter);
-    hl->insertWidget(pillAt + 1, m_zenBtn, 0, Qt::AlignVCenter);
-    // "More" sits just before the divider and the window buttons.
-    m_moreBtn = mkBtn(Theme::Menu, tr("More tools"));
+    };
+    hl->insertWidget(pillAt, m_zenBtn, 0, Qt::AlignVCenter);
+    hl->insertWidget(pillAt + 1, m_ramInd, 0, Qt::AlignVCenter);
+    // ⋮ : always there, just before the divider and the window buttons. Holds what the toolbar doesn't show.
+    m_moreBtn = mkBtn(Theme::MoreVertical, tr("More (everything the toolbar doesn't show)"));
     QFrame* div = m_header->findChild<QFrame*>("HeaderDivider");
     hl->insertWidget(div ? hl->indexOf(div) : hl->count() - 1, m_moreBtn, 0, Qt::AlignVCenter);
-    m_moreBtn->hide();
     connect(m_moreBtn, &QToolButton::clicked, this, &MainWindow::openToolbarOverflow);
     if (m_extBar) connect(m_extBar, &ExtensionToolbar::contentChanged, this, &MainWindow::relayoutHeader);
+    if (m_mediaCtl) {
+        m_mediaCtl->describeTab = [this](BrowserTab* t) -> QString {
+            if (!t) return {};
+            if (t == m_active) return tr("This tab");
+            const auto list = spaceTabs(t->spaceId());
+            const int i = int(list.indexOf(t));
+            const QString n = i >= 0 ? tr("Tab %1").arg(i + 1) : tr("Another tab");
+            if (t->spaceId() != Workspace::instance()->currentSpaceId()) return Workspace::instance()->space(t->spaceId()).name + QStringLiteral(" · ") + n;
+            return n;
+        };
+    }
 
     QWidget* sideToggle = m_normalOnly.value(0);
     auto normal = [this] { return !m_zen; };
+    auto pref = [this](const QString& id) { return [this, id] { return !m_zen && ToolbarPrefs::shows(id); }; };
     auto click = [](QAbstractButton* b) { return [b](QWidget*) { if (b) b->click(); }; };
     m_tb = {
-        {sideToggle, 100, normal, {}, 0, {}},
-        {m_hBack, 100, normal, {}, 0, {}},
-        {m_hForward, 100, normal, {}, 0, {}},
-        {m_hReload, 100, normal, {}, 0, {}},
-        {m_omnibox, 100, normal, {}, 0, {}},
-        {div, 100, normal, {}, 0, {}},
-        {m_mediaCtl ? m_mediaCtl->button() : nullptr, 90,
-         [this] { return m_mediaCtl && m_mediaCtl->hasSessions() && MediaController::enabledByUser(); },
-         tr("Media controls"), int(Theme::Volume), [this](QWidget* a) { if (m_mediaCtl) m_mediaCtl->openPopover(a); }},
-        {m_hNewTab, 85, [this] { return m_topTabsMode && !m_zen; }, tr("New Tab"), int(Theme::Add), click(m_hNewTab)},
-        {m_hDownloads, 80, normal, tr("Downloads"), int(Theme::Download), click(m_hDownloads)},
-        {m_hExt, 70, normal, tr("Extensions"), int(Theme::Puzzle), click(m_hExt)},
-        {m_zenBtn, 60, normal, tr("Zen Mode"), int(Theme::Leaf), click(m_zenBtn)},
-        {m_ramInd, 55, [this] { return ramIndicatorWanted(); }, tr("Memory use"), int(Theme::Activity), click(m_ramInd)},
-        {m_hBookmarks, 50, normal, tr("Bookmarks"), int(Theme::Bookmark), click(m_hBookmarks)},
-        {m_hSplit, 45, normal, tr("Split View"), int(Theme::Split), click(m_hSplit)},
-        {m_extBar, 40, [this] { return !m_zen && m_extBar && m_extBar->buttonCount() > 0; },
-         tr("Extension buttons"), int(Theme::Puzzle), click(m_hExt)},
-        {m_hBoosts, 30, normal, tr("Site Boosts"), int(Theme::Boost), click(m_hBoosts)},
+        {{}, sideToggle, 100, normal, {}, 0, {}},
+        {{}, m_hBack, 100, normal, {}, 0, {}},
+        {{}, m_hForward, 100, normal, {}, 0, {}},
+        {{}, m_hReload, 100, normal, {}, 0, {}},
+        {{}, m_omnibox, 100, normal, {}, 0, {}},
+        {{}, m_moreBtn, 100, [] { return true; }, {}, 0, {}},
+        {{}, div, 100, normal, {}, 0, {}},
+        {"media", m_mediaCtl ? m_mediaCtl->button() : nullptr, 90,
+         [this] { return m_mediaCtl && m_mediaCtl->hasSessions() && ToolbarPrefs::shows("media"); },
+         tr("Media controls"), int(Theme::Music), [this](QWidget* a) { if (m_mediaCtl) m_mediaCtl->openPopover(a); }},
+        {{}, m_hNewTab, 85, [this] { return m_topTabsMode && !m_zen; }, tr("New Tab"), int(Theme::Add), click(m_hNewTab)},
+        {"extensions", m_hExt, 80, pref("extensions"), tr("Extensions"), int(Theme::Puzzle), click(m_hExt)},
+        {"downloads", m_hDownloads, 75, pref("downloads"), tr("Downloads"), int(Theme::Download), click(m_hDownloads)},
+        {"zen", m_zenBtn, 70, pref("zen"), tr("Zen Mode"), int(Theme::Leaf), click(m_zenBtn)},
+        {"ram", m_ramInd, 65, [this] { return ramIndicatorWanted(); }, tr("RAM"), int(Theme::Cpu),
+         [this](QWidget* a) { if (m_ramInd) m_ramInd->openDetails(a); }},
+        {"bookmarks", m_hBookmarks, 50, pref("bookmarks"), tr("Bookmarks"), int(Theme::Bookmark), click(m_hBookmarks)},
+        {"split", m_hSplit, 45, pref("split"), tr("Split View"), int(Theme::Split), click(m_hSplit)},
+        {"extbar", m_extBar, 40, [this] { return !m_zen && m_extBar && m_extBar->buttonCount() > 0 && ToolbarPrefs::shows("extbar"); },
+         {}, int(Theme::Puzzle), {}},                         // its extensions are reachable from Extensions
+        {"boosts", m_hBoosts, 30, pref("boosts"), tr("Site Boosts"), int(Theme::Boost), click(m_hBoosts)},
     };
     m_header->installEventFilter(new HeaderWatcher(this, [this] { relayoutHeader(); }));
     connect(Theme::instance(), &Theme::changed, this, [this] { relayoutHeader(); });
-    Q_UNUSED(th);
     updateResourceIndicator();
     relayoutHeader();
 }
@@ -176,7 +191,7 @@ void MainWindow::relayoutHeader() {
     if (used + optionalTotal <= avail) {
         for (int i : optional) show.insert(i);
     } else {
-        int room = avail - used - (m_moreBtn ? m_moreBtn->width() + spacing : 32);
+        int room = avail - used;
         for (int i : optional) {
             const int w = width(m_tb[i].w);
             if (w <= room) { show.insert(i); room -= w; }
@@ -193,14 +208,10 @@ void MainWindow::relayoutHeader() {
         if (visible && it.priority < 100) shownWidth += width(it.w);
     }
     if (m_moreBtn) {
-        const bool more = !m_tbOverflow.isEmpty();
-        if (m_moreBtn->isVisibleTo(m_header) != more) m_moreBtn->setVisible(more);
-        if (more) {
-            shownWidth += m_moreBtn->width() + spacing;
-            QStringList names;
-            for (int i : m_tbOverflow) names << m_tb[i].label;
-            m_moreBtn->setToolTip(tr("More: %1").arg(names.join(", ")));
-        }
+        QStringList names;
+        for (int i : m_tbOverflow) if (!m_tb[i].label.isEmpty()) names << m_tb[i].label;
+        m_moreBtn->setToolTip(names.isEmpty() ? tr("More") : tr("More: %1").arg(names.join(", ")));
+        m_moreBtn->setProperty("overflow", !names.isEmpty());
     }
     // The address bar takes what is left (minus the drag zone), between 200 and 480 px.
     if (omni && m_omnibox) {
@@ -211,17 +222,41 @@ void MainWindow::relayoutHeader() {
 }
 
 void MainWindow::openToolbarOverflow() {
-    if (m_tbOverflow.isEmpty()) return;
+    // ⋮ menu: first whatever the toolbar isn't showing right now (no room, or turned off in Settings > Toolbar, or
+    // the mode's default), then the everyday places, then More tools.
     auto* th = Theme::instance();
     QMenu m(this);
-    for (int i : m_tbOverflow) {
+    auto icon = [th](int g) { return th->glyph(Theme::Glyph(g), 16, th->text2()); };
+    bool any = false;
+    QList<int> order;
+    for (int i = 0; i < m_tb.size(); ++i) if (m_tb[i].priority < 100 && !m_tb[i].label.isEmpty()) order << i;
+    std::stable_sort(order.begin(), order.end(), [this](int a, int b) { return m_tb[a].priority > m_tb[b].priority; });
+    for (int i : order) {
         const auto& it = m_tb[i];
+        if (!it.w || it.w->isVisibleTo(m_header) || !it.trigger) continue;
+        if (it.id == "media" && !(m_mediaCtl && m_mediaCtl->hasSessions())) continue;   // nothing playing
+        if (it.w == m_hNewTab && !m_topTabsMode) continue;
+        if (m_zen && it.id != "media" && it.id != "zen" && it.id != "ram") continue;
         QString text = it.label;
-        if (it.w == m_ramInd && m_ramInd) text += QStringLiteral("  ·  ") + m_ramInd->toolTip().section('\n', 2, 2).section(':', 1).trimmed();
+        if (it.w == m_ramInd && m_ramInd) text = m_ramInd->summary();
+        if (it.w == m_zenBtn && m_zen) text = tr("Leave Zen Mode");
         auto trigger = it.trigger;
-        m.addAction(th->glyph(Theme::Glyph(it.glyph), 16, th->text2()), text, this, [this, trigger] { if (trigger) trigger(m_moreBtn); });
+        m.addAction(icon(it.glyph), text, this, [this, trigger] { if (trigger) trigger(m_moreBtn); });
+        any = true;
     }
+    if (any) m.addSeparator();
+    m.addAction(icon(Theme::History), tr("History"), this, [this] { openLibrary("history"); })->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
+    m.addAction(icon(Theme::Bookmark), tr("Library"), this, [this] { openLibrary("bookmarks"); })->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+    m.addSeparator();
+    auto* tools = m.addMenu(icon(Theme::Settings), tr("More tools"));
+    tools->addAction(icon(Theme::Command), tr("Command palette"), this, [this] { m_palette->open(); })->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
+    tools->addAction(icon(Theme::Grid), tr("Customise toolbar…"), this, [this] { openSettingsPage("toolbar"); });
+    if (EditionManager::instance()->allows(Feature::ResourceDiagnostics))
+        tools->addAction(icon(Theme::Activity), tr("Diagnostics"), this, [this] { openDiagnostics(); });
+    tools->addAction(icon(Theme::Settings), tr("Settings"), this, [this] { openSettingsPage("general"); });
+    m_moreBtn->setDown(true);
     m.exec(m_moreBtn->mapToGlobal(QPoint(m_moreBtn->width() - m.sizeHint().width(), m_moreBtn->height() + 4)));
+    m_moreBtn->setDown(false);
 }
 
 } // namespace sb

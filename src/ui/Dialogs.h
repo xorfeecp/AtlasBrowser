@@ -84,6 +84,7 @@ private:
     // redesign pages (ui/redesign/SettingsRedesign.cpp)
     QWidget* modePage();
     QWidget* themeCard();
+    QWidget* toolbarPage();
     QWidget* performancePage();
     QWidget* downloadsPage();
     QWidget* intelligencePage();

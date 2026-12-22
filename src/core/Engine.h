@@ -36,6 +36,10 @@ public:
     // Private bytes of this process plus every WebView2 process of every profile (browser, renderers, GPU, utility),
     // via ICoreWebView2Environment8::GetProcessInfos + GetProcessMemoryInfo. Used by the Zen RAM badge.
     quint64 memoryUsageBytes() const;
+    // WebView2 memory by process kind: renderers (web pages, extension workers, frames) vs the rest of the engine
+    // (browser process, GPU, network and other utilities). Private bytes; Atlas's own process is not included.
+    struct MemoryBreakdown { quint64 pagesBytes = 0, engineBytes = 0; int pageProcesses = 0; };
+    MemoryBreakdown memoryBreakdown() const;
     // This process plus every WebView2 process of every live profile (for CPU sampling).
     QList<unsigned long> processIds() const;
 
