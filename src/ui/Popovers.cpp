@@ -139,8 +139,10 @@ void FloatCard::keyPressEvent(QKeyEvent* e) {
 // label got one line's height and its text was cut at the top and bottom (notifications showed this most). The
 // layout's height-for-width is the real height; it is capped at `maxH` (the room on screen), never below the minimum.
 void FloatCard::fitHeight(int maxH) {
+    ensurePolished();                    // children too: measure in the fonts the style sheet gives them
     QLayout* l = layout();
     if (!l) { adjustSize(); return; }
+    l->invalidate();
     l->activate();
     int h = l->hasHeightForWidth() ? l->totalHeightForWidth(width()) : l->totalSizeHint().height();
     h = std::max(h, l->totalMinimumSize().height());

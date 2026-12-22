@@ -542,10 +542,29 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                 shoot(this, s->shots, tag + "-palette");
                 m_palette->hide();
                 // A performance notice, as users would see it
-                offerOptimisation(tr("Open pages are using more memory than usual."),
+                offerOptimisation(tr("Your PC is running low on free memory."),
                                   {int(PerfPolicy::Recommendation::SleepInactiveTabs), int(PerfPolicy::Recommendation::EnableLean)});
                 QTimer::singleShot(700, this, [this, s, tmp, clock, tag] {
                     shoot(this, s->shots, tag + "-notice");
+                    // The notice a user saw cut off (two-line title, wrapped body, buttons): every text and button
+                    // fully inside its card, nothing overlapping, at several window sizes.
+                    {
+                        const QSize was = size();
+                        QStringList res;
+                        bool ok = true;
+                        for (const QSize sz : {QSize(1280, 800), QSize(900, 640), QSize(640, 520), QSize(480, 420)}) {
+                            resize(sz);
+                            QElapsedTimer t; t.start();
+                            while (t.elapsed() < 250) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                            const auto cards = m_notices->visibleCards();
+                            QString r = cards.isEmpty() ? QStringLiteral("not shown") : cards.first()->clipReport();
+                            if (!r.isEmpty()) ok = false;
+                            res << QStringLiteral("%1x%2: %3").arg(sz.width()).arg(sz.height()).arg(r.isEmpty() ? QStringLiteral("fits") : r);
+                            if (sz.width() == 480) shoot(this, s->shots, tag + "-notice-narrow");
+                        }
+                        resize(was);
+                        s->check("notice: text never cut by the title or the buttons", ok, res.join(" | "));
+                    }
                     m_notices->dismiss("perf");
                     // Redesigned windows build and render in this mode: Settings, Library, Diagnostics (Premium), setup flow.
                     {

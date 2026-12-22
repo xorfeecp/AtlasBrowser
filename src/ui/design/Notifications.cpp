@@ -113,6 +113,36 @@ void NoticeCard::paintEvent(QPaintEvent* e) {
     Q_UNUSED(e);
 }
 
+bool NoticeCard::event(QEvent* e) {
+    const bool r = FloatCard::event(e);
+    switch (e->type()) {
+    case QEvent::LayoutRequest: case QEvent::FontChange: case QEvent::StyleChange: case QEvent::ScreenChangeInternal:
+    case QEvent::Polish:
+        emit needsLayout();
+        break;
+    default: break;
+    }
+    return r;
+}
+
+QString NoticeCard::clipReport() const {
+    const QRect inner = cardRect().toRect().adjusted(2, 2, -2, -2);
+    QStringList bad;
+    QList<QRect> rects;
+    for (QWidget* w : findChildren<QWidget*>()) {
+        if (!w->isVisible() || (!qobject_cast<QLabel*>(w) && !qobject_cast<QAbstractButton*>(w))) continue;
+        const QRect g(w->mapTo(this, QPoint(0, 0)), w->size());
+        QString name = qobject_cast<QLabel*>(w) ? static_cast<QLabel*>(w)->text().left(24) : static_cast<QAbstractButton*>(w)->text();
+        if (name.isEmpty()) name = w->metaObject()->className();
+        if (!inner.contains(g)) bad << QStringLiteral("'%1' outside the card").arg(name);
+        if (auto* l = qobject_cast<QLabel*>(w); l && l->wordWrap() && l->heightForWidth(l->width()) > l->height() + 1)
+            bad << QStringLiteral("'%1' needs %2 px, has %3").arg(name).arg(l->heightForWidth(l->width())).arg(l->height());
+        for (const QRect& o : rects) if (o.intersects(g)) { bad << QStringLiteral("'%1' overlaps another item").arg(name); break; }
+        rects << g;
+    }
+    return bad.join("; ");
+}
+
 void NoticeCard::closeAnimated() {
     const int ms = Theme::instance()->motion(140);
     if (ms <= 0) { hide(); emit closed(); deleteLater(); return; }
@@ -144,10 +174,15 @@ void NotificationCenter::post(const Notice& n) {
     auto* card = new NoticeCard(m_window, n);
     m_cards.prepend(card);
     connect(card, &NoticeCard::closed, this, [this] { QTimer::singleShot(0, this, &NotificationCenter::relayout); });
+    connect(card, &NoticeCard::needsLayout, this, &NotificationCenter::queueRelayout);
+    // Measure with the fonts and style sheet it will really have: an unpolished label measures in the default font,
+    // the card came out short, and the body text was cut by the title and the buttons.
+    card->ensurePolished();
     relayout();
     const int ms = Theme::instance()->motion(180);
     card->setWindowOpacity(ms > 0 ? 0.0 : 1.0);
     card->show();
+    queueRelayout();                // once more after the first show (the screen's real scale is known then)
     if (ms > 0) {
         auto* a = new QPropertyAnimation(card, "windowOpacity", card);
         a->setDuration(ms);
@@ -167,6 +202,18 @@ void NotificationCenter::dismiss(const QString& id) {
 bool NotificationCenter::isShowing(const QString& id) const {
     for (const auto& c : m_cards) if (c && c->isVisible() && c->id() == id) return true;
     return false;
+}
+
+QList<NoticeCard*> NotificationCenter::visibleCards() const {
+    QList<NoticeCard*> out;
+    for (const auto& c : m_cards) if (c && c->isVisible()) out << c.data();
+    return out;
+}
+
+void NotificationCenter::queueRelayout() {
+    if (m_relayoutQueued) return;
+    m_relayoutQueued = true;
+    QTimer::singleShot(0, this, [this] { m_relayoutQueued = false; relayout(); });
 }
 
 void NotificationCenter::relayout() {

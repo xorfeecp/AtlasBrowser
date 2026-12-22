@@ -34,6 +34,7 @@ public:
     void post(const Notice& n);
     void dismiss(const QString& id);
     bool isShowing(const QString& id) const;
+    QList<NoticeCard*> visibleCards() const;
     std::function<QRect()> anchorRect;      // global rect of the page area (cards sit 12px inside its top-right)
     void relayout();
 
@@ -43,6 +44,8 @@ protected:
 private:
     QWidget* m_window;
     QList<QPointer<NoticeCard>> m_cards;
+    bool m_relayoutQueued = false;
+    void queueRelayout();
 };
 
 class NoticeCard : public FloatCard {
@@ -51,10 +54,14 @@ public:
     NoticeCard(QWidget* owner, const Notice& n);
     QString id() const { return m_id; }
     void closeAnimated();
+    // Empty when every text and button is fully inside the card and nothing overlaps; else what is cut (tests).
+    QString clipReport() const;
 signals:
     void closed();
+    void needsLayout();          // its text or style changed size: the center measures it again
 protected:
     void paintEvent(QPaintEvent*) override;
+    bool event(QEvent* e) override;
 private:
     QString m_id;
     Notice::Kind m_kind;
