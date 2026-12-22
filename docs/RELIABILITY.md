@@ -1,4 +1,4 @@
-# Atlas Redesign: reliability audit and regression plan (0.3.2)
+# Atlas Redesign: reliability audit and regression plan (0.3.3)
 
 What was checked, what was wrong and why, what changed, and how every fix is tested. "CI" means the test ran inside
 the real `AtlasBrowser-Redesign.exe` on GitHub's Windows Server 2022 runner (WebView2 Evergreen runtime, real
@@ -89,29 +89,74 @@ real Windows desktop and is listed in the manual checklist at the end.
 2. Long session: a working day with 30+ tabs and sleeping tabs; RAM pill and its details stay plausible; no slowdown.
 3. Multiple monitors with different scaling; drag the window between them; the toolbar re-fits.
 4. A new window (Ctrl+K › New Window), a private window (Ctrl+Shift+N), a tab torn off into its own window. Tabs in extra windows are not saved when those windows close (only the main window's session is).
-5. Your own extensions, especially password managers and ad blockers (section 5 lists what CI could not prove).
+5. Your own extensions, especially password managers (section 5 lists what CI could not prove, and which extension features WebView2 doesn't allow).
 6. Restart Windows with Atlas open; the tabs come back.
 7. Light and dark theme in each mode; Zen on and off.
 
 ## 5. Extensions: what works and what doesn't
 
 Atlas runs Chrome extensions through WebView2's own extension support (ICoreWebView2Profile7). WebView2 runs the
-extension (service worker, content scripts, chrome.storage, runtime messaging); Atlas supplies the browser parts
-WebView2 doesn't have (toolbar buttons, the action popup, the extension list, store installs).
+extension (service worker, content scripts, chrome.storage, runtime messaging, declarativeNetRequest, context-menu
+items); Atlas supplies the browser parts WebView2 doesn't have (toolbar buttons, the action popup, the extension list,
+store installs, shortcuts, the side panel window).
 
-Verified in CI with real store builds:
+### Real extensions from the Chrome Web Store (CI, every run)
 
-* **Dark Reader:** downloads, installs, darkens a real page (its markers present, background rgb(24,26,27)), popup renders,
-  disable and remove work.
+* **Dark Reader:** downloads, installs, darkens a real page (its markers present, background rgb(24,26,27)), popup
+  renders, disable and remove work.
 * **Google Translate:** downloads, installs, popup renders, disable and remove work.
-* **uBlock Origin Lite:** downloads, installs, popup renders, disable and remove work. Its network blocking was **not**
-  observed in CI (the test ad host still loaded with it installed). Atlas's built-in ad blocker blocks that host on its own.
+* **uBlock Origin Lite:** downloads, installs, popup renders, disable and remove work, and **it blocks in Atlas.** Read
+  from its own page: six rulesets on (ublock-filters, easylist, easyprivacy, pgl, ublock-badware, urlhaus-full), room
+  for 310,044 static rules. With it, requests to ib.adnxs.com and ad.doubleclick.net fail; without it (a second profile
+  on the same page) they load. The 0.3.2 test that "failed" asked for pagead2.googlesyndication.com/adsbygoogle.js,
+  which uBlock's filters swap for a harmless stand-in instead of blocking, so the page saw it load either way. That was
+  the test, not the engine. (google-analytics.com/analytics.js behaves the same; static.ads-twitter.com loaded with and
+  without it; the Facebook pixel failed with and without it, so neither proves anything.)
 * **Bitwarden:** the Chrome Web Store returned no file to the CI runner (HTTP 204), so nothing about it is verified.
 
-Not implemented in Atlas (an extension using these still installs, but that part does nothing):
+### Beyond the basics: what WebView2 allows (CI, `--phase=4` with tests/extensions/fixtures/atlas-api-probe)
 
-* Clicking the toolbar icon of an extension that has no popup (`chrome.action.onClicked`).
-* Badges and dynamic popups (`chrome.action.setBadgeText`, `setPopup`).
-* Context-menu items (`chrome.contextMenus`), side panels (`chrome.sidePanel`), keyboard shortcuts (`commands`),
-  omnibox keywords, tab and desktop capture.
-* More than six toolbar buttons: the rest are opened from the Extensions panel.
+| Feature | Engine (WebView2) | Atlas now |
+|---|---|---|
+| More than six toolbar buttons | n/a (Atlas UI) | Five buttons and a » menu with the rest; each keeps Options / side panel / Disable / Remove |
+| `commands` `_execute_action` key | Lists it (`commands.getAll`) but doesn't act on it | Atlas registers the key and opens the popup (tested: Alt+Shift+Y opens the probe's popup). Keys Atlas already uses keep their Atlas meaning |
+| Other `commands` (`commands.onCommand`) | Not delivered: Alt+Shift+U in the page never reached the extension | Can't: WebView2 gives the host app no call to fire `onCommand` |
+| `action.onClicked` (icon click, no popup) | No call for the host app to fire it | Can't. Such extensions stay in the Extensions panel instead of showing a dead button |
+| `action.openPopup` | Fails: "Could not find an active browser window" | Atlas opens popups itself (button, overflow menu, shortcut) |
+| Dynamic popups (`action.setPopup`) | Works inside the extension (`getPopup` returns the new page) | Atlas opens the popup the extension set for the current page (tested) |
+| Badges (`action.setBadgeText`) | Stored, readable from the extension's own pages (`getBadgeText` -> "7") | Not shown. WebView2 gives the host app no way to read or watch a badge; showing them would mean running a hidden page of every extension and polling it (one more page process per extension). Left out on purpose |
+| Context menus (`contextMenus`) | Works: the item appears in the page's right-click menu, and choosing it reaches `contextMenus.onClicked` (tested) | Works (Atlas uses WebView2's own menu) |
+| Side panel (`side_panel`, `sidePanel`) | API present (`getOptions` returns the panel); no panel UI in WebView2 | The panel page opens in a peek window beside the page (button when there's no popup, or right-click › Open side panel). A path changed later with `setOptions` isn't followed |
+| declarativeNetRequest | Works (fixture rule blocks; uBlock Origin Lite blocks) | Works |
+| API surface | 41 of 42 probed `chrome.*` functions exist in the page or service worker; missing: `identity.getAuthToken` (Google sign-in for extensions) | Extensions needing that sign-in can't use it |
+
+## 6. Performance: how it was measured, and the numbers
+
+Measured inside the real `AtlasBrowser-Redesign.exe` on the CI runner (GitHub windows-2022, 16 GB) by the smoke run's
+`SmokePerf` step, in each mode and for the installed copy:
+
+* **Startup:** time from process creation (GetProcessTimes) to each phase mark in `main.cpp`, and to the window being shown.
+* **Idle wake-ups:** an application-wide event filter counts timer events for 10 s with the window active and nothing
+  happening, then 8 s minimised, and names the objects that woke.
+* **CPU:** GetProcessTimes over Atlas and every WebView2 process of the session, over the same windows, as % of one core.
+* **Background processes:** the WebView2 processes by kind (ICoreWebView2Environment8 process list) and their memory.
+* **Load:** five pages opened at once; time until all have loaded and the CPU used meanwhile.
+
+Results (the 0.3.3 release run; Minimal / Balanced / Premium / installed copy):
+
+| | Result |
+|---|---|
+| Process start to window shown | 220 ms (Minimal, first run: creates the database) / 102 / 100 / 194 ms (installed copy, from Program Files); 111 ms at 150% scale |
+| Idle CPU, window active | Atlas 0.0%, WebView2 0.0% of one core (every mode) |
+| Idle wake-ups, window active | 2.2 to 2.4 per second; 1.9 of them are the text cursor blinking in the focused address bar |
+| Idle wake-ups, minimised | 0.4 to 0.5 per second; 0.0% CPU |
+| Background processes, 2 tabs (1 awake) | 6 WebView2 processes: 1 browser, 1 GPU, 2 renderer, 2 utility; pages 36 to 39 MB, engine 67 MB |
+| Atlas's own memory | 52 to 69 MB |
+| Five pages loading at once | All five in 314 to 327 ms; Atlas 5 to 20% of one core, WebView2 268 to 287% while loading |
+| Memory after opening and closing 36 tabs | Atlas grows 0 to 1 MB; page processes return to the starting count |
+
+What was fixed in this round, found by reading the timers that ran at idle (not measured before the fix, because the
+measurement is new): a 50 ms Ctrl-badge poll that ran all the time (now only while Ctrl is held), a 70 ms sidebar
+drawer poll that ran whenever the sidebar was hidden (now only while the window is active), and a 200 ms UI-lag timer
+(now measured from the event dispatcher instead). Together they could wake Atlas up to about 39 times a second; the measured idle
+rate is now about 2 per second, nearly all of it the blinking cursor.
