@@ -441,10 +441,18 @@ void StartPage::resizeEvent(QResizeEvent* e) {
 
 void StartPage::fitToSize() {
     // The search hint is the longest wording that fits beside the Google / YouTube pills, measured once laid out.
+    // In a narrow pane the Google / YouTube pills step aside; Enter still searches the engine last chosen.
     QTimer::singleShot(0, this, [this] {
         const QString hints[] = {tr("Search or enter an address"), tr("Search or type a URL"), tr("Search")};
+        const QFontMetrics fm = m_edit->fontMetrics();
+        const int fieldRoom = m_field->width() - 20 - 14 - 16 - 10 - 6;          // margins, glyph, its gap, edit padding
+        const int pills = m_google->sizeHint().width() + m_youtube->sizeHint().width() + 20;
+        const bool showPills = fieldRoom - pills >= fm.horizontalAdvance(hints[1]);
+        m_google->setVisible(showPills);
+        m_youtube->setVisible(showPills);
+        const int room = fieldRoom - (showPills ? pills : 0);
         for (const QString& h : hints)
-            if (m_edit->fontMetrics().horizontalAdvance(h) <= m_edit->width() - 6 || h == hints[2]) {
+            if (fm.horizontalAdvance(h) <= room || h == hints[2]) {
                 if (m_edit->placeholderText() != h) m_edit->setPlaceholderText(h);
                 break;
             }

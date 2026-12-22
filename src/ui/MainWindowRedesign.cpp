@@ -548,7 +548,7 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
             const qreal dpr = scr->devicePixelRatio();
             const QColor c = img.pixelColor(int(o.x() * dpr), int(o.y() * dpr));
             const QColor mid = img.pixelColor(int((o.x() + 60) * dpr), int((o.y() + 300) * dpr));
-            s->check("page: corners rounded like the page card", c != mid,
+            s->check("page: corners rounded like the page card", c != mid && c.value() > 60,   // not the page, not unpainted black
                      QStringLiteral("corner %1, page %2").arg(c.name(), mid.name()));
         }
         // FitAudit over the browser window (labels, buttons and field hints) with a page open.

@@ -1051,6 +1051,9 @@ void WebView::updateBounds() {
 void WebView::applyRegion() {
     if (!internalWinId()) return;
     const HWND h = reinterpret_cast<HWND>(winId());
+    // The corners a region uncovers belong to the parent's native window, which Qt doesn't flush again by itself:
+    // they stayed black until something else repainted it.
+    if (QWidget* p = parentWidget()) p->update(geometry());
     if (m_radius <= 0 || (window() && window()->isFullScreen()) || width() < 4 || height() < 4) {
         SetWindowRgn(h, nullptr, TRUE);
         return;
