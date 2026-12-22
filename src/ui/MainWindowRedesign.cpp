@@ -623,7 +623,7 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                                 const QPoint o = f->mapToGlobal(QPoint(0, 0)) - scr->geometry().topLeft();
                                 const QColor acc = Theme::instance()->accent();
                                 auto onRing = [&](int x, int y) {   // logical point on the edge; either device row/column
-                                    for (int d = 0; d < 4; ++d) for (int e = 0; e < 4; ++e) {   // the outline sits 0.75 px in
+                                    for (int d = 0; d < 6; ++d) for (int e = 0; e < 6; ++e) {   // the outline sits 0.75 px in; fractional scales shift it
                                         const int px = int((o.x() + x) * dpr) + (x > 2 ? -d : d), py = int((o.y() + y) * dpr) + (y > 2 ? -e : e);
                                         if (px < 0 || py < 0 || px >= img.width() || py >= img.height()) continue;
                                         const QColor c = img.pixelColor(px, py);

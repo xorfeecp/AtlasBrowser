@@ -1050,22 +1050,27 @@ void WebView::updateBounds() {
 
 void WebView::applyRegion() {
     if (!internalWinId()) return;
-    const HWND h = reinterpret_cast<HWND>(winId());
-    // The corners a region uncovers belong to the parent's native window, which Qt doesn't flush again by itself:
-    // they stayed black until something else repainted it.
-    if (QWidget* p = parentWidget()) p->update(geometry());
-    if (m_radius <= 0 || (window() && window()->isFullScreen()) || width() < 4 || height() < 4) {
-        SetWindowRgn(h, nullptr, TRUE);
-        return;
-    }
-    const qreal dpr = devicePixelRatioF();
-    const int w = int(width() * dpr + 0.5), hh = int(height() * dpr + 0.5), d = int(m_radius * dpr * 2);
-    HRGN rgn = CreateRoundRectRgn(0, 0, w + 1, hh + 1, d, d);
-    if (!rgn) return;
-    if (!m_roundTop) {
-        if (HRGN top = CreateRectRgn(0, 0, w, hh / 2)) { CombineRgn(rgn, rgn, top, RGN_OR); DeleteObject(top); }
-    }
-    SetWindowRgn(h, rgn, TRUE); // system owns rgn
+    // The tab's own native window fills the same rectangle: it gets the same shape, or its unpainted corners show
+    // black where the page is cut away (Qt never paints a native parent under its native child).
+    QWidget* p = parentWidget();
+    const bool shapeParent = p && p->internalWinId() && p->size() == size() && pos().isNull();
+    auto shape = [this](QWidget* w) {
+        const HWND h = reinterpret_cast<HWND>(w->winId());
+        if (m_radius <= 0 || (window() && window()->isFullScreen()) || width() < 4 || height() < 4) {
+            SetWindowRgn(h, nullptr, TRUE);
+            return;
+        }
+        const qreal dpr = devicePixelRatioF();
+        const int wd = int(width() * dpr + 0.5), hh = int(height() * dpr + 0.5), d = int(m_radius * dpr * 2);
+        HRGN rgn = CreateRoundRectRgn(0, 0, wd + 1, hh + 1, d, d);
+        if (!rgn) return;
+        if (!m_roundTop) {
+            if (HRGN top = CreateRectRgn(0, 0, wd, hh / 2)) { CombineRgn(rgn, rgn, top, RGN_OR); DeleteObject(top); }
+        }
+        SetWindowRgn(h, rgn, TRUE); // system owns rgn
+    };
+    shape(this);
+    if (shapeParent) shape(p);
 }
 
 void WebView::resizeEvent(QResizeEvent* e) {
