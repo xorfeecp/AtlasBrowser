@@ -804,7 +804,7 @@ void Sidebar::buildSpaces() {
     }
     m_spaceLabel->setText(cur.name);
     m_spaceDot->setStyleSheet(QString("background:%1;border-radius:5px;").arg(cur.color.name()));
-    while (auto* item = m_dots->takeAt(0)) { delete item->widget(); delete item; }
+    while (auto* item = m_dots->takeAt(0)) { if (auto* w = item->widget()) { w->hide(); w->deleteLater(); } delete item; }
     for (const auto& s : ws->spaces()) {
         auto* dot = new QToolButton(m_spaceBar);
         dot->setFixedSize(12, 12);

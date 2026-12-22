@@ -276,7 +276,8 @@ public:
             for (const auto& o : all) playing += o.playing ? 1 : 0;
             m_listSub->setText(playing ? tr("%n playing", "", playing) : tr("%n paused", "", int(all.size())));
             m_listSub->setStyleSheet(QString("color:%1;").arg(pal.muted.name()));
-            while (auto* it = m_rows->takeAt(0)) { delete it->widget(); delete it; }
+            // deleteLater: the row that was just clicked may be the one being replaced
+            while (auto* it = m_rows->takeAt(0)) { if (auto* w = it->widget()) { w->hide(); w->deleteLater(); } delete it; }
             for (const auto& o : all) {
                 auto* r = new SessionRow(m_list);
                 r->s = o;

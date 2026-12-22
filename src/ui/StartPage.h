@@ -2,6 +2,7 @@
 #include <QPixmap>
 #include <QUrl>
 #include <QWidget>
+#include <QTimer>
 
 class QFrame;
 class QGridLayout;
@@ -53,6 +54,7 @@ private:
     QWidget* m_links = nullptr;
     QGridLayout* m_linkGrid = nullptr;
     QWidget* m_bmRow = nullptr;
+    QTimer m_relink;                 // re-grid after a resize (never inside one)
     QGridLayout* m_bmGrid = nullptr;
     bool m_useYoutube = false;
     int m_linkCols = 0;

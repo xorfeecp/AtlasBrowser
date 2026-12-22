@@ -216,6 +216,9 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     m_bmRow->hide();
     if (dashboard) buildDashboard();
 
+    m_relink.setSingleShot(true);
+    m_relink.setInterval(0);
+    connect(&m_relink, &QTimer::timeout, this, &StartPage::rebuildLinks);
     connect(Theme::instance(), &Theme::changed, this, &StartPage::refresh);
     connect(Workspace::instance(), &Workspace::pinsChanged, this, [this] { if (isVisible()) rebuildLinks(); });
     refresh();
@@ -268,7 +271,7 @@ bool StartPage::showsBookmarks() { return Database::setting("ntp.showBookmarks",
 void StartPage::setShowsBookmarks(bool on) { Database::setSetting("ntp.showBookmarks", on); }
 
 void StartPage::rebuildBookmarks() {
-    while (auto* it = m_bmGrid->takeAt(0)) { delete it->widget(); delete it; }
+    while (auto* it = m_bmGrid->takeAt(0)) { if (auto* w = it->widget()) { w->hide(); w->deleteLater(); } delete it; }
     auto* ws = Workspace::instance();
     const QString sp = ws->currentSpaceId();
     const auto list = showsBookmarks() ? ws->bookmarks(sp) : QList<Pin>();
@@ -298,7 +301,7 @@ void StartPage::rebuildBookmarks() {
 
 void StartPage::rebuildLinks() {
     rebuildBookmarks();
-    while (auto* it = m_linkGrid->takeAt(0)) { delete it->widget(); delete it; }
+    while (auto* it = m_linkGrid->takeAt(0)) { if (auto* w = it->widget()) { w->hide(); w->deleteLater(); } delete it; }
     struct L { QString title, url; };
     QList<L> links;
     for (const auto& f : Workspace::instance()->favorites(Workspace::instance()->currentSpaceId())) {
@@ -338,7 +341,9 @@ void StartPage::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
     m_title->setFont(Theme::instance()->headerFont(width() < 520 ? 24 : 32, QFont::Bold));
     const int avail = std::max(120, std::min(640, width() - 48));
-    if (std::clamp((avail + 8) / (150 + 8), 1, 4) != m_linkCols) rebuildLinks();
+    // Never rebuild inside a resize: Qt can be in the middle of showing one of these buttons (a layout activation
+    // reaches this resize), and deleting it there crashed. Re-grid on the next turn of the event loop instead.
+    if (std::clamp((avail + 8) / (150 + 8), 1, 4) != m_linkCols) m_relink.start();
 }
 
 QString StartPage::wallpaper() { return Database::setting("newtab.wall", QString()).toString(); }
@@ -504,7 +509,7 @@ static QPushButton* dashRow(QWidget* parent, const QString& text, const QString&
 
 void StartPage::fillDashboard() {
     if (!m_dash || m_dash->isHidden()) return;
-    while (auto* it = m_dashGrid->takeAt(0)) { delete it->widget(); delete it; }
+    while (auto* it = m_dashGrid->takeAt(0)) { if (auto* w = it->widget()) { w->hide(); w->deleteLater(); } delete it; }
     auto* em = EditionManager::instance();
     auto* th = Theme::instance();
     QList<QWidget*> cards;

@@ -1606,7 +1606,7 @@ void MainWindow::refreshTopTabBar() {
     relayoutHeader();                                    // New Tab button: tabs-on-top only
     if (!m_topTabsMode) {                // sidebar layout: the strip is hidden, keep it empty so nothing lingers
         if (m_topTabs->count()) { QSignalBlocker b(m_topTabs); while (m_topTabs->count()) m_topTabs->removeTab(0); }
-        while (auto* item = m_topPins->takeAt(0)) { delete item->widget(); delete item; }
+        while (auto* item = m_topPins->takeAt(0)) { if (auto* w = item->widget()) { w->hide(); w->deleteLater(); } delete item; }
         return;
     }
     const auto tabs = currentTabs();
@@ -1654,7 +1654,7 @@ void MainWindow::refreshTopTabBar() {
             if (t == m_active) m_topTabs->setCurrentIndex(i);
         }
     }
-    while (auto* item = m_topPins->takeAt(0)) { delete item->widget(); delete item; }
+    while (auto* item = m_topPins->takeAt(0)) { if (auto* w = item->widget()) { w->hide(); w->deleteLater(); } delete item; }
     for (const auto& p : favs) {
         auto* b = new QToolButton(m_topBar);
         b->setObjectName("PinnedTab");

@@ -11,6 +11,7 @@
 #include "core/WebView.h"
 #include "features/Extensions.h"
 #include "features/CrxInstaller.h"
+#include "core/AdBlocker.h"
 #include "storage/Database.h"
 #include "ui/ExtensionToolbar.h"
 #include "ui/Theme.h"
@@ -110,10 +111,12 @@ public:
                     const QByteArray req = s->readAll();
                     const QByteArray path = req.split(' ').value(1);
                     // /ads: a page that loads a well-known ad script; the result lands on <html data-ad=...>.
+                    // A fetch, not a <script>: blockers swap ad scripts for harmless stand-ins (which "load"), but a
+                    // blocked fetch fails outright, so the result says plainly whether the request went out.
                     const QByteArray extra = path.startsWith("/ads")
-                        ? QByteArray("<script>function adr(v){document.documentElement.setAttribute('data-ad',v);}</script>"
-                                     "<script src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js' "
-                                     "onload=\"adr('loaded')\" onerror=\"adr('blocked')\"></script>")
+                        ? QByteArray("<script>function adr(v){document.documentElement.setAttribute('data-ad',v);}"
+                                     "fetch('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js',{mode:'no-cors',cache:'no-store'})"
+                                     ".then(function(){adr('loaded')},function(){adr('blocked')});</script>")
                         : QByteArray();
                     const QByteArray body = "<!doctype html><html><head><meta charset=utf-8><title>Atlas test page " + path +
                                             "</title>" + extra + "</head><body style='background:#fff;color:#111'><h1>Atlas extension test</h1><p>" +
@@ -320,6 +323,7 @@ const RealExt kReal[] = {
 const char* kProfileR = "exttest-real";
 
 void phase3(QWidget* host, PageServer& server) {
+    AdBlocker::instance()->setEnabled(false);            // Atlas's own blocker off: only the extension may block here
     WebView* page = makeView(kProfileR, host, {0, 0, 640, 600});
     WebView* control = makeView(kProfileB, host, {650, 0, 340, 300});      // no extensions: shows what the page does alone
     if (!page->isReady()) { check("real: engine", false, "no WebView2 controller"); return; }
@@ -327,7 +331,7 @@ void phase3(QWidget* host, PageServer& server) {
     waitFor([&] { return !attr(control, "data-ad").isEmpty(); }, 15000);
     const QString controlAd = attr(control, "data-ad");
     check("real: control page (no extension) reaches the ad script", controlAd == "loaded",
-          "data-ad=" + controlAd + (controlAd == "loaded" ? "" : " (network or Atlas blocked it: the uBlock check below can't prove anything)"));
+          "data-ad=" + controlAd + (controlAd == "loaded" ? "" : " (no network to the ad host: the uBlock check below can't prove anything)"));
     const QString chromeVersion = Engine::instance()->runtimeVersion();
     for (const RealExt& e : kReal) {
         const QString tag = QStringLiteral("real %1: ").arg(QLatin1String(e.name));

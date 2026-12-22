@@ -695,7 +695,7 @@ void ExtensionsPopover::openForProfile(const QString& profileId, const QPoint& a
 void ExtensionsPopover::reload() {
     auto* th = Theme::instance();
     auto* ll = static_cast<QVBoxLayout*>(m_list->layout());
-    while (auto* it = ll->takeAt(0)) { delete it->widget(); delete it; }
+    while (auto* it = ll->takeAt(0)) { if (auto* w = it->widget()) { w->hide(); w->deleteLater(); } delete it; }
     auto place = [this] {
         adjustSize();
         showAt(QPoint(m_anchor.x() - width() + 24, m_anchor.y() + 6));

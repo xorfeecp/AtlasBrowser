@@ -286,8 +286,10 @@ void CrxInstaller::installFromStore(const QString& idOrUrl, const QString& brows
     QString prodVersion = browserVersion.section(' ', 0, 0).section('.', 0, 0);
     if (prodVersion.toInt() < 120) prodVersion = QStringLiteral("131");
     // Exactly what Chrome sends: x=id%3D<ID>%26uc (the nested "id=<ID>&uc" must stay percent-encoded).
-    url.setQuery(QStringLiteral("response=redirect&prodversion=") + prodVersion
-                     + QStringLiteral(".0.0.0&acceptformat=crx2,crx3&x=id%3D") + id + QStringLiteral("%26uc"),
+    // The same parameters Chrome itself sends for an on-demand install (some listings answer nothing without os/arch).
+    url.setQuery(QStringLiteral("response=redirect&os=win&arch=x64&os_arch=x86_64&nacl_arch=x86-64&prod=chromecrx&prodchannel=&prodversion=")
+                     + prodVersion + QStringLiteral(".0.0.0&lang=en-US&acceptformat=crx3,crx2&x=id%3D") + id
+                     + QStringLiteral("%26installsource%3Dondemand%26uc"),
                  QUrl::StrictMode);
     QNetworkRequest req(url);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -300,7 +302,11 @@ void CrxInstaller::installFromStore(const QString& idOrUrl, const QString& brows
         reply->deleteLater();
         const QByteArray body = reply->readAll();
         if (reply->error() != QNetworkReply::NoError || body.size() < 16) {
-            done(false, reply->error() != QNetworkReply::NoError ? reply->errorString() : tr("The store returned no file"));
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            done(false, reply->error() != QNetworkReply::NoError
+                            ? reply->errorString()
+                            : tr("The Chrome Web Store sent no file for this extension (HTTP %1). It may not be offered "
+                                 "to this browser version or region.").arg(status));
             return;
         }
         if (!body.startsWith("Cr24") && !body.startsWith("PK")) {
