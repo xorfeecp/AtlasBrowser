@@ -27,6 +27,8 @@ class Extensions : public QObject {
 public:
     struct Info {
         QString id, name, folder, popup, options;
+        QString sidePanel;          // side_panel.default_path (opened by Atlas in a peek window)
+        QString actionShortcut;     // commands._execute_action suggested key, Chrome syntax
         QIcon icon;
         bool enabled = true;
     };

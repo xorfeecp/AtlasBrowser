@@ -28,7 +28,9 @@ public:
     static QByteArray publicKey(const QByteArray& crx, QString* id = nullptr);
     // manifest.json helpers for an unpacked folder.
     static QString manifestName(const QString& dir);     // resolves __MSG_*__ from _locales
-    static QString manifestPopup(const QString& dir);    // action / browser_action default_popup
+    static QString manifestPopup(const QString& dir);
+    static QString manifestSidePanel(const QString& dir);         // side_panel.default_path
+    static QString manifestActionShortcut(const QString& dir);    // commands._execute_action key ("Alt+Shift+Y")    // action / browser_action default_popup
     static QIcon manifestIcon(const QString& dir);
     static QString folderForId(const QString& id);       // Extensions/<id>[/<sub>] holding manifest.json
 

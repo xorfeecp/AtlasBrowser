@@ -143,6 +143,29 @@ jobs:
           } else { Write-Host "no report (exit $($p.ExitCode))"; "- no report (exit $($p.ExitCode))" >> $env:GITHUB_STEP_SUMMARY }
           if ($p.ExitCode -ne 0) { exit 1 }
 
+      # What WebView2 lets an extension do beyond the basics (badge, dynamic popup, commands, right-click menu, side
+      # panel, declarativeNetRequest) and Atlas's overflow menu and shortcuts. Reported, not a release gate: an
+      # "engine:" FAIL records a limit of WebView2, which docs/RELIABILITY.md explains.
+      - name: Extension engine limits (API probe)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $harness = 'build\tests\extensions'
+          $report = Join-Path $pwd 'extension-probe-report.json'
+          $data = Join-Path $env:RUNNER_TEMP 'atlas-ext-probe'
+          $p = Start-Process "$harness\atlas_extension_tests.exe" -ArgumentList "--phase=4","--report=$report","--data-dir=$data","--fixtures=$pwd\tests\extensions\fixtures" -PassThru
+          if (-not $p.WaitForExit(600000)) { Stop-Process -Id $p.Id -Force; Write-Host 'probe timed out' }
+          "## Extension engine limits (API probe)" >> $env:GITHUB_STEP_SUMMARY
+          if (Test-Path $report) {
+            $r = Get-Content $report -Raw | ConvertFrom-Json
+            foreach ($c in $r.checks) {
+              $line = "$(if ($c.ok) {'PASS'} else {'FAIL'}) $($c.name): $($c.detail)"
+              Write-Host $line
+              "- $line" >> $env:GITHUB_STEP_SUMMARY
+            }
+          } else { Write-Host "no report (exit $($p.ExitCode))"; "- no report (exit $($p.ExitCode))" >> $env:GITHUB_STEP_SUMMARY }
+          if ($p.ExitCode -ne 0) { exit 1 }
+
       - name: Smoke test, shared data and launch-order lock (both executables)
         id: smoke
         continue-on-error: true
@@ -156,6 +179,7 @@ jobs:
           path: |
             extension-report.json
             extension-real-report.json
+            extension-probe-report.json
             smoke-*.json
             smoke-*.png
           if-no-files-found: ignore

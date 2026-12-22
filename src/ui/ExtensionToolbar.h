@@ -1,4 +1,5 @@
 #pragma once
+#include <QKeySequence>
 #include <QPointer>
 #include <QUrl>
 #include <QWidget>
@@ -7,6 +8,7 @@
 
 class QHBoxLayout;
 class QToolButton;
+class QAction;
 
 namespace sb {
 
@@ -60,9 +62,15 @@ private:
     QSize m_content{360, 120};
 };
 
-// Header strip of 28x28 extension buttons (one per enabled extension of the current profile, up to six; the rest stay
-// in the puzzle popover). Left-click opens the action popup (or the options page when there is no popup); right-click
-// offers Options / Disable / Remove.
+// Header strip of 28x28 extension buttons for the enabled extensions of the current profile. Up to six show as buttons;
+// with more, five show and a "»" button lists the rest in a menu. Left-click opens the action popup, or the side panel
+// (side_panel.default_path, shown in a peek window) or the options page when there is no popup; right-click offers
+// Options / Open side panel / Disable / Remove. An extension's "_execute_action" keyboard shortcut from its manifest
+// opens its popup, unless Atlas already uses that key.
+//
+// What WebView2 does not let Atlas do (see docs/RELIABILITY.md, "Extensions"): fire chrome.action.onClicked or
+// chrome.commands.onCommand in the extension (the engine has no call for either), or show the extension's own entries
+// in the page's right-click menu.
 class ExtensionToolbar : public QWidget {
     Q_OBJECT
 public:
@@ -71,14 +79,22 @@ public:
     QString profileId() const { return m_profile; }
     void refreshVisibility();            // asks the toolbar to re-fit (it decides visibility: Zen, room, content)
     int buttonCount() const { return m_shown; }
+    QStringList overflowNames() const { return m_overflowNames; }     // tests / diagnostics
+    QStringList shortcutKeys() const;                                  // tests / diagnostics
+    static QKeySequence chromeKey(const QString& chromeSyntax);        // "Alt+Shift+Y", "Command+Shift+K" -> Qt
 
 signals:
     void contentChanged();
     void openUrl(const QUrl& url);          // options pages open as a normal tab
+    void openSidePanel(const QUrl& url);    // side_panel.default_path
 
 private:
     void rebuild();
+    struct Item;
+    void activate(const QString& id, QWidget* anchor);
     QString m_profile;
+    QList<QAction*> m_shortcuts;
+    QStringList m_overflowNames;
     QHBoxLayout* m_lay = nullptr;
     int m_shown = 0;
 };

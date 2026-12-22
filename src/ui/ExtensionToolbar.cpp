@@ -3,6 +3,8 @@
 #include "features/Extensions.h"
 #include "ui/Popovers.h"
 #include "ui/Theme.h"
+#include <QAction>
+#include <QHash>
 #include <QApplication>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -240,12 +242,64 @@ void ExtensionToolbar::setProfile(const QString& profileId) {
     Extensions::instance()->syncOnLaunch(profileId);   // loads anything missing, then emits changed()
 }
 
+QKeySequence ExtensionToolbar::chromeKey(const QString& chromeSyntax) {
+    QString t = chromeSyntax.trimmed();
+    t.replace("MacCtrl", "Ctrl").replace("Command", "Ctrl").replace("Comma", ",").replace("Period", ".");
+    return QKeySequence::fromString(t, QKeySequence::PortableText);
+}
+
+QStringList ExtensionToolbar::shortcutKeys() const {
+    QStringList out;
+    for (QAction* a : m_shortcuts) out << a->shortcut().toString(QKeySequence::PortableText);
+    return out;
+}
+
+void ExtensionToolbar::activate(const QString& id, QWidget* anchor) {
+    Extensions::Info e;
+    bool found = false;
+    for (const auto& i : Extensions::instance()->cached(m_profile)) if (i.id == id) { e = i; found = true; }
+    if (!found) return;
+    auto extUrl = [&](const QString& rel) {
+        return QUrl(QString("chrome-extension://%1/%2").arg(id, rel.startsWith('/') ? rel.mid(1) : rel));
+    };
+    if (!anchor) anchor = this;
+    if (!e.popup.isEmpty())
+        ExtensionPopupHost::open(m_profile, extUrl(e.popup), QRect(anchor->mapToGlobal(QPoint(0, 0)), anchor->size()), window());
+    else if (!e.sidePanel.isEmpty()) emit openSidePanel(extUrl(e.sidePanel));
+    else if (!e.options.isEmpty()) emit openUrl(extUrl(e.options));
+}
+
 void ExtensionToolbar::rebuild() {
     while (auto* it = m_lay->takeAt(0)) { if (auto* w = it->widget()) w->deleteLater(); delete it; }
-    int shown = 0;
-    for (const Extensions::Info& e : Extensions::instance()->cached(m_profile)) {
-        if (!e.enabled || (e.popup.isEmpty() && e.options.isEmpty())) continue;
-        if (++shown > 6) break;
+    qDeleteAll(m_shortcuts);          // deleting an action takes it off the window too
+    m_shortcuts.clear();
+    m_overflowNames.clear();
+
+    // Extensions with something to open. One that only reacts to chrome.action.onClicked has nothing Atlas can open
+    // (WebView2 can't fire that event), so it stays in the puzzle popover instead of showing a dead button.
+    QList<Extensions::Info> items;
+    for (const Extensions::Info& e : Extensions::instance()->cached(m_profile))
+        if (e.enabled && !(e.popup.isEmpty() && e.options.isEmpty() && e.sidePanel.isEmpty())) items << e;
+    constexpr int kMax = 6;
+    const bool overflow = items.size() > kMax;
+    const int direct = overflow ? kMax - 1 : int(items.size());
+    QHash<QString, QPointer<QToolButton>> buttons;
+    QToolButton* more = nullptr;
+
+    auto fillMenu = [this](QMenu& m, const Extensions::Info& e) {
+        const QString id = e.id, options = e.options, side = e.sidePanel, name = e.name;
+        auto extUrl = [id](const QString& rel) {
+            return QUrl(QString("chrome-extension://%1/%2").arg(id, rel.startsWith('/') ? rel.mid(1) : rel));
+        };
+        if (!options.isEmpty()) m.addAction(tr("Options"), this, [this, options, extUrl] { emit openUrl(extUrl(options)); });
+        if (!side.isEmpty()) m.addAction(tr("Open side panel"), this, [this, side, extUrl] { emit openSidePanel(extUrl(side)); });
+        m.addAction(tr("Disable %1").arg(name), this, [this, id] { Extensions::instance()->setEnabled(m_profile, id, false); });
+        m.addSeparator();
+        m.addAction(tr("Remove from Atlas"), this, [this, id] { Extensions::instance()->remove(m_profile, id); });
+    };
+
+    for (int n = 0; n < direct; ++n) {
+        const Extensions::Info e = items.at(n);
         auto* b = new QToolButton(this);
         b->setObjectName("Chrome");
         b->setAutoRaise(true);
@@ -255,28 +309,78 @@ void ExtensionToolbar::rebuild() {
         b->setCursor(Qt::PointingHandCursor);
         b->setIcon(e.icon.isNull() ? Theme::letterIcon(e.name, QColor("#6366F1"), 18) : e.icon);
         b->setAccessibleName(e.name);
-        b->setToolTip(e.name);
+        b->setToolTip(e.actionShortcut.isEmpty() ? e.name
+                      : QStringLiteral("%1 (%2)").arg(e.name, chromeKey(e.actionShortcut).toString(QKeySequence::NativeText)));
         b->setContextMenuPolicy(Qt::CustomContextMenu);
-        const QString id = e.id, popup = e.popup, options = e.options, name = e.name;
-        auto extUrl = [id](const QString& rel) {
-            return QUrl(QString("chrome-extension://%1/%2").arg(id, rel.startsWith('/') ? rel.mid(1) : rel));
-        };
-        connect(b, &QToolButton::clicked, this, [this, b, popup, options, extUrl] {
-            if (!popup.isEmpty())
-                ExtensionPopupHost::open(m_profile, extUrl(popup), QRect(b->mapToGlobal(QPoint(0, 0)), b->size()), window());
-            else emit openUrl(extUrl(options));
-        });
-        connect(b, &QWidget::customContextMenuRequested, this, [this, b, id, options, name, extUrl](const QPoint& pos) {
+        const QString id = e.id;
+        connect(b, &QToolButton::clicked, this, [this, b, id] { activate(id, b); });
+        connect(b, &QWidget::customContextMenuRequested, this, [this, b, e, fillMenu](const QPoint& pos) {
             QMenu m(b);
-            if (!options.isEmpty()) m.addAction(tr("Options"), this, [this, options, extUrl] { emit openUrl(extUrl(options)); });
-            m.addAction(tr("Disable %1").arg(name), this, [this, id] { Extensions::instance()->setEnabled(m_profile, id, false); });
-            m.addSeparator();
-            m.addAction(tr("Remove from Atlas"), this, [this, id] { Extensions::instance()->remove(m_profile, id); });
+            fillMenu(m, e);
             m.exec(b->mapToGlobal(pos));
         });
         m_lay->addWidget(b);
+        buttons.insert(id, b);
     }
-    m_shown = shown;
+    if (overflow) {
+        more = new QToolButton(this);
+        more->setObjectName("Chrome");
+        more->setAutoRaise(true);
+        more->setFixedSize(28, 28);
+        more->setFocusPolicy(Qt::NoFocus);
+        more->setCursor(Qt::PointingHandCursor);
+        more->setText(QStringLiteral("\u00BB"));
+        const int rest = int(items.size()) - direct;
+        more->setToolTip(tr("%n more extension(s)", nullptr, rest));
+        more->setAccessibleName(tr("More extensions"));
+        QList<Extensions::Info> extra = items.mid(direct);
+        for (const auto& e : extra) m_overflowNames << e.name;
+        connect(more, &QToolButton::clicked, this, [this, more, extra, fillMenu] {
+            QMenu m(more);
+            for (const Extensions::Info& e : extra) {
+                const QIcon ic = e.icon.isNull() ? Theme::letterIcon(e.name, QColor("#6366F1"), 18) : e.icon;
+                if (!e.options.isEmpty() || !e.sidePanel.isEmpty()) {
+                    // A submenu keeps Options / side panel / Disable / Remove reachable for extensions in the overflow.
+                    QMenu* sub = m.addMenu(ic, e.name);
+                    const QString id = e.id;
+                    sub->addAction(e.popup.isEmpty() ? tr("Open") : tr("Open popup"), this, [this, more, id] { activate(id, more); });
+                    sub->addSeparator();
+                    fillMenu(*sub, e);
+                } else {
+                    const QString id = e.id;
+                    QAction* a = m.addAction(ic, e.name, this, [this, more, id] { activate(id, more); });
+                    if (!e.actionShortcut.isEmpty()) a->setShortcut(chromeKey(e.actionShortcut));
+                }
+            }
+            m.exec(more->mapToGlobal(QPoint(0, more->height())));
+        });
+        m_lay->addWidget(more);
+    }
+
+    // "_execute_action" shortcuts: the manifest's suggested key opens the popup (or panel), as in Chrome. Keys that
+    // Atlas already uses keep their Atlas meaning. MainWindow::routeShortcut also runs these while a page has focus.
+    if (QWidget* win = window(); win && win != this) {
+        QList<QKeySequence> taken;
+        for (QAction* a : win->actions()) taken += a->shortcuts();
+        for (const Extensions::Info& e : items) {
+            if (e.actionShortcut.isEmpty()) continue;
+            const QKeySequence k = chromeKey(e.actionShortcut);
+            if (k.isEmpty() || taken.contains(k)) continue;
+            taken << k;
+            auto* a = new QAction(e.name, this);
+            a->setShortcut(k);
+            a->setShortcutContext(Qt::WindowShortcut);
+            const QString id = e.id;
+            QPointer<QToolButton> b = buttons.value(id);
+            QPointer<QToolButton> mo = more;
+            connect(a, &QAction::triggered, this, [this, id, b, mo] {
+                activate(id, b ? static_cast<QWidget*>(b) : mo ? static_cast<QWidget*>(mo) : static_cast<QWidget*>(this));
+            });
+            win->addAction(a);
+            m_shortcuts << a;
+        }
+    }
+    m_shown = direct + (overflow ? 1 : 0);
     refreshVisibility();
 }
 

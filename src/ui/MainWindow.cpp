@@ -454,6 +454,10 @@ void MainWindow::buildUi() {
     }
     m_extBar = new ExtensionToolbar(m_header);           // one 28px icon per enabled extension, popups on click
     connect(m_extBar, &ExtensionToolbar::openUrl, this, [this](const QUrl& u) { newTab(u, true); });
+    // Chrome's side panel has no WebView2 equivalent: the panel page opens in a peek window beside the page instead.
+    connect(m_extBar, &ExtensionToolbar::openSidePanel, this, [this](const QUrl& u) {
+        if (m_active && !m_active->isPrivate()) peek(m_active, u); else newTab(u, true);
+    });
     hl->addWidget(m_extBar);
     m_hExt = hbtn(Theme::Puzzle, tr("Extensions (Ctrl+Shift+E)"));
     m_hDownloads = hbtn(Theme::Download, tr("Downloads"));

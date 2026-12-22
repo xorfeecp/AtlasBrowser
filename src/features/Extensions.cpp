@@ -140,6 +140,8 @@ void Extensions::list(const QString& profileId, std::function<void(bool, const Q
                     if (i.name.isEmpty() || i.name.startsWith("__MSG_")) i.name = mn;
                     i.popup = CrxInstaller::manifestPopup(i.folder);
                     i.options = manifestOptions(i.folder);
+                    i.sidePanel = CrxInstaller::manifestSidePanel(i.folder);
+                    i.actionShortcut = CrxInstaller::manifestActionShortcut(i.folder);
                     i.icon = CrxInstaller::manifestIcon(i.folder);
                 }
                 if (i.name.isEmpty()) i.name = e.id;

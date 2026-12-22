@@ -2,6 +2,8 @@
 //
 //   atlas_extension_tests --phase=1 --report=<json> --fixtures=<dir> [--data-dir=<dir>]
 //   atlas_extension_tests --phase=2 --report=<json> --data-dir=<same dir>     (after a restart: persistence)
+//   atlas_extension_tests --phase=3 --report=<json> --data-dir=<dir>          (real extensions from the Chrome Web Store)
+//   atlas_extension_tests --phase=4 --report=<json> --data-dir=<dir> --fixtures=<dir>   (engine limits: badges, menus, ...)
 //
 // Every check records what actually happened in the engine (DOM attributes written by the extension's content
 // script, values its popup read from chrome.* APIs), not just whether an icon showed up.
@@ -16,6 +18,7 @@
 #include "ui/ExtensionToolbar.h"
 #include "ui/Theme.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -76,6 +79,44 @@ QJsonValue eval(WebView* v, const QString& js, int timeoutMs = 8000) {
     v->executeScript(js, [&](const QString& json) { result = com::decodeScriptResult(json); done = true; });
     waitFor([&] { return done; }, timeoutMs);
     return result;
+}
+
+// Runs `js` through the DevTools protocol and waits for the promise it returns (executeScript can't await).
+// Exceptions come back as "error: ...". State is shared so a late answer after a timeout writes nowhere stale.
+QJsonValue evalAwait(WebView* v, const QString& js, int timeoutMs = 12000) {
+    struct St { bool done = false; QJsonValue out = QStringLiteral("(no answer)"); };
+    auto st = std::make_shared<St>();
+    v->callDevTools("Runtime.evaluate", QJsonObject{{"expression", js}, {"awaitPromise", true}, {"returnByValue", true}},
+                    [st](const QString& json) {
+        const QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
+        if (json.isEmpty()) st->out = QStringLiteral("error: DevTools call failed");
+        else if (o.contains("exceptionDetails")) {
+            const QJsonObject ex = o.value("exceptionDetails").toObject();
+            st->out = "error: " + ex.value("exception").toObject().value("description").toString(ex.value("text").toString());
+        } else st->out = o.value("result").toObject().value("value");
+        st->done = true;
+    });
+    waitFor([st] { return st->done; }, timeoutMs);
+    return st->out;
+}
+
+QString compact(const QJsonValue& v) {
+    if (v.isString()) return v.toString();
+    if (v.isObject()) return QString::fromUtf8(QJsonDocument(v.toObject()).toJson(QJsonDocument::Compact));
+    if (v.isArray()) return QString::fromUtf8(QJsonDocument(v.toArray()).toJson(QJsonDocument::Compact));
+    return QString::fromUtf8(QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact)).mid(1).chopped(1);
+}
+
+// One network request from a page: "loaded", "blocked" (the request failed) or "timeout".
+QString netProbe(WebView* page, const QString& url, bool asImage) {
+    const QString js = QStringLiteral(
+        "new Promise(function(res){var t=setTimeout(function(){res('timeout')},9000);"
+        "function done(v){clearTimeout(t);res(v);}"
+        "if(%2){var i=new Image();i.onload=function(){done('loaded')};i.onerror=function(){done('blocked')};i.src=%1;}"
+        "else fetch(%1,{mode:'no-cors',cache:'no-store'}).then(function(){done('loaded')},function(){done('blocked')});})")
+        .arg(QString::fromUtf8(QJsonDocument(QJsonArray{url}).toJson(QJsonDocument::Compact)).mid(1).chopped(1),
+             asImage ? "true" : "false");
+    return evalAwait(page, js, 12000).toString();
 }
 
 bool loadAndWait(WebView* v, const QUrl& url, int timeoutMs = 20000) {
@@ -360,21 +401,49 @@ void phase3(QWidget* host, PageServer& server) {
             const QString bgc = eval(page, "getComputedStyle(document.body).backgroundColor").toString();
             check(tag + "content script darkens the page", styled, "darkreader markers " + QString(styled ? "present" : "absent") + ", body background " + bgc);
         } else if (QLatin1String(e.kind) == QLatin1String("block")) {
-            // Its rulesets are switched on by its service worker after install: try for up to 30 s.
-            QString ad;
-            int tries = 0;
+            // Read the extension's own state from one of its pages: which rulesets are on, how many rules.
+            WebView* ext = makeView(kProfileR, host, {0, 610, 320, 80});
+            const QString pop = CrxInstaller::manifestPopup(folderOrErr);
+            loadAndWait(ext, QUrl("chrome-extension://" + QLatin1String(e.id) + "/" + (pop.isEmpty() ? QStringLiteral("manifest.json") : pop)));
+            QString rulesets;
             QElapsedTimer t;
             t.start();
-            while (t.elapsed() < 30000) {
-                ++tries;
-                loadAndWait(page, server.url(QStringLiteral("/ads?%1").arg(tries)));
-                waitFor([&] { return !attr(page, "data-ad").isEmpty(); }, 10000);
-                ad = attr(page, "data-ad");
-                if (ad == "blocked") break;
-                pump(3000);
+            while (t.elapsed() < 30000) {      // its service worker switches the default rulesets on after install
+                rulesets = compact(evalAwait(ext,
+                    "(async()=>{const d=chrome.declarativeNetRequest; if(!d) return 'no chrome.declarativeNetRequest';"
+                    "const on=await d.getEnabledRulesets(); let free='?'; try{free=await d.getAvailableStaticRuleCount();}catch(e){}"
+                    "let dyn='?'; try{dyn=(await d.getDynamicRules()).length;}catch(e){}"
+                    "return JSON.stringify({enabled:on,availableStatic:free,dynamic:dyn});})()"));
+                if (rulesets.contains("\"enabled\":[\"")) break;   // a non-empty list
+                pump(2000);
             }
-            check(tag + "blocks a known ad host (declarativeNetRequest)", controlAd == "loaded" && ad == "blocked",
-                  QStringLiteral("with extension: %1 after %2 load(s) in %3 s, without: %4").arg(ad).arg(tries).arg(t.elapsed() / 1000).arg(controlAd));
+            check(tag + "rulesets switched on (read from the extension)", rulesets.contains("enabled") && !rulesets.contains("\"enabled\":[]"),
+                  rulesets + QStringLiteral(" after %1 s").arg(t.elapsed() / 1000));
+            ext->deleteLater();
+            // Several well-known ad and tracker requests, with and without the extension. adsbygoogle.js and
+            // analytics.js are ones uBlock swaps for a harmless stand-in (a redirect), which loads; the others
+            // are plain blocks, where the request fails.
+            struct Probe { const char* url; bool image; bool redirect; };
+            const Probe probes[] = {
+                {"https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", false, true},
+                {"https://www.google-analytics.com/analytics.js", false, true},
+                {"https://ib.adnxs.com/ut/v3/prebid", false, false},
+                {"https://ad.doubleclick.net/favicon.ico", true, false},
+                {"https://www.facebook.com/tr?id=1&ev=PageView&noscript=1", true, false},
+                {"https://static.ads-twitter.com/uwt.js", false, false},
+            };
+            loadAndWait(page, server.url("/ads?probe"));
+            loadAndWait(control, server.url("/ads?probe"));
+            int plainBlocked = 0, plainCounted = 0;
+            QStringList rows;
+            for (const Probe& p : probes) {
+                const QString with = netProbe(page, QLatin1String(p.url), p.image);
+                const QString without = netProbe(control, QLatin1String(p.url), p.image);
+                rows << QStringLiteral("%1 %2/%3").arg(QUrl(QLatin1String(p.url)).host(), with, without);
+                if (!p.redirect && without == "loaded") { ++plainCounted; if (with == "blocked") ++plainBlocked; }
+            }
+            check(tag + "blocks ad and tracker requests (with/without extension)", plainCounted > 0 && plainBlocked == plainCounted,
+                  QStringLiteral("%1 of %2 plain-block hosts blocked; ").arg(plainBlocked).arg(plainCounted) + rows.join(", "));
         }
 
         // Its toolbar popup renders (the same popup host the toolbar button uses).
@@ -421,6 +490,115 @@ void phase3(QWidget* host, PageServer& server) {
     }
 }
 
+// Phase 4: what the engine lets an extension do beyond the basics, measured with tests/extensions/fixtures/atlas-api-probe
+// (badge, dynamic popup, commands, context menu, side panel, declarativeNetRequest) plus Atlas's own handling of
+// more than six extensions (overflow menu) and "_execute_action" shortcuts. Engine checks are named "engine:" and
+// record what WebView2 does; a FAIL there is a limit of the engine, reported as such in docs/RELIABILITY.md.
+const char* kProfileP = "exttest-probe";
+
+void phase4(QWidget* host, PageServer& server, const QString& fixtures) {
+    const QString root = Paths::dataRoot() + "/Extensions";
+    copyDir(fixtures + "/atlas-api-probe", root + "/atlas-api-probe");
+    WebView* page = makeView(kProfileP, host, {0, 0, 640, 600});
+    if (!page->isReady()) { check("probe: engine", false, "no WebView2 controller"); return; }
+    loadAndWait(page, server.url("/probe"));
+    bool done = false, ok = false;
+    QString res;
+    Extensions::instance()->install(kProfileP, root + "/atlas-api-probe", [&](bool o, const QString& r) { ok = o; res = r; done = true; });
+    waitFor([&] { return done; }, 30000);
+    QString id;
+    listIds(kProfileP, nullptr, {});
+    for (const auto& i : Extensions::instance()->cached(kProfileP)) if (i.name == "Atlas API Probe") id = i.id;
+    check("probe: installs", ok && !id.isEmpty(), ok ? "id " + id : res);
+    if (id.isEmpty()) return;
+    pump(2500);                                   // onInstalled: context menu item, badge
+
+    // An extension page of the probe (the same kind of view the toolbar popup uses).
+    WebView* ext = makeView(kProfileP, host, {650, 0, 340, 300});
+    loadAndWait(ext, QUrl("chrome-extension://" + id + "/popup.html"));
+    waitFor([&] { return !eval(ext, "document.body ? (document.body.getAttribute('data-apis') || '') : ''").toString().isEmpty(); }, 10000);
+    const QJsonObject pageApis = QJsonDocument::fromJson(eval(ext, "document.body.getAttribute('data-apis') || '{}'").toString().toUtf8()).object();
+    const QJsonValue swApisV = evalAwait(ext, "new Promise(r=>chrome.runtime.sendMessage({type:'apis'}, a=>r(JSON.stringify(a||{}))))");
+    const QJsonObject swApis = QJsonDocument::fromJson(swApisV.toString().toUtf8()).object();
+    QStringList present, missing;
+    for (auto it = pageApis.begin(); it != pageApis.end(); ++it)
+        (it.value().toBool() || swApis.value(it.key()).toBool() ? present : missing) << it.key();
+    check("engine: extension API surface (page or service worker)", !present.isEmpty(),
+          QStringLiteral("%1 present, %2 missing: %3").arg(present.size()).arg(missing.size()).arg(missing.join(' ')));
+    g_state.insert("apiPresent", QJsonArray::fromStringList(present));
+    g_state.insert("apiMissing", QJsonArray::fromStringList(missing));
+    check("engine: service worker answers", !swApis.isEmpty(), swApisV.toString().left(120));
+
+    // Badges: set by the worker on install; can an extension page read it back (what a toolbar would need)?
+    const QString badge = compact(evalAwait(ext,
+        "chrome.action && chrome.action.getBadgeText ? new Promise(r=>chrome.action.getBadgeText({}, t=>r(String(t)))) : 'no chrome.action.getBadgeText'"));
+    check("engine: action badge text set and read back", badge == "7", "getBadgeText -> " + badge);
+    const QString popupNow = compact(evalAwait(ext,
+        "chrome.action && chrome.action.setPopup ? new Promise(r=>chrome.action.setPopup({popup:'panel.html'},()=>chrome.action.getPopup({},p=>{chrome.action.setPopup({popup:'popup.html'});r(String(p))}))) : 'no chrome.action.setPopup'"));
+    check("engine: dynamic popup (setPopup/getPopup)", popupNow.endsWith("panel.html"), "getPopup after setPopup -> " + popupNow);
+    const QString openPopup = compact(evalAwait(ext,
+        "chrome.action && chrome.action.openPopup ? chrome.action.openPopup().then(()=> 'opened', e=> 'error: '+e.message) : 'no chrome.action.openPopup'", 6000));
+    check("engine: action.openPopup", openPopup == "opened", openPopup);
+    const QString cmds = compact(evalAwait(ext,
+        "chrome.commands && chrome.commands.getAll ? new Promise(r=>chrome.commands.getAll(c=>r(JSON.stringify(c.map(x=>x.name+'='+x.shortcut))))) : 'no chrome.commands.getAll'"));
+    check("engine: commands.getAll", cmds.contains("_execute_action"), cmds);
+    const QString side = compact(evalAwait(ext,
+        "chrome.sidePanel && chrome.sidePanel.getOptions ? chrome.sidePanel.getOptions({}).then(o=>JSON.stringify(o), e=>'error: '+e.message) : 'no chrome.sidePanel'"));
+    check("engine: sidePanel API", side.contains("panel.html"), side);
+
+    // declarativeNetRequest: the probe's static rule blocks any URL containing "atlas-dnr-block".
+    loadAndWait(page, server.url("/probe"));
+    const QString dnrBlocked = netProbe(page, server.url("/atlas-dnr-block.js").toString(), false);
+    const QString dnrOther = netProbe(page, server.url("/allowed.js").toString(), false);
+    check("engine: declarativeNetRequest static rule blocks", dnrBlocked == "blocked" && dnrOther == "loaded",
+          "matching request: " + dnrBlocked + ", other request: " + dnrOther);
+
+    // Context menu: does the page's right-click menu include the extension's item?
+    QStringList labels;
+    bool got = false;
+    page->setFocus();
+    page->probeContextMenu(QPoint(120, 160), [&](QStringList l) { labels = l; got = true; });
+    waitFor([&] { return got; }, 8000);
+    check("engine: extension item in the page's right-click menu", labels.join('|').contains("Atlas probe item"),
+          got ? labels.join(" | ").left(300) : QStringLiteral("no menu event"));
+
+    // Atlas: more than six extensions -> five buttons + overflow; "_execute_action" shortcut registered.
+    for (int n = 1; n <= 6; ++n) {
+        const QString dir = root + QStringLiteral("/atlas-filler-%1").arg(n);
+        copyDir(fixtures + "/atlas-test-ext", dir);
+        QFile mf(dir + "/manifest.json");
+        mf.open(QIODevice::ReadOnly);
+        QByteArray m = mf.readAll();
+        mf.close();
+        m.replace("\"Atlas Test Extension\"", QStringLiteral("\"Atlas Filler %1\"").arg(n).toUtf8());
+        mf.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        mf.write(m);
+        mf.close();
+        done = false;
+        Extensions::instance()->install(kProfileP, dir, [&](bool, const QString&) { done = true; });
+        waitFor([&] { return done; }, 30000);
+    }
+    listIds(kProfileP, nullptr, {});
+    auto* bar = new ExtensionToolbar(host);
+    bar->setProfile(kProfileP);
+    bar->show();
+    waitFor([&] { return bar->buttonCount() == 6 && bar->overflowNames().size() >= 2; }, 15000);
+    check("atlas: more than six extensions go into an overflow menu", bar->buttonCount() == 6 && bar->overflowNames().size() == 2,
+          QStringLiteral("%1 buttons in the strip, overflow: %2").arg(bar->buttonCount()).arg(bar->overflowNames().join(", ")));
+    check("atlas: _execute_action shortcut registered", bar->shortcutKeys().contains("Alt+Shift+Y"),
+          "[" + bar->shortcutKeys().join(", ") + "]");
+    ExtensionPopupHost::closeAll();
+    // Trigger the shortcut action itself: the probe's popup opens.
+    for (QAction* a : host->actions())
+        if (a->shortcut() == QKeySequence(QStringLiteral("Alt+Shift+Y"))) { a->trigger(); break; }
+    waitFor([] { return ExtensionPopupHost::current() && ExtensionPopupHost::current()->isVisible(); }, 8000);
+    auto* pop = ExtensionPopupHost::current();
+    check("atlas: the shortcut opens the extension's popup", pop && pop->isVisible() && pop->view() &&
+          waitFor([&] { return pop->view()->url().toString().contains(id); }, 8000),
+          pop && pop->view() ? pop->view()->url().toString() : QStringLiteral("no popup"));
+    ExtensionPopupHost::closeAll();
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -437,13 +615,13 @@ int main(int argc, char* argv[]) {
     }
     if (g_reportPath.isEmpty()) g_reportPath = QDir::current().filePath("extension-report.json");
     if (dataDir.isEmpty()) dataDir = QDir::temp().filePath("atlas-extension-tests");
-    if (phase == 1) QDir(dataDir).removeRecursively();
+    if (phase == 1 || phase == 4) QDir(dataDir).removeRecursively();
     Paths::setDataRootOverride(dataDir);
-    if (phase == 3) QFile::remove(g_reportPath);
+    if (phase == 3 || phase == 4) QFile::remove(g_reportPath);
     if (phase == 2) {
         QFile in(g_reportPath);
         if (in.open(QIODevice::ReadOnly)) g_state = QJsonDocument::fromJson(in.readAll()).object().value("state").toObject();
-    } else {
+    } else if (phase == 1) {
         QFile::remove(g_reportPath);
     }
 
@@ -462,6 +640,7 @@ int main(int argc, char* argv[]) {
 
     if (phase == 1) phase1(&host, server, fixtures);
     else if (phase == 3) phase3(&host, server);
+    else if (phase == 4) phase4(&host, server, fixtures);
     else phase2(&host, server);
     writeReport();
 
