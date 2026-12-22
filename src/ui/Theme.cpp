@@ -237,7 +237,10 @@ void Theme::buildTokens() {
         p.fillHover = m_dark ? QColor(255, 255, 255, 28) : mix(p.canvas, p.text, 0.075);
         p.hover = p.fill;
         p.selected = m_dark ? QColor(255, 255, 255, 26) : p.surface;
-        p.muted = mix(p.text2, p.canvas, 0.35);
+        // Quieter than text2, but still readable as small text: 4.5:1 on the canvas (WCAG AA), lightened only that far.
+        p.muted = p.text2;
+        for (qreal t = 0.35; t > 0.0; t -= 0.025)
+            if (contrast(mix(p.text2, p.canvas, t), p.canvas) >= 4.5) { p.muted = mix(p.text2, p.canvas, t); break; }
         p.track = m_dark ? QColor(255, 255, 255, 34) : mix(p.canvas, p.text, 0.09);
         p.card = m_dark ? QColor(255, 255, 255, 8) : mix(p.surface, p.canvas, 0.6);
         p.ntpTop = QColor(m_dark ? pr.ntp[2] : pr.ntp[0]);
@@ -406,6 +409,7 @@ QMenu { background: %SURFACE%; color: %TEXT%; border: %POPBORDER%; border-radius
 QMenu::item { padding: 7px 24px 7px 12px; border-radius: 6px; }
 QMenu::item:selected { background: %FILL%; }
 QMenu::separator { height: 1px; background: %HAIR%; margin: 5px 8px; }
+QMenu::right-arrow { image: url(:/icons/chevron-right.svg); width: 12px; height: 12px; margin-right: 6px; }
 QScrollBar:vertical { width: 8px; background: transparent; margin: 2px; }
 QScrollBar::handle:vertical { background: %HAIR%; border-radius: 3px; min-height: 24px; }
 QScrollBar::handle:vertical:hover { background: %MUTED%; }

@@ -1,4 +1,6 @@
 #include "ui/Controls.h"
+#include <QAbstractButton>
+#include <QFocusEvent>
 #include "ui/SvgIconFactory.h"
 #include "ui/Theme.h"
 #include <QFontMetricsF>
@@ -347,6 +349,10 @@ RoundedSurface* RoundedSurface::install(QWidget* w, Style s) {
 }
 
 bool RoundedSurface::eventFilter(QObject* o, QEvent* e) {
+    if (e->type() == QEvent::FocusIn) {         // a focus ring only when the keyboard brought focus here
+        const auto r = static_cast<QFocusEvent*>(e)->reason();
+        o->setProperty("kbdFocus", r == Qt::TabFocusReason || r == Qt::BacktabFocusReason);
+    }
     if (e->type() == QEvent::HoverEnter || e->type() == QEvent::HoverLeave || e->type() == QEvent::FocusIn
         || e->type() == QEvent::FocusOut)
         static_cast<QWidget*>(o)->update();
@@ -369,6 +375,13 @@ bool RoundedSurface::eventFilter(QObject* o, QEvent* e) {
     if (fill.alpha() > 0) p.fillPath(path, fill);
     const QColor border = m_style.border ? m_style.border() : QColor();
     if (border.isValid() && border.alpha() > 0) { p.setPen(QPen(border, 1)); p.setBrush(Qt::NoBrush); p.drawPath(path); }
+    if (w->hasFocus() && w->property("kbdFocus").toBool() && qobject_cast<QAbstractButton*>(w)) {
+        QPainterPath ring;                       // buttons: 2px accent ring, outside the fill (text fields show their own)
+        ring.addRoundedRect(card.adjusted(-0.5, -0.5, 0.5, 0.5), rad + 1, rad + 1);
+        p.setPen(QPen(Theme::instance()->accent(), 2));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(ring);
+    }
     return false;          // let the widget paint its own content (text, cursor, children) on top
 }
 

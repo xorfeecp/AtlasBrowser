@@ -495,8 +495,11 @@ struct Smoke {
 static void shoot(QWidget* w, const QString& dir, const QString& name) {
     if (dir.isEmpty() || !w) return;
     QScreen* sc = w->screen() ? w->screen() : QGuiApplication::primaryScreen();
-    const QRect g = w->frameGeometry();
-    sc->grabWindow(0, g.x(), g.y(), g.width(), g.height()).save(QDir(dir).filePath(name + ".png"));
+    // Grab the whole screen and crop in device pixels: grabWindow's rectangle was off at 125% / 150% scaling.
+    const QPixmap full = sc->grabWindow(0);
+    const qreal dpr = full.width() / qreal(sc->geometry().width());
+    const QRect g = w->frameGeometry().translated(-sc->geometry().topLeft());
+    full.copy(QRect(g.topLeft() * dpr, g.size() * dpr)).save(QDir(dir).filePath(name + ".png"));
 }
 
 void MainWindow::runSmokeTest(const QString& reportPath) {

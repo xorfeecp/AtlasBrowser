@@ -22,8 +22,10 @@ namespace sb {
 static void shot(QWidget* w, const QString& dir, const QString& name) {
     if (dir.isEmpty() || !w) return;
     QScreen* sc = w->screen() ? w->screen() : QGuiApplication::primaryScreen();
-    const QRect g = w->frameGeometry();
-    sc->grabWindow(0, g.x(), g.y(), g.width(), g.height()).save(QDir(dir).filePath(name + ".png"));
+    const QPixmap full = sc->grabWindow(0);              // crop in device pixels (the rect form was off when scaled)
+    const qreal dpr = full.width() / qreal(sc->geometry().width());
+    const QRect g = w->frameGeometry().translated(-sc->geometry().topLeft());
+    full.copy(QRect(g.topLeft() * dpr, g.size() * dpr)).save(QDir(dir).filePath(name + ".png"));
 }
 
 static void settle(int rounds = 6) {

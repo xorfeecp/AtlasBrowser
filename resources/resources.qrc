@@ -6,6 +6,7 @@
     <file>js/reader.js</file>
     <file>js/reader.css</file>
     <file>icons/chevron-down.svg</file>
+    <file>icons/chevron-right.svg</file>
     <file>icons/app.png</file>
   </qresource>
   <!-- Fonts in resources/fonts/ are added automatically by CMakeLists.txt. -->

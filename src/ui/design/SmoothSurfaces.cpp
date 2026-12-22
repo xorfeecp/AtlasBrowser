@@ -190,6 +190,11 @@ void SmoothSurfaces::install() {
 }
 
 bool SmoothSurfaces::eventFilter(QObject* o, QEvent* e) {
+    // Icon-only buttons: screen readers read the tooltip as the button's name ("Downloads (Ctrl+J)" -> "Downloads").
+    if ((e->type() == QEvent::ToolTipChange || e->type() == QEvent::Polish) && o->isWidgetType()) {
+        if (auto* b = qobject_cast<QAbstractButton*>(o); b && b->text().isEmpty() && b->accessibleName().isEmpty() && !b->toolTip().isEmpty())
+            b->setAccessibleName(b->toolTip().section(QLatin1String(" ("), 0, 0));
+    }
     if (e->type() == QEvent::Polish && o->isWidgetType()) {
         auto* w = static_cast<QWidget*>(o);
         if (!w->property("smoothSurface").toBool() && themed(w)) installFor(w);
