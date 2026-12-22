@@ -360,12 +360,21 @@ void phase3(QWidget* host, PageServer& server) {
             const QString bgc = eval(page, "getComputedStyle(document.body).backgroundColor").toString();
             check(tag + "content script darkens the page", styled, "darkreader markers " + QString(styled ? "present" : "absent") + ", body background " + bgc);
         } else if (QLatin1String(e.kind) == QLatin1String("block")) {
-            pump(3000);                                                     // rulesets load after install
-            loadAndWait(page, server.url("/ads"));
-            waitFor([&] { return !attr(page, "data-ad").isEmpty(); }, 15000);
-            const QString ad = attr(page, "data-ad");
-            check(tag + "blocks a known ad script (network rules)", controlAd == "loaded" && ad == "blocked",
-                  "with extension: " + ad + ", without: " + controlAd);
+            // Its rulesets are switched on by its service worker after install: try for up to 30 s.
+            QString ad;
+            int tries = 0;
+            QElapsedTimer t;
+            t.start();
+            while (t.elapsed() < 30000) {
+                ++tries;
+                loadAndWait(page, server.url(QStringLiteral("/ads?%1").arg(tries)));
+                waitFor([&] { return !attr(page, "data-ad").isEmpty(); }, 10000);
+                ad = attr(page, "data-ad");
+                if (ad == "blocked") break;
+                pump(3000);
+            }
+            check(tag + "blocks a known ad host (declarativeNetRequest)", controlAd == "loaded" && ad == "blocked",
+                  QStringLiteral("with extension: %1 after %2 load(s) in %3 s, without: %4").arg(ad).arg(tries).arg(t.elapsed() / 1000).arg(controlAd));
         }
 
         // Its toolbar popup renders (the same popup host the toolbar button uses).

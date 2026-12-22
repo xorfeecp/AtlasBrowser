@@ -69,6 +69,8 @@ Both open the same browser data, so you can try the redesign without losing or c
 
 ## Tests
 
+The reliability audit, the full regression plan and the extension support notes are in [RELIABILITY.md](RELIABILITY.md).
+
 * Unit tests (`tests/`, run in CI with `ctest -R ^tst_`): instance lock, migrations (a database in the classic v1 format, backup, rollback),
   editions and switch policy, search shortcuts, backup export/import, performance policy, extension manifests.
 * Extension harness (`tests/extensions`, real WebView2 engine in CI): install, content scripts, service worker,
