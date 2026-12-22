@@ -535,7 +535,7 @@ void MainWindow::buildUi() {
     row2->addLayout(m_topPins);
     m_topTabs = new QTabBar(m_topBar);
     m_topTabs->setObjectName("TopTabs");
-    m_topTabs->setTabsClosable(true);
+    m_topTabs->setTabsClosable(false);       // each tab gets Atlas's own close button (see rebuild), not Qt's default
     m_topTabs->setMovable(false);
     m_topTabs->setExpanding(false);
     m_topTabs->setDrawBase(false);
@@ -1674,6 +1674,21 @@ void MainWindow::refreshTopTabBar() {
                 });
                 m_topTabs->setTabButton(i, QTabBar::LeftSide, mb);
             }
+            {   // Atlas's close glyph, sized and coloured like the rest of the chrome
+                auto* cb = new QToolButton(m_topTabs);
+                cb->setObjectName("Chrome");
+                cb->setAutoRaise(true);
+                cb->setFixedSize(18, 18);
+                cb->setIconSize({10, 10});
+                cb->setFocusPolicy(Qt::NoFocus);
+                cb->setCursor(Qt::PointingHandCursor);
+                cb->setIcon(th->glyph(Theme::Close, 10, th->text2()));
+                cb->setToolTip(tr("Close tab (Ctrl+W)"));
+                cb->setAccessibleName(tr("Close tab"));
+                const QString tid = t->id();
+                connect(cb, &QToolButton::clicked, this, [this, tid] { closeTab(tabById(tid)); });
+                m_topTabs->setTabButton(i, QTabBar::RightSide, cb);
+            }
             if (t == m_active) m_topTabs->setCurrentIndex(i);
         }
     }
@@ -2663,6 +2678,13 @@ void MainWindow::pollFullscreenPill() {
 // Ctrl+Shift+B and the toolbar's bookmark button open the bookmarks popover; the star bookmarks the page. The sidebar
 // keeps its own collapsible Bookmarks section (toggled from its header), reading the same store.
 BookmarksPopover* MainWindow::bookmarksPopover() {
+    // The popover bakes theme colours into its style sheets when it is built, so a light one reused after switching
+    // to dark showed black text on the dark card. Build a fresh one whenever the theme differs from its own.
+    const QString look = QStringLiteral("%1/%2").arg(Theme::instance()->dark()).arg(Theme::instance()->accent().name());
+    if (m_bmPop && !m_bmPop->isVisible() && m_bmPop->property("atlasLook").toString() != look) {
+        m_bmPop->deleteLater();
+        m_bmPop = nullptr;
+    }
     if (!m_bmPop) {
         m_bmPop = new BookmarksPopover(this);
         m_bmPop->currentUrl = [this] { return m_active ? m_active->url() : QUrl(); };
@@ -2670,6 +2692,7 @@ BookmarksPopover* MainWindow::bookmarksPopover() {
         m_bmPop->openUrl = [this](const QUrl& u, bool inNewTab) { openUrl(u, inNewTab); };
         m_bmPop->openLibrary = [this] { openLibrary("bookmarks"); };
         connect(m_bmPop, &BookmarksPopover::bookmarksChanged, this, [this] { updateBookmarkStar(); scheduleRebuild(); });
+        m_bmPop->setProperty("atlasLook", look);
     }
     return m_bmPop;
 }

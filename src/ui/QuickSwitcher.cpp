@@ -551,6 +551,7 @@ CommandPalette::CommandPalette(QWidget* owner)
     m_list->setSections(true);
     m_list->setStyleSheet("QListWidget#Popup{border:none;padding:0;background:transparent;}");
     lay->addWidget(m_list);
+    lay->addStretch(1);      // any spare height goes below the rows, so the field stays at the top of the card
     connect(m_list, &QListWidget::itemClicked, this, [this] {
         hide();
         emit entryActivated(m_list->entry(m_list->currentRow()), false);
@@ -617,7 +618,9 @@ void CommandPalette::fitToContent() {
     if (QScreen* sc = m_owner->window()->screen())
         room = std::clamp(sc->availableGeometry().bottom() - (g.top() + std::max(40, g.height() / 7)) - 160, 120, 420);
     m_list->setFixedHeight(std::min(room, rows + 14));
-    if (auto* lay = layout()) lay->activate();
+    // Drop the cached size hints first: a stale hint from a longer list kept the palette tall while typing.
+    if (QLayout* cl = m_card->layout()) { cl->invalidate(); cl->activate(); }
+    if (auto* lay = layout()) { lay->invalidate(); lay->activate(); }
     const int w = std::min(560, g.width() - 80) + 48;
     // outer shadow margins 24+24, card padding 10+10, field 40, spacing 8
     int h = 48 + 20 + 40 + (rows > 0 ? 8 + m_list->height() : 0);

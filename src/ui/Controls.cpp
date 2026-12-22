@@ -1,6 +1,7 @@
 #include "ui/Controls.h"
 #include "ui/SvgIconFactory.h"
 #include "ui/Theme.h"
+#include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
@@ -256,7 +257,7 @@ QMargins PillButton::shadowMargins() const { return m_elevate ? QMargins(3, 2, 3
 
 QSize PillButton::sizeHint() const {
     const QFontMetrics fm(font());
-    int w = 2 * m_pad + fm.horizontalAdvance(text().trimmed());
+    int w = 2 * m_pad + fm.horizontalAdvance(text().trimmed()) + 2;   // +2: the card's half-pixel inset and rounding
     if (!icon().isNull()) w += iconSize().width() + (text().trimmed().isEmpty() ? 0 : 6);
     const int h = std::max(fm.height() + 10, iconSize().height() + 8);
     const QMargins m = shadowMargins();
@@ -312,11 +313,16 @@ void PillButton::paintEvent(QPaintEvent*) {
     const QString t = text().trimmed();
     const QSize is = iconSize();
     const bool hasIcon = !icon().isNull();
-    const QFontMetrics fm(font());
+    const QFontMetricsF fm(font());
     const QRectF inner = card.adjusted(m_pad, 0, -m_pad, 0);
     const int gap = hasIcon && !t.isEmpty() ? 6 : 0;
-    const int textW = std::min(fm.horizontalAdvance(t), int(inner.width()) - (hasIcon ? is.width() + gap : 0));
-    const int contentW = (hasIcon ? is.width() + gap : 0) + std::max(0, textW);
+    // Elide only when the label really doesn't fit. Truncating the room to whole pixels used to cut a label whose
+    // width equals the size hint by one pixel, which turned "Google" into "Goo...".
+    const qreal natural = fm.horizontalAdvance(t);
+    const qreal room = inner.width() - (hasIcon ? is.width() + gap : 0);
+    const bool fits = natural <= room + 1.5;
+    const qreal textW = fits ? natural : std::max<qreal>(0, room);
+    const qreal contentW = (hasIcon ? is.width() + gap : 0) + textW;
     qreal x = (m_align & Qt::AlignLeft) ? inner.left() : inner.left() + (inner.width() - contentW) / 2.0;
     if (hasIcon) {
         icon().paint(&p, QRect(int(std::round(x)), int(std::round(card.center().y() - is.height() / 2.0)), is.width(), is.height()),
@@ -326,8 +332,8 @@ void PillButton::paintEvent(QPaintEvent*) {
     if (!t.isEmpty() && textW > 0) {
         p.setFont(font());
         p.setPen(ink);
-        p.drawText(QRectF(x, card.top(), textW + 1, card.height()), Qt::AlignVCenter | Qt::AlignLeft,
-                   fm.elidedText(t, Qt::ElideRight, textW));
+        p.drawText(QRectF(x, card.top(), textW + 2, card.height()), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextDontClip,
+                   fits ? t : fm.elidedText(t, Qt::ElideRight, textW));
     }
 }
 
