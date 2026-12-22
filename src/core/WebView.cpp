@@ -1049,6 +1049,10 @@ void WebView::applyRegion() {
 
 void WebView::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
+    // A stacked layout resizes every tab, hidden ones too. Sizing a hidden page (put_Bounds crosses to the browser
+    // process, SetWindowRgn redraws a native window) cost the visible one its frames while a window edge moved, so a
+    // hidden page waits: showEvent applies the size it has by then.
+    if (!isVisible()) { if (e->oldSize().width() != e->size().width() && zoomIsAutoFit()) m_fitTimer.start(); return; }
     updateBounds();
     if (m_radius > 0) applyRegion();
     if (e->oldSize().width() != e->size().width() && zoomIsAutoFit()) m_fitTimer.start();

@@ -32,6 +32,7 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent*) override;
+    void fitToSize();
     void paintEvent(QPaintEvent*) override;
     void dragEnterEvent(QDragEnterEvent*) override;
     void dropEvent(QDropEvent*) override;
@@ -59,6 +60,8 @@ private:
     bool m_useYoutube = false;
     int m_linkCols = 0;
     int m_linkRows = 2;
+    bool m_wideTitle = true;
+    bool m_fitOnce = false;
     QWidget* m_sites = nullptr;          // @yt @gh @wiki @g shortcut chips
     QPushButton* m_wallBtn = nullptr;
     QLabel* m_footer = nullptr;

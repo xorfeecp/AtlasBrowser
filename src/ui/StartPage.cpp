@@ -286,6 +286,7 @@ void StartPage::refresh() {
     if (m_dash && isVisible()) fillDashboard();
     auto* th = Theme::instance();
     m_title->setFont(th->headerFont(width() < 520 ? 24 : 30, QFont::DemiBold));
+    m_wideTitle = width() >= 520;
     m_title->setStyleSheet(QString("color:%1;").arg(th->text().name()));
     if (m_clock) {
         m_clock->setFont(th->uiFont(13, QFont::Medium));
@@ -392,7 +393,16 @@ void StartPage::rebuildLinks() {
 // dashboard cards last. A section that doesn't fit is hidden whole, never squeezed into the one below it.
 void StartPage::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
-    m_title->setFont(Theme::instance()->headerFont(width() < 520 ? 24 : 30, QFont::DemiBold));
+    if (isVisible()) fitToSize();      // hidden New Tabs (one per tab in the stack) fit when they're shown
+}
+
+void StartPage::fitToSize() {
+    const bool wide = width() >= 520;
+    if (wide != m_wideTitle || !m_fitOnce) {
+        m_wideTitle = wide;
+        m_fitOnce = true;
+        m_title->setFont(Theme::instance()->headerFont(wide ? 30 : 24, QFont::DemiBold));
+    }
     if (m_clock) m_clock->setVisible(height() >= 470);
     m_title->setVisible(height() >= 360);
     m_links->setVisible(height() >= 300);
@@ -508,6 +518,8 @@ void StartPage::dropEvent(QDropEvent* e) {
 
 void StartPage::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
+    fitToSize();
+    m_relink.stop();
     rebuildLinks();
     if (m_dash) fillDashboard();
     if (m_clockTimer) {
