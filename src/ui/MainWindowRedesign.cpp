@@ -658,6 +658,9 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                         // Every label on every page fits, measured in the font in use, at the size the user had
                         // (about 1000 px) and at a small one (the window keeps to its pages' measured minimum).
                         QStringList cut;
+                        d.openPage("mode");   // as first shown, before any resize (the user's case)
+                        QCoreApplication::processEvents();
+                        for (const QString& c : FitAudit::cutText(&d, 4)) cut << QStringLiteral("mode as shown %1px: %2").arg(d.width()).arg(c);
                         for (const QSize sz : {QSize(1000, 720), QSize(820, 560)}) {
                             d.resize(sz);
                             for (const char* key : {"general", "mode", "appearance", "toolbar", "search", "privacy", "spaces",

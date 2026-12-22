@@ -391,12 +391,16 @@ void SettingsDialog::paintEvent(QPaintEvent*) {}
 void SettingsDialog::showEvent(QShowEvent* e) {
     // Each page is as wide as its content measures in the font in use (cards, rows, labels): the window grows to the
     // widest page instead of the page sliding sideways under the nav rail when a control takes focus.
+    int page = 0;
     for (int i = 0; i < m_stack->count(); ++i)
         if (auto* s = qobject_cast<QScrollArea*>(m_stack->widget(i)); s && s->widget()) {
             s->widget()->ensurePolished();
             s->setMinimumWidth(s->widget()->minimumSizeHint().width() + s->verticalScrollBar()->sizeHint().width());
+            page = std::max(page, s->minimumWidth());
         }
-    layout()->activate();   // grow before the first paint, not a frame later
+    // Set on the window itself, now: the nested layouts would only pass the new minimum up after the first paint.
+    const QMargins m = layout()->contentsMargins();
+    setMinimumWidth(m.left() + m.right() + 210 /* nav rail */ + page);
     if (width() < minimumWidth()) resize(minimumWidth(), height());
     QDialog::showEvent(e);
 }
