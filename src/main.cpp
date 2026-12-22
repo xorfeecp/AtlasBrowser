@@ -118,7 +118,12 @@ int main(int argc, char* argv[]) {
     EditionManager::instance()->load();                                     // applies a pending mode switch
     if (!smokeEdition.isEmpty()) EditionManager::instance()->forceForSession(EditionPolicy::fromId(smokeEdition));
     Diagnostics::setContext("edition", EditionPolicy::id(EditionManager::instance()->edition()));
-    Engine::instance()->setExtraBrowserArgs(Database::setting("engine.args").toString());
+    {
+        QString args = Database::setting("engine.args").toString();
+        // CI smoke test: its media pages start playing without a click (a person starts them on real sites).
+        if (!smokeReport.isEmpty()) args += " --autoplay-policy=no-user-gesture-required";
+        Engine::instance()->setExtraBrowserArgs(args.trimmed());
+    }
     Theme::instance()->init();
     Workspace::instance()->load();
     Workspace::instance()->ensureDefaultWorkspaces();

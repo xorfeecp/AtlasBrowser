@@ -17,6 +17,8 @@ jobs:
       - name: Detect changes and version
         id: meta
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $before = '${{ github.event.before }}'
           $changed = @()
@@ -24,8 +26,13 @@ jobs:
           $classic = ($changed | Where-Object { $_ -match '^(stable/|shared/|installer\.iss$)' }).Count -gt 0
           if ('${{ github.event_name }}' -eq 'workflow_dispatch') { $classic = $false }
           $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(Atlas VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          # A version is published once. Later pushes with the same version build and test, but never replace it.
+          gh release view "redesign-v$version" --repo "${{ github.repository }}" *> $null
+          $published = ($LASTEXITCODE -eq 0)
           "classic=$($classic.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
+          "redesignPublished=$($published.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          Write-Host "redesign-v$version already published: $published"
           Write-Host "classic sources changed: $classic; redesign version: $version"
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -199,6 +206,7 @@ jobs:
       # own tag and file names, so publishing never overwrites an executable that was released before.
       # (redesign-latest, which the in-app updater reads, is left as it is: promoting a version there is a manual step.)
       - name: Publish redesign release
+        if: steps.meta.outputs.redesignPublished != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: redesign-v${{ steps.meta.outputs.version }}
