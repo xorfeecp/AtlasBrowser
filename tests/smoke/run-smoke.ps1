@@ -31,7 +31,7 @@ foreach ($run in $runs) {
   Remove-Item $rep -ErrorAction SilentlyContinue
   if ($run.scale) { $env:QT_SCALE_FACTOR = $run.scale } else { Remove-Item Env:QT_SCALE_FACTOR -ErrorAction SilentlyContinue }
   $p = Start-Process $Redesign -ArgumentList "--smoke-test=$rep", "--smoke-edition=$ed", "--smoke-label=$label", "--smoke-shots=$pwd" -PassThru
-  $exited = WaitExit $p 300
+  $exited = WaitExit $p 480
   if (-not $exited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
   if (Test-Path $rep) {
     $r = Get-Content $rep -Raw | ConvertFrom-Json

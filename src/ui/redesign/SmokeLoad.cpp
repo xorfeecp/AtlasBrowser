@@ -12,6 +12,7 @@
 #include "perf/AdaptivePerformance.h"
 #include "ui/BrowserTab.h"
 #include "app/UpdateManager.h"
+#include "app/Edition.h"
 #include <QApplication>
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -110,43 +111,83 @@ void MainWindow::smokeLoad(SmokeCheck check, std::function<void()> done) {
                   .arg(ms(calls[2]), ms(paints[2]), ms(paints.last())));
     }
 
-    // ---- Real sites: Atlas's share, then the engine's.
-    const QList<QUrl> sites{QUrl("https://en.wikipedia.org/wiki/Web_browser"), QUrl("https://github.com/microsoft/WebView2Feedback"),
-                            QUrl("https://www.youtube.com/"), QUrl("https://www.bbc.com/news")};
-    QList<QPointer<BrowserTab>> opened;
-    for (const QUrl& u : sites) {
+    // ---- Real sites: Atlas's share, then the engine's. Each site is loaded once to warm the cache, then twice with
+    // 0.4's request watching (every request waits on Atlas) and twice with 0.5's (only the big ad networks),
+    // alternating, so the comparison isn't a cache effect.
+    const QList<QUrl> sites{QUrl("https://en.wikipedia.org/wiki/Web_browser"), QUrl("https://www.bbc.com/news"),
+                            QUrl("https://www.youtube.com/")};
+    // The comparison costs a minute and a half: Balanced at 100% only (the other runs open each site once).
+    const bool ab = EditionManager::instance()->is(Edition::Balanced) && qEnvironmentVariableIsEmpty("QT_SCALE_FACTOR");
+    struct Load { bool ok = false; double atlas = 0, fcp = -1, load = 0, call = 0; };
+    auto loadOnce = [this](const QUrl& u, int mode, QList<QPointer<BrowserTab>>* keep) {
+        Load L;
+        WebView::s_filterModeOverride = mode;
         const qint64 t0 = QDateTime::currentMSecsSinceEpoch();
         QElapsedTimer call;
         call.start();
         BrowserTab* tab = newTab(u, true);
-        const double callMs = call.nsecsElapsed() / 1e6;
-        opened << tab;
+        L.call = call.nsecsElapsed() / 1e6;
         WebView* v = nullptr;
         QElapsedTimer t;
         t.start();
         while (t.elapsed() < 20000 && tab && !(v = tab->view())) settle(10);
-        double readyMs = -1;
-        while (t.elapsed() < 20000 && v && !v->isReady()) settle(5);
-        if (v && v->isReady()) readyMs = QDateTime::currentMSecsSinceEpoch() - t0;
-        // The page's own Navigation Timing, once it has loaded (or 20 s).
         const QJsonObject nav = waitJson(v, QStringLiteral(
             "(function(){var n=performance.getEntriesByType('navigation')[0];if(!n||!n.loadEventEnd)return null;"
             "var p=performance.getEntriesByType('paint').filter(function(e){return e.name=='first-contentful-paint'})[0];"
-            "return {origin:performance.timeOrigin,response:n.responseStart,dcl:n.domContentLoadedEventEnd,"
-            "load:n.loadEventEnd,fcp:p?p.startTime:-1};})()"), 20000);
-        if (nav.isEmpty()) {
+            "return {origin:performance.timeOrigin,load:n.loadEventEnd,fcp:p?p.startTime:-1};})()"), 20000);
+        if (!nav.isEmpty()) {
+            L.ok = true;
+            L.atlas = nav.value("origin").toDouble() - t0;
+            L.fcp = nav.value("fcp").toDouble();
+            L.load = nav.value("load").toDouble();
+        }
+        if (keep) *keep << tab; else if (tab) closeTab(tab);
+        settle(200);
+        return L;
+    };
+    auto median = [](QList<double> v) { if (v.isEmpty()) return -1.0; std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
+    QList<QPointer<BrowserTab>> opened;
+    const bool pool = WebView::s_poolEnabled;
+    WebView::s_poolEnabled = false;                    // every load builds its own view, with the mode under test
+    for (const QUrl& u : sites) {
+        if (!ab) {
+            const Load L = loadOnce(u, -1, nullptr);
             check(QStringLiteral("speed: open %1").arg(u.host()), true,
-                  QStringLiteral("didn't finish loading in 20 s on the test machine (network); Atlas call %1, page view ready %2")
-                      .arg(ms(callMs), readyMs < 0 ? QStringLiteral("never") : ms(readyMs)));
+                  L.ok ? QStringLiteral("Atlas's part %1; engine: first paint %2, loaded %3").arg(ms(L.atlas), ms(L.fcp), ms(L.load))
+                       : QStringLiteral("didn't load in 20 s on the test machine (network)"));
             continue;
         }
-        const double atlasShare = nav.value("origin").toDouble() - t0;      // Atlas's call -> engine starts navigating
+        loadOnce(u, 1, nullptr);                       // warm the cache
+        QList<double> oldLoad, newLoad, oldFcp, newFcp, atlasShare;
+        int okCount = 0;
+        for (int round = 0; round < 2; ++round) {
+            for (int mode : {2, 1}) {
+                const Load L = loadOnce(u, round ? 3 - mode : mode, nullptr);
+                const int m = round ? 3 - mode : mode;
+                if (!L.ok) continue;
+                ++okCount;
+                (m == 2 ? oldLoad : newLoad) << L.load;
+                if (L.fcp >= 0) (m == 2 ? oldFcp : newFcp) << L.fcp;
+                atlasShare << L.atlas;
+            }
+        }
+        if (okCount == 0) {
+            check(QStringLiteral("speed: open %1").arg(u.host()), true, QStringLiteral("didn't load in 20 s on the test machine (network)"));
+            continue;
+        }
         check(QStringLiteral("speed: open %1").arg(u.host()), true,
-              QStringLiteral("Atlas %1 (call %2, page view ready %3); engine: first byte %4, first paint %5, "
-                             "content loaded %6, fully loaded %7")
-                  .arg(ms(atlasShare), ms(callMs), readyMs < 0 ? QStringLiteral("?") : ms(readyMs),
-                       ms(nav.value("response").toDouble()), nav.value("fcp").toDouble() < 0 ? QStringLiteral("?") : ms(nav.value("fcp").toDouble()),
-                       ms(nav.value("dcl").toDouble()), ms(nav.value("load").toDouble())));
+              QStringLiteral("Atlas's part (call to the engine starting) median %1; engine, every request watched (0.4): "
+                             "first paint %2, loaded %3; only ad networks watched (0.5): first paint %4, loaded %5")
+                  .arg(ms(median(atlasShare)), ms(median(oldFcp)), ms(median(oldLoad)), ms(median(newFcp)), ms(median(newLoad))));
+    }
+    WebView::s_filterModeOverride = -1;
+    WebView::s_poolEnabled = pool;
+    opened << newTab(sites.first(), true);             // the page the scroll test uses
+    {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < 20000 && opened.first() && !(opened.first()->view() && !waitJson(opened.first()->view(),
+               QStringLiteral("(document.readyState=='complete'?{ok:1}:null)"), 1000).isEmpty())) settle(100);
     }
 
     // ---- Scrolling inside the page (Wikipedia: long text and images), 150 frames.

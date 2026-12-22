@@ -35,6 +35,11 @@ public:
 
     // requestHost/pageHost lower-case. Same-site requests are never blocked.
     bool shouldBlock(const QString& requestHost, const QString& pageHost) const;
+    // The big ad and tracker networks, watched by WebView2 itself (a URL filter per host), so only their requests
+    // come to Atlas. Thorough mode (Settings, off by default) watches every request against the full lists instead,
+    // which makes every request of every page wait on Atlas's UI thread: slower pages and video.
+    static QStringList coreHosts();
+    static bool thorough();
     int ruleCount() const;
 
     QStringList listUrls() const { return m_listUrls; }

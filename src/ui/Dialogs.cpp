@@ -528,7 +528,13 @@ QWidget* SettingsDialog::privacyPage() {
         connect(m_adblock, &QAbstractButton::toggled, this, [this] { changed(); });
         auto* ruleLbl = new QLabel(tr("Block ads and trackers"));
         Q_UNUSED(ruleLbl);
-        card->row(tr("Block ads and trackers"), tr("%1 rules loaded").arg(ab->ruleCount()), m_adblock);
+        card->row(tr("Block ads and trackers"), tr("The big ad networks, checked by the engine itself"), m_adblock);
+        auto* thorough = new ToggleSwitch;
+        thorough->setChecked(AdBlocker::thorough());
+        connect(thorough, &QAbstractButton::toggled, this, [](bool on) { Database::setSetting("adblock.thorough", on); });
+        card->row(tr("Thorough blocking"),
+                  tr("Checks every request against the %1 filter-list rules. Pages and video load slower; new tabs use it. "
+                     "uBlock Origin Lite blocks as thoroughly without the slowdown.").arg(ab->ruleCount()), thorough);
         m_lists = new QPlainTextEdit(ab->listUrls().join('\n'));
         m_lists->setFixedHeight(84);
         connect(m_lists, &QPlainTextEdit::textChanged, this, [this] { changed(); });

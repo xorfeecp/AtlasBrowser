@@ -155,12 +155,11 @@ void Engine::withEnvironment(const QString& profileId, EnvCallback callback) {
     if (st.creating) return;
     st.creating = true;
 
-    // Lean defaults: no background networking chatter, overlay scrollbars.
-    // WindowsScrollingPersonality + smooth scrolling: wheel / touchpad scrolling animates like Edge's Fluent scroller.
-    // GPU raster + zero-copy uploads keep scrolling and video smooth; --ignore-gpu-blocklist lets older drivers use
-    // the GPU too (Settings › Advanced › engine arguments can add --disable-gpu if a machine misbehaves).
+    // Lean defaults: no background networking chatter, overlay scrollbars, and Edge's own Fluent wheel scrolling.
+    // GPU choices are left to the engine, exactly as Edge makes them: 0.4 forced GPU rasterisation and zero-copy and
+    // ignored the GPU blocklist, which makes drivers Edge would steer around (older Intel / AMD laptop GPUs) render
+    // pages and video worse than Edge on the same PC. Settings › Advanced › engine arguments can still add flags.
     QString args = "--disable-background-networking --enable-smooth-scrolling "
-                   "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist "
                    "--enable-features=OverlayScrollbar,msOverlayScrollbarWinStyle,WindowsScrollingPersonality";
     if (!m_extraArgs.isEmpty()) args += ' ' + m_extraArgs;
 

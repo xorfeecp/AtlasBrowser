@@ -489,8 +489,21 @@ void WebView::wireEvents() {
             }).get(), &tok);
     }
 
-    // Ad & tracker blocking at the network layer.
-    m_core->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    // Ad & tracker blocking at the network layer. Until 0.5 this watched "*": every request of every page (images,
+    // scripts, video segments) was paused in the engine until Atlas's UI thread answered, so pages and video waited on
+    // Atlas. Now the engine only hands over requests to the big ad networks; the full host lists are the opt-in
+    // Thorough mode. With blocking off nothing is watched at all.
+    const int mode = s_filterModeOverride >= 0 ? s_filterModeOverride : (AdBlocker::thorough() ? 2 : 1);
+    if (!AdBlocker::instance()->enabled() && s_filterModeOverride < 0) {
+        // nothing to watch
+    } else if (mode == 2) {
+        m_core->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    } else if (mode == 1) {
+        for (const QString& h : AdBlocker::coreHosts()) {
+            m_core->AddWebResourceRequestedFilter(w(QStringLiteral("*://*.%1/*").arg(h)).c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+            m_core->AddWebResourceRequestedFilter(w(QStringLiteral("*://%1/*").arg(h)).c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+        }
+    }
     m_core->add_WebResourceRequested(cb<ICoreWebView2WebResourceRequestedEventHandler>(
         [self](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
             if (!self || !self->m_env) return S_OK;

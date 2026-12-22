@@ -196,13 +196,22 @@ static bool sameSite(const QString& a, const QString& b) {
 // Known ad / tracker hosts blocked even before the filter lists have downloaded (first run, offline). Only ad and
 // analytics endpoints: bare google.com / facebook.com stay reachable, since blocking them as third parties would break
 // "Sign in with Google", reCAPTCHA, YouTube embeds and Facebook logins on other sites.
-static bool builtinTracker(const QString& host) {
+static const QStringList& coreList() {
     static const QStringList hosts{
         "doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com",
         "googletagmanager.com", "googletagservices.com", "adservice.google.com", "pagead2.googlesyndication.com",
         "connect.facebook.net", "pixel.facebook.com", "an.facebook.com", "amazon-adsystem.com", "taboola.com",
         "outbrain.com", "adnxs.com", "criteo.com", "criteo.net", "scorecardresearch.com", "quantserve.com",
         "hotjar.com", "moatads.com", "adsrvr.org", "rubiconproject.com", "pubmatic.com", "openx.net"};
+    return hosts;
+}
+
+QStringList AdBlocker::coreHosts() { return coreList(); }
+
+bool AdBlocker::thorough() { return Database::setting("adblock.thorough", false).toBool(); }
+
+static bool builtinTracker(const QString& host) {
+    const QStringList& hosts = coreList();
     for (const auto& h : hosts)
         if (host == h || host.endsWith('.' + h)) return true;
     return false;
