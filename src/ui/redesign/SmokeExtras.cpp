@@ -1,5 +1,6 @@
 // CI smoke test: toolbar layout at several widths and layouts, and the media controller with real <audio> pages.
 // Runs inside the real AtlasBrowser-Redesign.exe on the Windows runner (see tests/smoke/run-smoke.ps1).
+#include <QElapsedTimer>
 #include "ui/MainWindow.h"
 #include "core/WebView.h"
 #include "core/ComUtil.h"
@@ -57,6 +58,10 @@ static QString layoutProblems(QWidget* header, QWidget* ram) {
 void MainWindow::smokeToolbar(const SmokeCheck& check, const QString& shots, const QString& tag) {
     const bool wasMax = isMaximized();
     auto probe = [&](const QString& label) {
+        QElapsedTimer anim;                 // let the 160 ms sidebar slide finish, so the shot shows the end state
+        anim.start();
+        while (m_sidebarAnim && m_sidebarAnim->state() == QAbstractAnimation::Running && anim.elapsed() < 1000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 16);
         settle();
         relayoutHeader();
         settle();

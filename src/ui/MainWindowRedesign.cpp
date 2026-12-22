@@ -527,10 +527,14 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
     BrowserTab* tab = newTab(QUrl::fromLocalFile(page), true);
     QPointer<BrowserTab> tp(tab);
     auto finish = [this, s, tmp, clock, tag](bool) {
+        if (m_omnibox && m_omnibox->hasFocus() && m_active) m_active->setFocus();   // the idle address bar, as people see it
+        QCoreApplication::processEvents();
         shoot(this, s->shots, tag + "-browser");
         // New Tab
         newTab();
         QTimer::singleShot(900, this, [this, s, tmp, clock, tag] {
+            if (m_omnibox && m_omnibox->hasFocus() && m_active) m_active->setFocus();
+            QCoreApplication::processEvents();
             shoot(this, s->shots, tag + "-newtab");
             // Command palette with a site shortcut
             m_palette->open("@gh atlas");
