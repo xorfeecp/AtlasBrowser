@@ -14,6 +14,7 @@
 #include "ui/QuickSwitcher.h"
 #include "ui/SplitView.h"
 #include "ui/Theme.h"
+#include "ui/redesign/BookmarksPopover.h"
 #include "ui/redesign/DiagnosticsPanel.h"
 #include "ui/redesign/LibraryWindow.h"
 #include "ui/redesign/MediaController.h"
@@ -32,6 +33,7 @@
 #include <QTabBar>
 #include <QTimer>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <deque>
 
 namespace sb {
@@ -175,10 +177,18 @@ void MainWindow::trailerCapture(const QString& outDir) {
     for (const char* t : {"Finish the launch plan", "Review lesson 7", "Call the hut"})
         Database::exec("INSERT INTO tasks(id,text,done,day,position) VALUES(?,?,?,?,?)", {Database::newId(), QString(t), k == 0 ? 1 : 0, QDate::currentDate().toString(Qt::ISODate), k}), ++k;
     struct BM { const char *t, *u, *f; };
-    for (const BM& b : {BM{"The Long Light", "https://fieldnotes.example/fieldnotes.html", "Reading"}, BM{"Eigenvectors, visually", "https://axiom.example/axiom.html", "Study"},
-                        BM{"Sky Almanac", "https://almanac.example/almanac.html", "Reading"}, BM{"Launch plan", "https://orbit.example/orbit.html", "Work"},
-                        BM{"Instrument Serif", "https://specimen.example/specimen.html", "Work"}, BM{"Focus Mix", "https://stillwave.example/stillwave.html", "Music"}})
-        Database::exec("INSERT INTO bookmarks(title,url,folder,source,created) VALUES(?,?,?,?,?)", {b.t, b.u, b.f, "atlas", now});
+    for (int i = 0; i < 3; ++i) {
+        const auto root = ws->ensureBookmarksRoot(sp[i]);
+        QHash<QString, QString> fold;
+        for (const BM& b : {BM{"The Long Light", "https://fieldnotes.example/fieldnotes.html", "Reading"}, BM{"Winter in Abisko", "https://fieldnotes.example/winter.html", "Reading"},
+                            BM{"Eigenvectors, visually", "https://axiom.example/axiom.html", "Study"}, BM{"Fourier, by hand", "https://axiom.example/fourier.html", "Study"},
+                            BM{"Launch plan", "https://orbit.example/orbit.html", ""}, BM{"Instrument Serif", "https://specimen.example/specimen.html", ""},
+                            BM{"Sky Almanac", "https://almanac.example/almanac.html", ""}, BM{"Focus Mix", "https://stillwave.example/stillwave.html", ""}}) {
+            QString f = root.id;
+            if (*b.f) { if (!fold.contains(b.f)) fold[b.f] = ws->addFolder(sp[i], b.f, root.id).id; f = fold[b.f]; }
+            ws->addBookmark(sp[i], b.t, b.u, f);
+        }
+    }
 
     showNormal();
     move(120, 40);
@@ -222,7 +232,7 @@ void MainWindow::trailerCapture(const QString& outDir) {
 
     auto quiet = [this] {
         if (m_toast) m_toast->hide();
-        if (m_omnibox && m_omnibox->hasFocus()) { m_omnibox->deselect(); m_omnibox->clearFocus(); }
+        if (m_omnibox) { m_omnibox->deselect(); m_omnibox->clearFocus(); m_omnibox->deselect(); }
         if (auto* f = QApplication::focusWidget()) if (qobject_cast<QLineEdit*>(f)) f->clearFocus();
     };
     auto palette = [=, this](const QString& tag, const QString& text, int settleMs, const QString& name) {
@@ -305,6 +315,14 @@ void MainWindow::trailerCapture(const QString& outDir) {
                 snap(&d, QString("set-%1%2").arg(p, tag), 4);
                 d.close();
             }
+        });
+        at(400, [=, this] { const QRect win(mapToGlobal(QPoint(0, 0)), size()); bookmarksPopover()->openAt(QRect(win.right() - 420, win.top() + 4, 28, 28), win); });
+        at(900, [=, this] {
+            if (auto* t = bookmarksPopover()->tree()) t->expandAll();
+            pump(4);
+            for (auto* e : bookmarksPopover()->findChildren<QLineEdit*>()) e->clearFocus();
+            snap(bookmarksPopover(), "pop-bookmarks" + tag, 5);
+            bookmarksPopover()->hide();
         });
         at(500, [=, this] { openLibrary("bookmarks"); pump(8); snap(m_library, "lib-bookmarks" + tag, 4); if (m_library) m_library->close(); });
         if (ed == Edition::Premium)

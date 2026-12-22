@@ -77,3 +77,6 @@ sub("ui/redesign/MediaController.cpp", r"const QUrl artUrl\(s\.artwork\);", """Q
         artCache().insert(s.artwork, QPixmap(qEnvironmentVariable("ATLAS_CAPTURE_PAGES") + artUrl.path()));
         artUrl = QUrl();
     }""")
+# two labels are clipped by a few pixels when the fonts are laid out off screen: shorten them with an ellipsis instead
+sub("ui/Popovers.cpp", r"new QLabel\(e\.name, row\)", "new QLabel(QFontMetrics(th->uiFont(13, QFont::Medium)).elidedText(e.name, Qt::ElideRight, 166), row)")
+sub("ui/redesign/MediaController.cpp", r"elidedText\(sub, Qt::ElideRight, 210\)", "elidedText(sub, Qt::ElideRight, 196)")
