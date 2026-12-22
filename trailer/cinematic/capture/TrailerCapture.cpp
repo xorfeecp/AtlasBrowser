@@ -29,7 +29,9 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
+#include <QTabBar>
 #include <QTimer>
+#include <QToolButton>
 #include <deque>
 
 namespace sb {
@@ -63,7 +65,28 @@ void snap(QWidget* w, const QString& name, qreal dpr) {
     QPixmap pm(QSize(qRound(w->width() * dpr), qRound(w->height() * dpr)));
     pm.setDevicePixelRatio(dpr);
     pm.fill(Qt::transparent);
+    // Qt hands tool buttons a 1x icon raster when a widget is rendered off screen: draw those icons again at full size.
+    struct Btn { QToolButton* b; QIcon icon; };
+    QList<Btn> btns;
+    for (auto* b : w->findChildren<QToolButton*>()) {
+        if (!b->isVisibleTo(w) || b->window() != w->window() || b->icon().isNull() || b->toolButtonStyle() != Qt::ToolButtonIconOnly) continue;
+        btns << Btn{b, b->icon()};
+        QPixmap blank(b->iconSize()); blank.fill(Qt::transparent);
+        b->setIcon(QIcon(blank));
+    }
     w->render(&pm, QPoint(), QRegion(), QWidget::DrawChildren | (w->testAttribute(Qt::WA_TranslucentBackground) ? QWidget::RenderFlags() : QWidget::DrawWindowBackground));
+    {
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        for (const Btn& x : btns) {
+            const QSize is = x.b->iconSize();
+            const QPixmap ip = x.icon.pixmap(is, 6.0, x.b->isEnabled() ? QIcon::Normal : QIcon::Disabled, x.b->isChecked() ? QIcon::On : QIcon::Off);
+            const QSizeF ds = ip.deviceIndependentSize();
+            const QPointF c = QRectF(QPointF(x.b->mapTo(w, QPoint(0, 0))), QSizeF(x.b->size())).center();
+            p.drawPixmap(QRectF(c.x() - ds.width() / 2, c.y() - ds.height() / 2, ds.width(), ds.height()), ip, QRectF(ip.rect()));
+        }
+    }
+    for (const Btn& x : btns) x.b->setIcon(x.icon);
     pm.save(QDir(C->dir).filePath(name + ".png"), "PNG", 60);
     QJsonArray parts;
     describe(w, w, parts, 0);
@@ -124,15 +147,26 @@ void MainWindow::trailerCapture(const QString& outDir) {
     // ---- demo content: the three default Spaces, pins, a folder, notes, tasks, bookmarks
     QString sp[3];
     for (int i = 0; i < 3 && i < ws->spaces().size(); ++i) sp[i] = ws->spaces()[i].id;
-    for (int i = 0; i < 3; ++i) {
-        ws->addPin(sp[i], "YouTube", "https://www.youtube.com", {}, true);
-        ws->addPin(sp[i], "GitHub", "https://github.com", {}, true);
-        ws->addPin(sp[i], "Wikipedia", "https://en.wikipedia.org", {}, true);
-        ws->addPin(sp[i], "Field Notes", "https://fieldnotes.example", {}, true);
-    }
+    Database::setSetting("zoom.autoFit", false);
+    m_customSidebar = 292;                                           // the sidebar can be dragged between 200 and 380 px
+    for (int i = 0; i < 3; ++i)
+        for (const auto& p : ws->pins(sp[i])) ws->removePin(p.id);
+    for (int i = 0; i < 3; ++i)
+        for (const auto& p : ws->favorites(sp[i])) ws->removePin(p.id);
+    struct Fav { const char *t, *h; };
+    const Fav favs[3][3] = {{{"Field Notes", "fieldnotes"}, {"Stillwave", "stillwave"}, {"Almanac", "almanac"}},
+                            {{"Orbit", "orbit"}, {"Specimen", "specimen"}, {"Field Notes", "fieldnotes"}},
+                            {{"Axiom", "axiom"}, {"Almanac", "almanac"}, {"Stillwave", "stillwave"}}};
+    for (int i = 0; i < 3; ++i)
+        for (const auto& f : favs[i]) ws->addPin(sp[i], f.t, QString("https://%1.example").arg(f.h), {}, true);
     const auto folder = ws->addFolder(sp[0], "Reading");
     ws->addPin(sp[0], "The Long Light", "https://fieldnotes.example/fieldnotes.html", folder.id);
     ws->addPin(sp[0], "Sky Almanac", "https://almanac.example/almanac.html", folder.id);
+    const auto fw = ws->addFolder(sp[1], "Launch");
+    ws->addPin(sp[1], "Launch plan", "https://orbit.example/orbit.html", fw.id);
+    ws->addPin(sp[1], "Type specimen", "https://specimen.example/specimen.html", fw.id);
+    const auto fs = ws->addFolder(sp[2], "Lectures");
+    ws->addPin(sp[2], "Eigenvectors, visually", "https://axiom.example/axiom.html", fs.id);
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     int k = 0;
     for (const char* t : {"Ideas for the autumn trip", "Lens checklist", "Reading list"})
@@ -150,23 +184,35 @@ void MainWindow::trailerCapture(const QString& outDir) {
     move(120, 40);
     resize(1440, 900);
     Theme::instance()->setMode(Theme::Mode::Light);
+    auto extra = [=, this](const char* host, const char* title, int space) {   // more tabs of the same demo sites, own titles
+        if (ws->currentSpaceId() != sp[space]) ws->setCurrentSpace(sp[space]);
+        QUrl u = page(host, false);
+        u.setQuery(QString("still&t=%1").arg(QString::fromLatin1(QUrl::toPercentEncoding(title))));
+        if (auto* t = newTab(u, true)) t->setKeepAwake(true);
+    };
     auto tabs = std::make_shared<QHash<QString, QPointer<BrowserTab>>>();
     auto open = [=, this](const char* host, int space) {
-        if (ws->currentSpaceId() != sp[space]) switchSpace(sp[space]);
+        if (ws->currentSpaceId() != sp[space]) ws->setCurrentSpace(sp[space]);
         (*tabs)[host] = newTab(page(host, false), true);
+        if ((*tabs)[host]) (*tabs)[host]->setKeepAwake(true);
     };
-    at(2500, [=] { open("almanac", 0); });
+    at(2500, [=] { extra("fieldnotes", "Winter in Abisko", 0); });
+    at(1800, [=] { extra("almanac", "Moon phases, January", 0); });
+    at(1800, [=] { extra("orbit", "Release notes", 1); });
+    at(1800, [=] { extra("specimen", "Type scale", 1); });
+    at(1800, [=] { extra("axiom", "Matrices as motion", 2); });
+    at(1800, [=] { extra("axiom", "Fourier, by hand", 2); });
+    at(1800, [=] { open("almanac", 0); });
     at(3000, [=] { open("stillwave", 0); });
     at(3000, [=] { open("fieldnotes", 0); });
     at(2500, [=] { open("specimen", 1); });
     at(2500, [=] { open("orbit", 1); });
     at(2500, [=] { open("almanac", 2); (*tabs)["almanac2"] = (*tabs)["almanac"]; });
     at(2500, [=] { open("axiom", 2); });
-    at(500, [=] { switchSpace(sp[0]); (*tabs)["almanac"] = nullptr; for (auto* t : spaceTabs(sp[0])) if (t->url().host().startsWith("almanac")) (*tabs)["almanac"] = t; });
+    at(500, [=] { ws->setCurrentSpace(sp[0]); (*tabs)["almanac"] = nullptr; for (auto* t : spaceTabs(sp[0])) if (t->url().host().startsWith("almanac") && !t->url().hasQuery()) (*tabs)["almanac"] = t; });
 
     // Real extensions from the Chrome Web Store, installed by Atlas's own installer (uBlock Origin Lite, Dark Reader).
     at(500, [=, this] { installFromWebStore("ddkjiahejlhfcafbddmgiahcphecmpfh"); });
-    at(9000, [=, this] { installFromWebStore("eimadpbcbfnmbkopoojfekhnkhdbieeh"); });
     at(12000, [=, this] {                                            // extensions may open their own welcome tab: close it
         QList<BrowserTab*> extra;
         for (auto* t : m_tabs) if (!t->url().host().endsWith(".example") && !t->isBlank()) extra << t;
@@ -174,7 +220,11 @@ void MainWindow::trailerCapture(const QString& outDir) {
         if ((*tabs)["fieldnotes"]) activateTab((*tabs)["fieldnotes"]);
     });
 
-    auto quiet = [this] { if (m_toast) m_toast->hide(); };
+    auto quiet = [this] {
+        if (m_toast) m_toast->hide();
+        if (m_omnibox && m_omnibox->hasFocus()) { m_omnibox->deselect(); m_omnibox->clearFocus(); }
+        if (auto* f = QApplication::focusWidget()) if (qobject_cast<QLineEdit*>(f)) f->clearFocus();
+    };
     auto palette = [=, this](const QString& tag, const QString& text, int settleMs, const QString& name) {
         at(200, [=, this] { m_palette->open(); snap(m_palette, name + "-00" + tag, 5); });
         for (int i = 1; i <= text.size(); ++i)
@@ -194,32 +244,44 @@ void MainWindow::trailerCapture(const QString& outDir) {
         // each Space with its own tabs
         const char* hosts[3] = {"fieldnotes", "orbit", "axiom"};
         for (int i = 0; i < 3; ++i) {
-            at(400, [=, this] { switchSpace(sp[i]); if ((*tabs)[hosts[i]]) activateTab((*tabs)[hosts[i]]); });
+            at(400, [=, this] { ws->setCurrentSpace(sp[i]); if ((*tabs)[hosts[i]]) activateTab((*tabs)[hosts[i]]); });
             at(2200, [=, this] { quiet(); snap(this, QString("win-%1%2").arg(hosts[i]).arg(tag), 3); grabPage(activeView(), QString("page-%1%2").arg(hosts[i]).arg(tag), 3); });
         }
         // other pages
-        at(300, [=, this] { switchSpace(sp[1]); if ((*tabs)["specimen"]) activateTab((*tabs)["specimen"]); });
+        at(300, [=, this] { ws->setCurrentSpace(sp[1]); if ((*tabs)["specimen"]) activateTab((*tabs)["specimen"]); });
         at(1500, [=, this] { quiet(); snap(this, "win-specimen" + tag, 3); if (!dark) grabPage(activeView(), "page-specimen", 3); });
-        at(300, [=, this] { switchSpace(sp[0]); if ((*tabs)["almanac"]) activateTab((*tabs)["almanac"]); });
+        at(300, [=, this] { ws->setCurrentSpace(sp[0]); if ((*tabs)["almanac"]) activateTab((*tabs)["almanac"]); });
         at(1500, [=, this] { quiet(); snap(this, "win-almanac" + tag, 3); if (!dark) grabPage(activeView(), "page-almanac", 3); });
         // media: the page is really playing
         at(300, [=, this] { if ((*tabs)["stillwave"]) activateTab((*tabs)["stillwave"]); });
-        at(2500, [=, this] { quiet(); m_mediaCtl->refreshAll(); snap(this, "win-stillwave" + tag, 3); if (!dark) grabPage(activeView(), "page-stillwave", 3); });
-        at(500, [=, this] { m_mediaCtl->openPopover(m_mediaCtl->button()); });
+        at(2500, [=, this] { quiet(); m_mediaCtl->refreshAll(); });
+        at(300, [=, this] {
+            QPointer<BrowserTab> t = (*tabs)["stillwave"];
+            if (!t || !t->view()) return;
+            ++C->pending;
+            t->view()->callDevTools("Runtime.evaluate", QJsonObject{{"expression", "(async()=>{var a=document.getElementById('a'),e='';try{if(a.paused)await a.play()}catch(x){e=''+x;try{a.muted=true;await a.play()}catch(y){e+=' / '+y}}if(a.currentTime<80)a.currentTime=84;a.muted=false;a.volume=.6;var s=__sbMedia.state();s.err=e;return JSON.stringify(s)})()"},
+                                                                     {"awaitPromise", true}, {"userGesture", true}, {"returnByValue", true}},
+                [=, this](const QString& json) {
+                    --C->pending;
+                    const QString v = QJsonDocument::fromJson(json.toUtf8()).object().value("result").toObject().value("value").toString();
+                    C->log << "media state " + (v.isEmpty() ? json.left(400) : v);
+                    if (t && !v.isEmpty()) m_mediaCtl->onState(t, QJsonDocument::fromJson(v.toUtf8()).object());
+                });
+        });
+        at(1500, [=, this] { quiet(); snap(this, "win-stillwave" + tag, 3); if (!dark) grabPage(activeView(), "page-stillwave", 3); });
+        at(300, [=, this] { if ((*tabs)["stillwave"]) m_mediaCtl->select((*tabs)["stillwave"]); m_mediaCtl->openPopover(m_mediaCtl->button()); });
         at(1200, [=, this] { snap(m_mediaCtl->popover(), "pop-media" + tag, 5); if (auto* p = m_mediaCtl->popover()) p->hide(); });
+        at(200, [=, this] { if (auto t = (*tabs)["stillwave"]) if (t->view()) t->view()->callDevTools("Runtime.evaluate", QJsonObject{{"expression", "document.getElementById('a').pause()"}}, [](const QString&) {}); });
         at(300, [=, this] { AdaptivePerformance::instance()->sampleNow(); });
         at(1200, [=, this] { m_ramInd->openDetails(m_ramInd); });
         at(500, [=, this] { snap(QApplication::activePopupWidget(), "pop-ram" + tag, 5); if (auto* p = QApplication::activePopupWidget()) p->close(); });
-        // extensions popover, overflow menu
-        at(300, [=, this] { toggleExtensions(); });
-        at(2500, [=, this] { snap(m_extPop, "pop-extensions" + tag, 5); if (m_extPop) m_extPop->hide(); });
         // New Tab
         at(300, [=, this] { newTab(); });
         at(1500, [=, this] { quiet(); snap(this, "win-newtab" + tag, 3); if (m_active && m_active->isBlank()) closeTab(m_active); });
         // layouts: icon rail, hidden sidebar, tabs on top, Zen
         at(400, [=, this] { if ((*tabs)["fieldnotes"]) activateTab((*tabs)["fieldnotes"]); setRail(true); });
         at(1600, [=, this] { quiet(); snap(this, "win-rail" + tag, 3); grabPage(activeView(), "page-rail" + tag, 2.5); setRail(false); });
-        at(700, [=, this] { setTopTabs(true); });
+        at(700, [=, this] { setTopTabs(true); for (auto* b : findChildren<QTabBar*>()) b->setTabsClosable(false); });
         at(1600, [=, this] { quiet(); snap(this, "win-toptabs" + tag, 3); grabPage(activeView(), "page-toptabs" + tag, 2.5); setTopTabs(false); });
         at(700, [=, this] { setSidebarDrawer(true); });
         at(1600, [=, this] { quiet(); snap(this, "win-hidden" + tag, 3); grabPage(activeView(), "page-hidden" + tag, 2.5); setSidebarDrawer(false); });
@@ -235,7 +297,7 @@ void MainWindow::trailerCapture(const QString& outDir) {
         palette(tag, "switch to", 700, "pal-mode");
         // Settings, library
         at(300, [=, this] {
-            for (const char* p : {"mode", "appearance", "toolbar", "privacy", "performance", "shortcuts", "extensions"}) {
+            for (const char* p : {"mode", "appearance", "toolbar", "privacy", "performance", "shortcuts"}) {
                 SettingsDialog d(this);
                 d.openPage(p);
                 d.show();
@@ -254,7 +316,7 @@ void MainWindow::trailerCapture(const QString& outDir) {
             flow.close();
         });
         // Split View: two, then four real pages
-        at(400, [=, this] { switchSpace(sp[1]); if ((*tabs)["orbit"]) activateTab((*tabs)["orbit"]); splitAdd((*tabs)["specimen"]); });
+        at(400, [=, this] { ws->setCurrentSpace(sp[1]); if ((*tabs)["orbit"]) activateTab((*tabs)["orbit"]); splitAdd((*tabs)["specimen"]); });
         auto shootSplit = [=, this](const QString& name) {
             quiet();
             snap(this, name + tag, 3);
@@ -273,10 +335,26 @@ void MainWindow::trailerCapture(const QString& outDir) {
         at(4000, [=] { shootSplit("split4"); });
         at(400, [=, this] { unsplit(); for (const char* s : {"s3", "s4"}) if ((*tabs)[s]) closeTab((*tabs)[s]); });
         // a tall window for the vertical film
-        at(600, [=, this] { switchSpace(sp[0]); if ((*tabs)["fieldnotes"]) activateTab((*tabs)["fieldnotes"]); resize(720, 1000); });
+        at(600, [=, this] { ws->setCurrentSpace(sp[0]); if ((*tabs)["fieldnotes"]) activateTab((*tabs)["fieldnotes"]); resize(720, 1000); });
         at(1800, [=, this] { quiet(); snap(this, "tall-fieldnotes" + tag, 3); grabPage(activeView(), "page-tall-fieldnotes" + tag, 3); setRail(true); });
         at(1500, [=, this] { quiet(); snap(this, "tall-rail" + tag, 3); grabPage(activeView(), "page-tall-rail" + tag, 3); setRail(false); });
         at(600, [=, this] { resize(1440, 900); });
+    }
+    // Dark Reader darkens pages, so it is installed only after every page has been photographed.
+    at(500, [=, this] { installFromWebStore("eimadpbcbfnmbkopoojfekhnkhdbieeh"); });
+    at(12000, [=, this] {
+        QList<BrowserTab*> more;
+        for (auto* t : m_tabs) if (!t->url().host().endsWith(".example") && !t->isBlank()) more << t;
+        for (auto* t : more) { C->log << "closed extra tab " + t->url().toString(); closeTab(t); }
+        ws->setCurrentSpace(sp[0]);
+        if ((*tabs)["fieldnotes"]) activateTab((*tabs)["fieldnotes"]);
+    });
+    for (const bool dark : {false, true}) {
+        const QString tag = dark ? "-dark" : "-light";
+        at(300, [=] { Theme::instance()->setMode(dark ? Theme::Mode::Dark : Theme::Mode::Light); });
+        at(900, [=, this] { quiet(); snap(this, "win-ext" + tag, 3); toggleExtensions(); });
+        at(2500, [=, this] { snap(m_extPop, "pop-extensions" + tag, 5); if (m_extPop) m_extPop->hide(); });
+        at(300, [=, this] { SettingsDialog d(this); d.openPage("extensions"); d.show(); pump(6); snap(&d, "set-extensions" + tag, 4); d.close(); });
     }
     // Theme presets (Balanced, Premium)
     if (ed != Edition::Minimal) {
