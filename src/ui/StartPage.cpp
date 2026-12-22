@@ -32,6 +32,7 @@
 #include <QDateTime>
 #include <QTimer>
 #include <algorithm>
+#include "ui/AtlasLogo.h"
 
 namespace sb {
 
@@ -49,7 +50,7 @@ static QColor mix(const QColor& a, const QColor& b, qreal t) {
                             a.blueF() + (b.blueF() - a.blueF()) * t, a.alphaF() + (b.alphaF() - a.alphaF()) * t);
 }
 
-// A favourite site on the New Tab page: a 56 px rounded square with the site's icon, its name underneath. Painted
+// A favourite site on the New Tab page: a 92 px white card with the site's icon and its name inside. Painted
 // in one widget (no style sheet), lifts a little on hover.
 class SiteTile : public QAbstractButton {
 public:
@@ -58,12 +59,13 @@ public:
         setToolTip(url);
         setCursor(Qt::PointingHandCursor);
         setFocusPolicy(Qt::NoFocus);
-        setFixedSize(84, 86);
-        m_icon = FaviconCache::instance()->icon(QUrl(url), 24);
+        setFixedSize(kTile, kTile);
+        m_icon = FaviconCache::instance()->icon(QUrl(url), 32);
         m_anim.setDuration(Theme::instance()->motion(140));
         m_anim.setEasingCurve(QEasingCurve::OutCubic);
         connect(&m_anim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) { m_hp = v.toReal(); update(); });
     }
+    static constexpr int kTile = 92;     // a white card with the site's icon and its name inside, as on the Mac
     QString url() const { return m_url; }
 protected:
     void enterEvent(QEnterEvent* e) override { animateTo(1); QAbstractButton::enterEvent(e); }
@@ -72,22 +74,26 @@ protected:
         auto* th = Theme::instance();
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const QRectF sq(width() / 2.0 - 28, 4 - 1.5 * m_hp, 56, 56);
+        const QRectF card = QRectF(rect()).adjusted(4, 3 - 1.5 * m_hp, -4, -5 - 1.5 * m_hp);
         QPainterPath path;
-        path.addRoundedRect(sq, 16, 16);
+        path.addRoundedRect(card, 18, 18);
         if (!th->dark()) {
-            p.fillPath(path.translated(0, 1 + m_hp), QColor(0, 0, 0, int(10 + 8 * m_hp)));
-            p.fillPath(path.translated(0, 0.5), QColor(0, 0, 0, 8));
+            p.fillPath(path.translated(0, 2 + m_hp), QColor(15, 23, 42, int(8 + 8 * m_hp)));
+            p.fillPath(path.translated(0, 0.5), QColor(15, 23, 42, 8));
         }
-        p.fillPath(path, th->dark() ? th->surface().lighter(118 + int(10 * m_hp)) : th->surface());
-        p.setPen(QPen(th->hairline(), 1));
+        QColor fill = th->dark() ? th->surface().lighter(112 + int(12 * m_hp)) : th->surface();
+        p.fillPath(path, fill);
+        QColor edge = th->hairline();
+        if (!th->dark()) edge.setAlpha(170);
+        p.setPen(QPen(edge, 1));
         p.drawPath(path);
-        m_icon.paint(&p, QRect(int(sq.center().x()) - 12, int(sq.center().y()) - 12, 24, 24));
-        p.setFont(th->uiFont(12));
+        const int iconY = int(card.top()) + 16;
+        m_icon.paint(&p, QRect(int(card.center().x()) - 15, iconY, 30, 30));
+        p.setFont(th->uiFont(12, QFont::Medium));
         p.setPen(m_hp > 0.5 ? th->text() : th->text2());
         const QFontMetrics fm(p.font());
-        p.drawText(QRect(0, int(sq.bottom()) + 6, width(), fm.height() + 2), Qt::AlignHCenter | Qt::AlignTop,
-                   fm.elidedText(text(), Qt::ElideRight, width() - 4));
+        p.drawText(QRect(int(card.left()) + 4, iconY + 36, int(card.width()) - 8, fm.height() + 2), Qt::AlignHCenter | Qt::AlignTop,
+                   fm.elidedText(text(), Qt::ElideRight, int(card.width()) - 10));
     }
 private:
     void animateTo(qreal t) { m_anim.stop(); m_anim.setStartValue(m_hp); m_anim.setEndValue(t); m_anim.start(); }
@@ -95,6 +101,33 @@ private:
     QIcon m_icon;
     qreal m_hp = 0;
     QVariantAnimation m_anim;
+};
+
+// The Atlas name, large: the compass mark in the accent colour beside the word, centred.
+class BrandHero : public QWidget {
+public:
+    explicit BrandHero(QWidget* parent) : QWidget(parent) {
+        setFixedHeight(64);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+    void setCompact(bool c) { if (c != m_compact) { m_compact = c; setFixedHeight(c ? 48 : 64); update(); } }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        auto* th = Theme::instance();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const int mark = m_compact ? 36 : 50, px = m_compact ? 34 : 46, gap = m_compact ? 12 : 16;
+        const QFont f = th->headerFont(px, QFont::DemiBold);
+        const int tw = QFontMetrics(f).horizontalAdvance(QStringLiteral("Atlas"));
+        const int total = mark + gap + tw;
+        const int x0 = (width() - total) / 2;
+        AtlasLogo::paint(p, QRectF(x0, (height() - mark) / 2.0, mark, mark), th->accent(), 1.7);
+        p.setFont(f);
+        p.setPen(th->text());
+        p.drawText(QRect(x0 + mark + gap, 0, tw + 4, height()), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("Atlas"));
+    }
+private:
+    bool m_compact = false;
 };
 
 StartPage::StartPage(QWidget* parent) : QWidget(parent) {
@@ -138,14 +171,18 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     m_footer->hide();          // the placeholder and Ctrl+K say the same, quieter
 
     const bool dashboard = EditionManager::instance()->allows(Feature::DashboardNewTab);
-    if (dashboard) {                                   // Balanced / Premium: time and date above a greeting
-        m_clock = new QLabel(m_col);
-        m_clock->setAlignment(Qt::AlignCenter);
-        col->addWidget(m_clock);
+    if (dashboard) {                                   // Balanced / Premium: the time and date in the top-right corner
+        m_clock = new QLabel(this);
+        m_clock->setAlignment(Qt::AlignRight | Qt::AlignTop);
+        m_clock->setTextFormat(Qt::RichText);
+        m_clock->setAttribute(Qt::WA_TransparentForMouseEvents);
     }
-    m_title = new QLabel(dashboard ? greeting() : tr("Search the Web"), m_col);
+    m_hero = new BrandHero(m_col);
+    col->addWidget(m_hero);
+    m_title = new QLabel(dashboard ? greeting() : tr("A faster, more focused web"), m_col);
     m_title->setAlignment(Qt::AlignCenter);
     col->addWidget(m_title);
+    col->addSpacing(-10);                              // the line under the name belongs to it
 
     // search field
     m_field = new QFrame(m_col);
@@ -260,8 +297,8 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
     m_links = new QWidget(m_col);
     m_linkGrid = new QGridLayout(m_links);
     m_linkGrid->setContentsMargins(0, 2, 0, 0);
-    m_linkGrid->setHorizontalSpacing(4);
-    m_linkGrid->setVerticalSpacing(6);
+    m_linkGrid->setHorizontalSpacing(12);
+    m_linkGrid->setVerticalSpacing(12);
     col->addWidget(m_links);
     // Bookmarks row (off unless the user turns it on in Settings › Appearance or the bookmarks setting): Ctrl+K and
     // the bookmarks popover reach them either way.
@@ -285,12 +322,11 @@ StartPage::StartPage(QWidget* parent) : QWidget(parent) {
 void StartPage::refresh() {
     if (m_dash && isVisible()) fillDashboard();
     auto* th = Theme::instance();
-    m_title->setFont(th->headerFont(width() < 520 ? 24 : 30, QFont::DemiBold));
+    m_title->setFont(th->uiFont(width() < 520 ? 15 : 17));
     m_wideTitle = width() >= 520;
-    m_title->setStyleSheet(QString("color:%1;").arg(th->text().name()));
+    m_title->setStyleSheet(QString("color:%1;").arg(th->text2().name()));
     if (m_clock) {
-        m_clock->setFont(th->uiFont(13, QFont::Medium));
-        m_clock->setStyleSheet(QString("color:%1;").arg(th->text2().name()));
+        m_clock->setText(clockText());
     }
     m_field->update();
     m_edit->setFont(th->uiFont(15));
@@ -376,9 +412,9 @@ void StartPage::rebuildLinks() {
         for (const auto& l : links) dup |= QUrl(l.url).host().contains(QUrl(d.url).host().remove("www."));
         if (!dup) links.push_back(d);
     }
-    // Tiles: 84 px each with 4 px gaps, as many columns as fit (up to 8); one row when the page is short.
+    // Tiles: 92 px cards with 12 px gaps, as many columns as fit (up to 8); one row when the page is short.
     const int avail = std::max(120, std::min(720, width() - 48));
-    m_linkCols = std::clamp((avail + 4) / (84 + 4), 1, 8);
+    m_linkCols = std::clamp((avail + 4) / (SiteTile::kTile + 12), 1, 8);
     const int rows = height() < 560 ? 1 : 2;
     const int count = std::min<int>(links.size(), m_linkCols * rows);
     for (int i = 0; i < count; ++i) {
@@ -401,9 +437,16 @@ void StartPage::fitToSize() {
     if (wide != m_wideTitle || !m_fitOnce) {
         m_wideTitle = wide;
         m_fitOnce = true;
-        m_title->setFont(Theme::instance()->headerFont(wide ? 30 : 24, QFont::DemiBold));
+        m_title->setFont(Theme::instance()->uiFont(wide ? 17 : 15));
     }
-    if (m_clock) m_clock->setVisible(height() >= 470);
+    if (m_clock) {
+        m_clock->setVisible(width() >= 640 && height() >= 420);
+        m_clock->adjustSize();
+        m_clock->move(width() - m_clock->width() - 28, 22);
+        m_clock->raise();
+    }
+    m_hero->setVisible(height() >= 420);
+    m_hero->setCompact(width() < 560 || height() < 560);
     m_title->setVisible(height() >= 360);
     m_links->setVisible(height() >= 300);
     if (m_dash) {
@@ -415,7 +458,7 @@ void StartPage::fitToSize() {
         }
     }
     const int avail = std::max(120, std::min(720, width() - 48));
-    const int cols = std::clamp((avail + 4) / (84 + 4), 1, 8);
+    const int cols = std::clamp((avail + 4) / (SiteTile::kTile + 12), 1, 8);
     const int rows = height() < 560 ? 1 : 2;
     // Never rebuild inside a resize: Qt can be in the middle of showing one of these buttons (a layout activation
     // reaches this resize), and deleting it there crashed. Re-grid on the next turn of the event loop instead.
@@ -524,7 +567,7 @@ void StartPage::showEvent(QShowEvent* e) {
     if (m_dash) fillDashboard();
     if (m_clockTimer) {
         m_clockTimer->start();
-        m_clock->setText(QLocale().toString(QDateTime::currentDateTime(), "dddd, d MMMM  ·  ") + QLocale().toString(QTime::currentTime(), QLocale::ShortFormat));
+        m_clock->setText(clockText());
         m_title->setText(greeting());
     }
 }
@@ -535,6 +578,15 @@ void StartPage::hideEvent(QHideEvent* e) {
 }
 
 // ================================================================ dashboard (Balanced, Premium)
+QString StartPage::clockText() const {
+    auto* th = Theme::instance();
+    const QDateTime now = QDateTime::currentDateTime();
+    return QStringLiteral("<div style='font-size:38px;font-weight:600;color:%1;letter-spacing:-0.5px'>%2</div>"
+                          "<div style='font-size:14px;color:%3;margin-top:2px'>%4</div>")
+        .arg(th->text().name(), QLocale().toString(now.time(), QLocale::ShortFormat), th->text2().name(),
+             QLocale().toString(now.date(), QStringLiteral("ddd, d MMM")));
+}
+
 QString StartPage::greeting() const {
     const int h = QTime::currentTime().hour();
     return h < 5 ? tr("Good night") : h < 12 ? tr("Good morning") : h < 18 ? tr("Good afternoon") : tr("Good evening");
@@ -544,7 +596,7 @@ void StartPage::buildDashboard() {
     m_clockTimer = new QTimer(this);
     m_clockTimer->setInterval(20000);
     connect(m_clockTimer, &QTimer::timeout, this, [this] {
-        m_clock->setText(QLocale().toString(QDateTime::currentDateTime(), "dddd, d MMMM  ·  ") + QLocale().toString(QTime::currentTime(), QLocale::ShortFormat));
+        m_clock->setText(clockText());
         m_title->setText(greeting());
     });
     m_dash = new QWidget(m_col);

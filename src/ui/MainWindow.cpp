@@ -748,6 +748,8 @@ void MainWindow::buildUi() {
     connect(s, &Sidebar::forward, this, [this] { if (auto* v = activeView()) v->goForward(); });
     connect(s, &Sidebar::reload, this, [this] { if (auto* v = activeView()) v->reload(); });
     connect(s, &Sidebar::settings, this, &MainWindow::openSettings);
+    connect(s, &Sidebar::openBookmarks, this, &MainWindow::toggleBookmarks);
+    connect(s, &Sidebar::openLibraryPage, this, &MainWindow::openLibrary);
     connect(s, &Sidebar::boosts, this, &MainWindow::openBoosts);
     connect(s, &Sidebar::foldToggled, this, &MainWindow::toggleSidebarFold);
     connect(s, &Sidebar::newTab, this, [this] { newTab(); m_omnibox->focusAndSelect(); });

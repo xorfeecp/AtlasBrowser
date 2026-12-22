@@ -141,6 +141,8 @@ signals:
     void scrollTopRequested(const QString& tabId);     // click on the tab that is already active
     void tabDraggedOut(const QString& tabId);
     void updateClicked();
+    void openBookmarks();
+    void openLibraryPage(const QString& page);         // "history" / "downloads"
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
@@ -160,6 +162,9 @@ private:
     int m_expandedWidth = 240;
     bool m_topTabs = false;
     QVBoxLayout* m_root = nullptr;
+    QWidget* m_dock = nullptr;
+    QWidget* m_brand = nullptr;                  // "Atlas" with the compass, top of the expanded sidebar                   // bottom row: Bookmarks, History, Downloads, Settings, profile
+    QList<QToolButton*> m_dockButtons;
     QWidget* m_navRow = nullptr;
     QToolButton* m_back = nullptr;
     QToolButton* m_forward = nullptr;

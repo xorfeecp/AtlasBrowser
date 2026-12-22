@@ -246,20 +246,18 @@ bool TabToSearch::eventFilter(QObject* o, QEvent* e) {
 Omnibox::Omnibox(QWidget* parent) : QLineEdit(parent) {
     setObjectName("Omnibox");
     setPlaceholderText(tr("Search or enter address"));
-    // A capsule sunk into the canvas: a soft fill and no outline at rest, a little deeper on hover, and the page's
-    // white with an accent ring while you type in it.
-    RoundedSurface::install(this, {[] { return 10.0; },
-                                   [this] {
+    // A rounded pill on the canvas, as on the Mac: the page's white (a raised tone in dark) with a hairline at rest,
+    // the hairline a shade deeper on hover, and an accent ring while you type in it.
+    RoundedSurface::install(this, {[] { return 12.0; },
+                                   [] {
                                        auto* t = Theme::instance();
-                                       if (hasFocus()) return t->surface();
-                                       return underMouse() ? t->palette().fillHover : t->palette().fill;
+                                       return t->dark() ? t->surface().lighter(118) : t->surface();
                                    },
                                    [this] {
                                        auto* t = Theme::instance();
-                                       if (!hasFocus()) return QColor(Qt::transparent);
-                                       QColor a = t->accent();
-                                       a.setAlpha(150);
-                                       return a;
+                                       if (hasFocus()) { QColor a = t->accent(); a.setAlpha(160); return a; }
+                                       QColor h = t->hairline();
+                                       return underMouse() ? (t->dark() ? h.lighter(140) : h.darker(112)) : h;
                                    }});
     setClearButtonEnabled(false);
     setFont(Theme::instance()->uiFont(13));

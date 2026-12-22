@@ -566,6 +566,30 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                         s->check("notice: text never cut by the title or the buttons", ok, res.join(" | "));
                     }
                     m_notices->dismiss("perf");
+                    // Review captures: the New Tab in dark, and split view (New Tab beside the smoke page).
+                    {
+                        auto settleMs = [](int ms) {
+                            QElapsedTimer t; t.start();
+                            while (t.elapsed() < ms) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                        };
+                        auto* th = Theme::instance();
+                        const Theme::Mode prev = th->mode();
+                        th->setMode(Theme::Mode::Dark);
+                        settleMs(500);
+                        shoot(this, s->shots, tag + "-newtab-dark");
+                        th->setMode(prev);
+                        settleMs(400);
+                        BrowserTab* page = nullptr;
+                        for (auto* t : currentTabs()) if (t != m_active && !t->isBlank()) { page = t; break; }
+                        if (page) {
+                            splitAdd(page);
+                            settleMs(900);
+                            shoot(this, s->shots, tag + "-split");
+                            s->check("split view opens", splitFor(m_active ? m_active->spaceId() : QString()) != nullptr, page->title());
+                            unsplit();
+                            settleMs(400);
+                        }
+                    }
                     // Redesigned windows build and render in this mode: Settings, Library, Diagnostics (Premium), setup flow.
                     {
                         SettingsDialog d(this);

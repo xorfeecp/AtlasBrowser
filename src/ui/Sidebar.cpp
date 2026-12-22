@@ -35,6 +35,7 @@
 #include <QToolTip>
 #include <QHelpEvent>
 #include <memory>
+#include "ui/AtlasLogo.h"
 
 namespace sb {
 
@@ -138,12 +139,9 @@ public:
         }
         if (active || isHover) {
             QPainterPath path;
-            path.addRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
-            if (active && !th->dark()) {   // soft two-layer shadow under the white pill
-                p->fillPath(path.translated(0, 1.5), QColor(17, 19, 24, 14));
-                p->fillPath(path.translated(0, 0.5), QColor(17, 19, 24, 16));
-            }
-            p->fillPath(path, active ? th->selected() : th->hover());
+            path.addRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9);
+            // The open tab: a soft wash of the accent (no card, no shadow), as in the Mac sidebar.
+            p->fillPath(path, active ? th->palette().accentSoft : th->hover());
             const double prog = idx.data(RoleProgress).toDouble();
             if (active && prog > 0.005 && !compact) {      // scroll progress: soft accent fill from the left
                 p->save();
@@ -155,7 +153,6 @@ public:
                 p->fillRect(QRectF(r.left(), r.bottom() - 1.5, r.width() * std::min(1.0, prog), 2), a);
                 p->restore();
             }
-            if (active) { p->setPen(QPen(th->hairline(), 1)); p->drawPath(path); }
         }
 
         int x = r.left() + (compact ? (r.width() - 16) / 2 : 10);   // 10px padding, 16px icon
@@ -191,8 +188,8 @@ public:
                 p->drawText(br, Qt::AlignCenter, t);
                 right = br.left() - 6;
             }
-            if (kind == KindTab && isHover) {
-                th->glyph(Theme::Close, 12, th->muted()).paint(p, closeRect(opt.rect).adjusted(4, 2, -4, -2));
+            if (kind == KindTab && (isHover || active)) {
+                th->glyph(Theme::Close, 12, active && !isHover ? th->text2() : th->muted()).paint(p, closeRect(opt.rect).adjusted(4, 2, -4, -2));
                 right = closeRect(opt.rect).left() - 2;
             }
             if (kind == KindTab && suspended && !isHover && !active) {   // sleeping tab: gentle "Asleep" tag
@@ -421,6 +418,31 @@ static QToolButton* chromeButton(Theme::Glyph g, const QString& tip, QWidget* pa
     return b;
 }
 
+namespace {
+// The Atlas name at the top of the sidebar: the compass mark in the accent colour and the word, as on the Mac.
+class BrandRow : public QWidget {
+public:
+    explicit BrandRow(QWidget* parent) : QWidget(parent) {
+        setFixedHeight(38);
+        setProperty("dragRegion", true);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        connect(Theme::instance(), &Theme::changed, this, qOverload<>(&QWidget::update));
+    }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        auto* th = Theme::instance();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const qreal y = (height() - 20) / 2.0;
+        AtlasLogo::paint(p, QRectF(4, y, 20, 20), th->accent(), 1.8);
+        QFont f = th->headerFont(17, QFont::DemiBold);
+        p.setFont(f);
+        p.setPen(th->text());
+        p.drawText(QRect(32, 0, width() - 32, height()), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("Atlas"));
+    }
+};
+} // namespace
+
 Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     setObjectName("Sidebar");
     setAttribute(Qt::WA_StyledBackground);
@@ -476,6 +498,9 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_commandBtn->setObjectName("Flat");
     connect(m_commandBtn, &QPushButton::clicked, this, &Sidebar::commandBar);
     m_commandBtn->hide();      // the omnibox pill replaces the old "Command Bar" button (Ctrl+K still opens the palette)
+
+    m_brand = new BrandRow(this);
+    m_root->addWidget(m_brand);
 
     // Workspace pills: Personal · Work · Study (each with its own cookie jar), Ctrl+1..3.
     m_wsRow = new QWidget(this);
@@ -577,9 +602,45 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     m_updatePill->hide();
     connect(m_updatePill, &QPushButton::clicked, this, &Sidebar::updateClicked);
     m_root->addWidget(m_updatePill);
-    m_account = new AccountBar(this);
+    // Bottom dock, as on the Mac: the places people open from anywhere, and the profile avatar at the end.
+    m_dock = new QWidget(this);
+    m_dock->setObjectName("SidebarDock");
+    auto* dl = new QHBoxLayout(m_dock);
+    dl->setContentsMargins(8, 4, 4, 6);
+    dl->setSpacing(2);
+    struct D { Theme::Glyph g; QString tip; std::function<void()> run; };
+    const QList<D> docks{
+        {Theme::Bookmark, tr("Bookmarks (Ctrl+Shift+B)"), [this] { emit openBookmarks(); }},
+        {Theme::History, tr("History (Ctrl+H)"), [this] { emit openLibraryPage(QStringLiteral("history")); }},
+        {Theme::Download, tr("Downloads (Ctrl+J)"), [this] { emit openLibraryPage(QStringLiteral("downloads")); }},
+        {Theme::Settings, tr("Settings (Ctrl+,)"), [this] { emit settings(); }},
+    };
+    for (const D& d : docks) {
+        auto* b = new QToolButton(m_dock);
+        b->setObjectName("Chrome");
+        b->setAutoRaise(true);
+        b->setFixedSize(32, 32);
+        b->setIconSize({17, 17});
+        b->setIcon(Theme::instance()->glyph(d.g, 17, Theme::instance()->text2()));
+        b->setProperty("dockGlyph", int(d.g));
+        b->setToolTip(d.tip);
+        b->setAccessibleName(d.tip);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setFocusPolicy(Qt::NoFocus);
+        connect(b, &QToolButton::clicked, this, d.run);
+        dl->addWidget(b);
+        m_dockButtons << b;
+    }
+    dl->addStretch(1);
+    m_account = new AccountBar(m_dock);
+    m_account->setFixedWidth(44);
+    dl->addWidget(m_account);
+    connect(Theme::instance(), &Theme::changed, m_dock, [this] {
+        for (QToolButton* b : m_dockButtons)
+            b->setIcon(Theme::instance()->glyph(Theme::Glyph(b->property("dockGlyph").toInt()), 17, Theme::instance()->text2()));
+    });
     m_root->addSpacing(2);
-    m_root->addWidget(m_account);
+    m_root->addWidget(m_dock);
 
     setMinimumWidth(0);              // no lock: the shell animates the sidebar all the way to 0px when it folds away
     m_bookmarksOpen = Database::setting("ui.bookmarksOpen", true).toBool();
@@ -682,6 +743,7 @@ void Sidebar::setNavState(bool canBack, bool canForward) {
 void Sidebar::setTopTabsMode(bool on) {
     m_topTabs = on;
     m_navRow->setVisible(!on && !m_headerMode);
+    if (m_brand) m_brand->setVisible(!on && m_mode == Mode::Expanded);
 }
 
 void Sidebar::setBookmarksOpen(bool open) {
@@ -722,12 +784,20 @@ void Sidebar::setMode(Mode m) {
         if (auto* w = m_dots->itemAt(i)->widget()) w->setVisible(expanded);
     m_tree->setCompact(!expanded);
     if (m_wsRow) m_wsRow->setVisible(!m_topTabs);
+    if (m_brand) m_brand->setVisible(expanded && !m_topTabs);
     if (m_switcher) m_switcher->setVertical(!expanded);
     m_root->setContentsMargins(expanded ? 10 : 4, 0, expanded ? 10 : 4, 0);
     setFixedWidth(m == Mode::Compact ? kCompactWidth : m_expandedWidth);
     if (m_railNav) m_railNav->setVisible(!expanded && m != Mode::Hidden && !m_topTabs && !m_headerMode);
     if (m_favs) m_favs->setRail(!expanded);
-    if (m_account) m_account->update();
+    // The dock: four places plus the avatar when expanded; in the icon rail only the avatar, centred.
+    for (QToolButton* b : m_dockButtons) b->setVisible(expanded);
+    if (m_account) {
+        if (expanded) m_account->setFixedWidth(44);
+        else { m_account->setMinimumWidth(0); m_account->setMaximumWidth(QWIDGETSIZE_MAX); }
+        m_account->update();
+    }
+    if (m_dock && m_dock->layout()) m_dock->layout()->setContentsMargins(expanded ? 8 : 0, 4, expanded ? 4 : 0, 6);
     // Visibility belongs to the shell (MainWindow::applyShellLayout / the Ctrl+S animation). Re-showing here was what
     // snapped a just-collapsed sidebar straight back open at full width.
     if (m == Mode::Hidden) hide();

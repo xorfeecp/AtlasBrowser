@@ -33,6 +33,7 @@ signals:
 protected:
     void resizeEvent(QResizeEvent*) override;
     void fitToSize();
+    QString clockText() const;
     void paintEvent(QPaintEvent*) override;
     void dragEnterEvent(QDragEnterEvent*) override;
     void dropEvent(QDropEvent*) override;
@@ -47,6 +48,7 @@ private:
 
     QWidget* m_col = nullptr;
     QLabel* m_title = nullptr;
+    class BrandHero* m_hero = nullptr;
     QFrame* m_field = nullptr;
     QLineEdit* m_edit = nullptr;
     QPushButton* m_google = nullptr;

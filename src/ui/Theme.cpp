@@ -95,8 +95,13 @@ void Theme::setTint(const QColor& c) {
 QList<Theme::Preset> Theme::presets() {
     //            canvas     surface    text       text2      hairline   accent
     return {
-        // Meridian: warm stone and graphite, one restrained violet. The default for every edition.
+        // Atlas (default, every edition): cool paper and white cards with one clear blue in light; deep navy in dark.
         {"atlas", "Atlas",
+         {"#EDF1F6", "#FFFFFF", "#0F172A", "#5B6476", "#E1E6EE", "#2F6BFF"},
+         {"#0B1020", "#131A2B", "#E8EDF7", "#97A3BA", "#222B40", "#5B8CFF"},
+         {"#E6EDF9", "#F3F5F9", "#141C33", "#0B1020"}},
+        // Meridian: the 0.4 look, warm stone and graphite with one restrained violet.
+        {"meridian", "Meridian",
          {"#EFEEEB", "#FFFFFF", "#18181B", "#5D5D66", "#E2E1DD", "#6E56CF"},
          {"#151517", "#1D1D20", "#EDEDEF", "#A1A1AA", "#2B2B30", "#A08CF8"},
          {"#F3F1ED", "#ECEAE5", "#1A191D", "#131315"}},
