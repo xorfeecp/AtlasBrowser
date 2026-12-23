@@ -18,6 +18,7 @@
 #include "ui/design/SmoothSurfaces.h"
 #include "InstanceLock.h"
 
+#include <QAbstractNativeEventFilter>
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -45,6 +46,27 @@ static void waitForParent(const QStringList& args) {
         }
     }
 }
+
+// At 125 % / 150 % a page's native window can end a device pixel short of the native window around it, and Qt
+// never paints a native parent under a native child: that seam showed black. Qt's own child windows answer
+// Windows' erase with the theme surface instead (Qt paints over it everywhere else; WebView2's windows don't pass
+// through here).
+class SeamFiller : public QAbstractNativeEventFilter {
+public:
+    bool nativeEventFilter(const QByteArray& type, void* message, qintptr* result) override {
+        if (type != "windows_generic_MSG") return false;
+        const MSG* msg = static_cast<const MSG*>(message);
+        if (msg->message != WM_ERASEBKGND || !(GetWindowLongPtrW(msg->hwnd, GWL_STYLE) & WS_CHILD)) return false;
+        const QColor c = sb::Theme::instance()->surface();
+        RECT rc;
+        GetClientRect(msg->hwnd, &rc);
+        HBRUSH b = CreateSolidBrush(RGB(c.red(), c.green(), c.blue()));
+        FillRect(reinterpret_cast<HDC>(msg->wParam), &rc, b);
+        DeleteObject(b);
+        *result = 1;
+        return true;
+    }
+};
 
 // QApplication that can time every event it delivers, only while a FrameProbe is recording (smoke run, or
 // Ctrl+K > Record Performance). Otherwise notify() is the plain Qt path plus one pointer check.
@@ -155,6 +177,8 @@ int main(int argc, char* argv[]) {
     // Interface font shipped beside the exe (MiSans, fetched from Xiaomi at build time); Windows' own font otherwise.
     for (const QFileInfo& fi : QDir(QCoreApplication::applicationDirPath() + "/fonts").entryInfoList({"*.ttf", "*.otf"}, QDir::Files))
         QFontDatabase::addApplicationFont(fi.absoluteFilePath());
+    static SeamFiller seams;
+    qApp->installNativeEventFilter(&seams);
     sb::SmoothSurfaces::install();          // antialiased rounded backgrounds for themed widgets (see the header)
     Theme::instance()->init();
     Workspace::instance()->load();

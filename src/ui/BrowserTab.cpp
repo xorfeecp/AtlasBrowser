@@ -2,8 +2,6 @@
 #include <QJsonObject>
 #include "storage/Database.h"
 #include "ui/StartPage.h"
-#include "ui/Theme.h"
-#include <windows.h>
 #include <QStackedLayout>
 #include <QTimer>
 #include <memory>
@@ -216,23 +214,3 @@ void BrowserTab::hideReader() {
 
 } // namespace sb
 
-namespace sb {
-// At 125 % / 150 % the page's native window can end a device pixel short of this tab's native window, and Qt never
-// paints a native parent under a native child: that seam showed black. Windows' own erase fills it with the surface.
-bool BrowserTab::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
-    if (type == "windows_generic_MSG") {
-        const MSG* msg = static_cast<const MSG*>(message);
-        if (msg->message == WM_ERASEBKGND) {
-            const QColor c = Theme::instance()->surface();
-            RECT rc;
-            GetClientRect(msg->hwnd, &rc);
-            HBRUSH b = CreateSolidBrush(RGB(c.red(), c.green(), c.blue()));
-            FillRect(reinterpret_cast<HDC>(msg->wParam), &rc, b);
-            DeleteObject(b);
-            *result = 1;
-            return true;
-        }
-    }
-    return QWidget::nativeEvent(type, message, result);
-}
-} // namespace sb
