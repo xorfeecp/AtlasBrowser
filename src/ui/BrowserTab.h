@@ -81,6 +81,9 @@ signals:
     void viewCreated(sb::WebView* view);
     void startAction(const QString& id);
 
+protected:
+    bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
+
 private:
     void init();
     void adoptView(WebView* v);
