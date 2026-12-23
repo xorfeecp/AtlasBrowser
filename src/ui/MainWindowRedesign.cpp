@@ -548,7 +548,7 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
             const qreal dpr = scr->devicePixelRatio();
             const QColor c = img.pixelColor(int(o.x() * dpr), int(o.y() * dpr));
             const QColor mid = img.pixelColor(int((o.x() + 60) * dpr), int((o.y() + 300) * dpr));
-            s->check("page: corner is never unpainted black", c.value() > 60,   // shortcut: pages stay square in the card; rounding a native page bared black corners, needs overlays
+            s->check("page: corner is never unpainted black", c.value() > 60,   // open at 125/150 %: a 1 device px seam beside the native page (see RELIABILITY.md 9)
                      QStringLiteral("corner %1, page %2").arg(c.name(), mid.name()));
         }
         // FitAudit over the browser window (labels, buttons and field hints) with a page open.

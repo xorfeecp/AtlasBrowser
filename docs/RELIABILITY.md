@@ -250,3 +250,14 @@ CI (tests/extensions/fixtures/atlas-click-probe, and the real store extensions w
 | Pages waiting on Atlas | The ad blocker asked WebView2 for every request ("*"), so each request waited for Atlas's UI thread | Only the big ad networks are watched; the full lists are an opt-in "Thorough blocking"; GPU choices left to the engine as in Edge | A local 300-image page, 0.4 vs 0.5 handling, UI thread idle and busy: no difference on the CI machine (58 to 66 ms both ways), so this is not proven to be what made Atlas feel slow; a recording from a real PC is needed |
 | Small grey text hard to read | Muted text was 2.7:1 on the light canvas | Lightened only as far as 4.5:1 allows | Contrast computed per theme |
 | No keyboard focus visible | The sheet hides Qt's focus rect | 2px accent ring on buttons reached by Tab | |
+
+
+## 9. Open: page edge at fractional scales (23 Dec)
+
+At 125 % and 150 % (emulated on CI) a 1 device-pixel black line runs down the left edge of a web page, and the
+page's top-left pixel is black. The page is a native WebView2 window inside native Qt windows; when Qt rounds their
+positions differently, the uncovered pixel belongs to a native ancestor that Qt never paints under a native child.
+Tried without success: answering WM_ERASEBKGND with the surface colour (on the tab, then on every Qt child window).
+Rounding the page's corners shows the same effect (black corners), so pages stay square in the card for now. The
+smoke check "page: corner is never unpainted black" fails until this is fixed. Likely fix: stop the native ancestors
+(Qt::WA_DontCreateNativeAncestors on the tab), which needs care for widgets that overlap the page.
