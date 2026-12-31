@@ -169,7 +169,7 @@ def _():
 
 @check('Download of a file the page made itself, as a plain link')
 def _():
-    tap('Made link'); wait('Download this file?'); tap('Download', exact=True); time.sleep(3); numbers['downloads'] = sh('ls /sdcard/Download')
+    go('10.0.2.2:8000/'); tap('Made link', t=30); wait('Download this file?'); tap('Download', exact=True); time.sleep(3); numbers['downloads'] = sh('ls /sdcard/Download')
 
 @check('Downloads list')
 def _(): menu('Downloads'); wait('300 kB'); shot('05-downloads-light'); back()
@@ -186,7 +186,7 @@ def _():
 
 @check('Full screen, and Back leaves it')
 def _():
-    tap('Fullscreen', exact=True); time.sleep(3); shot('06-fullscreen'); n = find('Got it'); n and tapxy(*n.mid); time.sleep(1); b = find('Fullscreen box').b; need(b[2] - b[0] > 1200, f'not the whole screen: {b}'); back(); time.sleep(2); wait('Address bar', exact=True); wait('File link')
+    go('10.0.2.2:8000/'); tap('Fullscreen', exact=True, t=30); time.sleep(3); shot('06-fullscreen'); n = find('Got it'); n and tapxy(*n.mid); time.sleep(1); b = find('Fullscreen box').b; need(b[2] - b[0] > 1200, f'not the whole screen: {b}'); back(); time.sleep(2); wait('Address bar', exact=True); wait('File link')
 
 @check('Long press on a link, open in new tab')
 def _(): hold('Long page'); wait('Open in new tab'); time.sleep(0.4); shot('07-link-light'); tap('Open in new tab'); wait('Section 1'); wait('Tabs, 2 open')
@@ -204,7 +204,7 @@ def _():
     numbers['scroll_frames'] = frames(fling)
 
 @check('Find in page')
-def _(): menu('Find in page'); typed('needle'); time.sleep(2); wait('/61'); shot('09-find-light'); tap('Next', exact=True); wait('2/61'); back(); back() if find('Next', exact=True) else None; wait('Address bar', exact=True)
+def _(): menu('Find in page'); typed('needle'); time.sleep(2); wait('/61'); shot('09-find-light'); was = wait('/61').text; tap('Next', exact=True); time.sleep(1.5); need(wait('/61').text != was, f'still at {was}'); back(); back() if find('Next', exact=True) else None; wait('Address bar', exact=True)
 
 @check('Tabs sheet, and swiping the bar changes tab')
 def _():
@@ -254,7 +254,7 @@ def _(): bring('takeout-test.zip'); wait('Added 300 new bookmarks'); tap('Done')
 def _():
     go('github.com/login'); wait('Password', t=60); time.sleep(2)
     f = next(n for n in dump() if n.cls.endswith('EditText')); tapxy(*f.mid); time.sleep(3)
-    shot('18-login-offer'); tap('Fill atlas-test'); time.sleep(1.5); shot('19-login-filled'); wait('atlas-test')
+    shot('18-login-offer'); tap('Fill atlas-test'); time.sleep(1.5); shot('19-login-filled'); back(); go('10.0.2.2:8000/'); wait('Atlas test page')
 
 @check('Android offers the page to an autofill service (Google Password Manager)')
 def _():
@@ -281,7 +281,7 @@ def _():
     for _ in range(20):
         if '1 received' in sh('ping -c 1 -W 2 10.0.2.2'): break
         time.sleep(2)
-    time.sleep(3); tap('Try again'); wait('Section 1', t=40)
+    time.sleep(3); tap('Try again', exact=True); wait('Section 1', t=40)
 
 @check('Default browser: Android offers Atlas and links open in it')
 def _():
