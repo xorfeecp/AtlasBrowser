@@ -63,6 +63,12 @@ final class Ui {
         return d;
     }
 
+    /** Keeps taps from reaching what lies behind, without becoming something the keyboard can focus. */
+    static void block(View v) {
+        v.setClickable(true);
+        v.setFocusable(false);
+    }
+
     static Drawable press(Drawable content, float radius) {
         return new RippleDrawable(ColorStateList.valueOf(dark ? 0x24FFFFFF : 0x180F172A), content, round(Color.WHITE, radius));
     }

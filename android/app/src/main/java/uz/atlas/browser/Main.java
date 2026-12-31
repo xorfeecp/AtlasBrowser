@@ -243,7 +243,7 @@ public final class Main extends Activity {
         b.setGravity(Gravity.CENTER_VERTICAL);
         b.setPadding(dp(10), 0, dp(2), 0);
         b.setBackgroundColor(bg);
-        b.setClickable(true);
+        Ui.block(b);
         LinearLayout pill = pill();
         lead = icon(this, R.drawable.ic_search, muted);
         pill.addView(lead, margins(lp(dp(18), dp(18), 0), 14, 0, 10, 0));
@@ -481,7 +481,7 @@ public final class Main extends Activity {
         if (edit != null) return;
         LinearLayout all = column(this);
         all.setBackgroundColor(bg);
-        all.setClickable(true);
+        Ui.block(all);
         List<Hint> hints = new ArrayList<>();
         BaseAdapter adapter = new BaseAdapter() {
             @Override public int getCount() { return hints.size(); }
@@ -736,7 +736,7 @@ public final class Main extends Activity {
     LinearLayout panel(String title, View end) {
         LinearLayout p = column(this);
         p.setBackgroundColor(bg);
-        p.setClickable(true);
+        Ui.block(p);
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(4), dp(4), dp(8), dp(4));
@@ -776,7 +776,7 @@ public final class Main extends Activity {
         findBar.setGravity(Gravity.CENTER_VERTICAL);
         findBar.setPadding(dp(10), 0, dp(2), 0);
         findBar.setBackgroundColor(bg);
-        findBar.setClickable(true);
+        Ui.block(findBar);
         LinearLayout pill = pill();
         findInput = new EditText(this);
         style(findInput, 16, 1, ink);

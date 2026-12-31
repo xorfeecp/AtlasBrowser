@@ -30,7 +30,7 @@ final class Sheet extends FrameLayout {
         float r = dp(24);
         bgShape.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         body.setBackground(bgShape);
-        body.setClickable(true);
+        block(body);
         body.setPadding(0, 0, 0, dp(8));
         LayoutParams p = fl(W, H, Gravity.BOTTOM);
         p.topMargin = dp(56);

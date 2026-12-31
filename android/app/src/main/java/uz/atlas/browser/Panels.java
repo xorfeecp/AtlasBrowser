@@ -116,7 +116,7 @@ final class Panels {
         LinearLayout l = column(m);
         l.setGravity(Gravity.CENTER);
         l.setBackgroundColor(bg);
-        l.setClickable(true);
+        block(l);
         l.setPadding(dp(32), dp(24), dp(32), dp(24));
         l.addView(icon(m, R.drawable.logo, muted), lp(dp(48), dp(48), 0));
         TextView a = text(m, t.error, 20, 2, ink), b = text(m, t.errorText, 15, 0, muted);

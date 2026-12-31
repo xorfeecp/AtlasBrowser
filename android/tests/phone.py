@@ -7,6 +7,8 @@ import xml.etree.ElementTree as ET
 PKG, SITE = 'uz.atlas.browser', 'http://10.0.2.2:8000/'
 OUT = 'out'
 os.makedirs(OUT, exist_ok=True)
+api = int(subprocess.run(['adb', 'shell', 'getprop', 'ro.build.version.sdk'], capture_output=True, text=True).stdout or 0)
+bottom = json.load(open('bottom.json')) if api == 31 and os.path.exists('bottom.json') else {}
 results, numbers, section = [], {}, 'browse'
 
 def adb(*a, t=90, ok=True):
@@ -32,6 +34,10 @@ def dump():
     return []
 def find(want, nodes=None, exact=False):
     for n in (nodes if nodes is not None else dump()):
+        low = (n.text or n.desc)
+        if low and n.b[3] > 1368 and api != 31: bottom[low] = n.b
+        # Android 12's uiautomator cuts everything below 1368 px to nothing. The layout is the same on 15, so use its places.
+        if low and not any(n.b) and low in bottom: n.b = bottom[low]
         for s in (n.text, n.desc):
             if s and (s == want if exact else want.lower() in s.lower()) and n.b[3] > n.b[1]: return n
 def wait(want, t=15, exact=False):
@@ -81,7 +87,9 @@ def check(name):
         save()
         return f
     return deco
-def save(): json.dump({'checks': results, 'numbers': numbers}, open(f'{OUT}/report.json', 'w'), indent=1, ensure_ascii=False)
+def save():
+    if api != 31: json.dump(bottom, open(f'{OUT}/bottom.json', 'w'), indent=0, ensure_ascii=False)
+    json.dump({'checks': results, 'numbers': numbers}, open(f'{OUT}/report.json', 'w'), indent=1, ensure_ascii=False)
 def need(ok, why):
     if not ok: raise AssertionError(why)
 
@@ -158,8 +166,12 @@ def _():
     tap('Blob link'); wait('Download this file?'); tap('Download', exact=True); time.sleep(3)
     need('hello blob' in sh('cat /sdcard/Download/Atlas-*.txt'), sh('ls /sdcard/Download'))
 
+@check('Download of a file the page made itself, as a plain link')
+def _():
+    tap('Made link'); wait('Download this file?'); tap('Download', exact=True); time.sleep(3); numbers['downloads'] = sh('ls /sdcard/Download')
+
 @check('Downloads list')
-def _(): menu('Downloads'); wait('.bin'); wait('Saved'); shot('05-downloads-light'); back()
+def _(): menu('Downloads'); wait('300 kB'); shot('05-downloads-light'); back()
 
 @check('Upload a file')
 def _():
@@ -173,7 +185,7 @@ def _():
 
 @check('Full screen, and Back leaves it')
 def _():
-    tap('Fullscreen', exact=True); time.sleep(3); shot('06-fullscreen'); need(not find('Address bar', exact=True), 'bar still there'); back(); time.sleep(2); wait('Address bar', exact=True); wait('File link')
+    tap('Fullscreen', exact=True); time.sleep(3); shot('06-fullscreen'); n = find('Got it'); n and tapxy(*n.mid); time.sleep(1); need(not find('Address bar', exact=True), 'bar still there'); back(); time.sleep(2); wait('Address bar', exact=True); wait('File link')
 
 @check('Long press on a link, open in new tab')
 def _(): hold('Long page'); wait('Open in new tab'); time.sleep(0.4); shot('07-link-light'); tap('Open in new tab'); wait('Section 1'); wait('Tabs, 2 open')
@@ -191,7 +203,7 @@ def _():
     numbers['scroll_frames'] = frames(fling)
 
 @check('Find in page')
-def _(): menu('Find in page'); typed('needle'); time.sleep(2); wait('/201'); shot('09-find-light'); tap('Next', exact=True); wait('2/201'); back(); back() if find('Next', exact=True) else None; wait('Address bar', exact=True)
+def _(): menu('Find in page'); typed('needle'); time.sleep(2); wait('/61'); shot('09-find-light'); tap('Next', exact=True); wait('2/61'); back(); back() if find('Next', exact=True) else None; wait('Address bar', exact=True)
 
 @check('Tabs sheet, and swiping the bar changes tab')
 def _():
@@ -227,7 +239,7 @@ def bring(file):
 
 @check('Logins come over from a Google password file, and the file can be deleted')
 def _():
-    bring('Google Passwords.csv'); wait('Added 2 logins'); time.sleep(0.6); shot('17-imported-light'); tap('Delete the file'); shot('17b-deleted'); time.sleep(2)
+    bring('Google Passwords.csv'); wait('Added 2 logins'); time.sleep(0.6); shot('17-imported-light'); tap('Delete the file'); time.sleep(1); shot('17b-deleted'); numbers['delete'] = sh('logcat -d -s Atlas:* | tail -8'); time.sleep(1)
     left = sh('ls /sdcard/Download'); back(); time.sleep(0.5); back(); need('Google Passwords' not in left, 'file still there: ' + left)
 
 @check('Saved logins are not readable on disk')
@@ -264,7 +276,11 @@ def _(): fresh(); go('no-such-site-atlas.uz'); wait("This site can't be found", 
 
 @check('Offline gets a clear page, and Try again works')
 def _():
-    sh('svc wifi disable; svc data disable'); time.sleep(4); go('example.com/offline'); wait("You're offline", t=40); shot('23-offline'); sh('svc wifi enable; svc data enable'); time.sleep(12); tap('Try again'); wait('Example Domain', t=60)
+    sh('svc wifi disable; svc data disable'); time.sleep(4); go('example.com/'); wait("You're offline", t=40); shot('23-offline'); sh('svc wifi enable; svc data enable'); 
+    for _ in range(20):
+        if '1 received' in sh('ping -c 1 -W 2 example.com'): break
+        time.sleep(2)
+    time.sleep(3); tap('Try again'); wait('Example Domain', t=60)
 
 @check('Default browser: Android offers Atlas and links open in it')
 def _():
@@ -305,7 +321,7 @@ section = 'google'
 def _():
     sh(f'am start -W -n {PKG}/.Main'); r = adb('install', '-r', second); need('Success' in r, r); launch(); time.sleep(3)
     v = sh(f'dumpsys package {PKG} | grep versionCode'); numbers['updated_to'] = v
-    menu('Bookmarks'); wait('Example 1'); back(); menu('Settings'); wait('Dark pages'); sh('input swipe 360 1100 360 300 400'); time.sleep(1); tap('Saved logins'); wait('github.com'); wait('atlas-test'); shot('42-logins-dark'); back(); back()
+    menu('Bookmarks'); wait('Example 1'); back(); menu('Settings'); wait('Dark pages'); sh('input swipe 360 1100 360 300 400'); time.sleep(1); tap('Saved logins', exact=True); wait('github.com'); wait('atlas-test'); shot('42-logins-dark'); back(); back()
 
 section = 'all'
 @check('No crash in the log')

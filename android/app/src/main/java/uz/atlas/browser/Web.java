@@ -278,6 +278,7 @@ final class Web {
     }
 
     private static void download(Main m, Tab t, WebView w, String url, String ua, String disposition, String mime, long length) {
+        android.util.Log.i("Atlas", "download offered: " + url.split(":", 2)[0] + " " + mime + " " + length);
         if (url.startsWith("data:")) mime = url.substring(5).split("[;,]", 2)[0];
         String name = name(url, disposition, mime), type = mime;
         Sheet s = m.sheet("Download this file?");
