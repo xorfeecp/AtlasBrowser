@@ -16,8 +16,11 @@ $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$en
 $self = [Diagnostics.Process]::GetCurrentProcess()
 $self.ProcessorAffinity = [IntPtr]3
 
+# Only processes started during this run: a long-running process can still name a parent id that Windows has since
+# given to one of ours, and following it once killed the runner itself.
 function Tree($rootId) {
-  $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId
+  if (-not $rootId) { return @() }
+  $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate | Where-Object { $_.CreationDate -ge $script:since }
   $ids = @($rootId); $grew = $true
   while ($grew) { $grew = $false; foreach ($p in $all) { if ($ids -contains $p.ParentProcessId -and -not ($ids -contains $p.ProcessId)) { $ids += $p.ProcessId; $grew = $true } } }
   return $ids
@@ -25,6 +28,7 @@ function Tree($rootId) {
 function KillTree($rootId) { foreach ($id in (Tree $rootId)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } }
 
 function RunOnce($kind, $off) {
+  $script:since = (Get-Date).AddSeconds(-1)
   if ($off) { $env:ATLAS_OFF = $off } else { Remove-Item Env:ATLAS_OFF -ErrorAction SilentlyContinue }
   $sw = [Diagnostics.Stopwatch]::StartNew()
   if ($kind -eq 'edge') {

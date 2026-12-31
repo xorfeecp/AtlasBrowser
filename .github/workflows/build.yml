@@ -232,6 +232,7 @@ jobs:
       # one balanced smoke run with the old native windows for before/after interface numbers. Report only.
       - name: Speed comparison with Edge and layers off (report only)
         continue-on-error: true
+        timeout-minutes: 30
         shell: pwsh
         run: |
           ./tests/perf/compare.ps1 -Redesign dist-redesign\AtlasBrowser-Redesign.exe -Out smoke-perf-compare.json
