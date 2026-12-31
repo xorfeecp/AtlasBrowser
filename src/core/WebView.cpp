@@ -74,7 +74,9 @@ WebView::WebView(Options opts, QWidget* parent) : QWidget(parent), m_opts(std::m
     if (!perfOff("nativefix")) setAttribute(Qt::WA_DontCreateNativeAncestors);   // see main.cpp
     setAttribute(Qt::WA_NativeWindow);
     setAttribute(Qt::WA_NoSystemBackground);
-    setAttribute(Qt::WA_PaintOnScreen);
+    // No WA_PaintOnScreen: it marks the page opaque, so Qt cut its rectangle out of the window's painting, and at 125 and
+    // 150% that cut rounds one device pixel wider than the page's own window: a black line along the page edge.
+    if (perfOff("seamfix")) setAttribute(Qt::WA_PaintOnScreen);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(80, 60);
     m_url = m_opts.initialUrl;
