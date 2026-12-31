@@ -71,11 +71,16 @@ jobs:
         run: |
           set -e
           export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n p -k "system-images;android-${{ matrix.api }};google_apis;x86_64" -d pixel_4a
-          C=$(find $HOME -name config.ini -path '*p.avd*' | head -1)
-          printf 'hw.ramSize=3072\nhw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=320\nhw.keyboard=no\ndisk.dataPartition.size=6G\nskin.name=720x1600\nshowDeviceFrame=no\n' >> "$C"
+          C=$ANDROID_AVD_HOME/p.avd/config.ini; ls -l "$C"; df -h / | tail -1
+          printf 'hw.ramSize=3072\nhw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=320\nhw.keyboard=no\ndisk.dataPartition.size=4G\nskin.name=720x1600\nshowDeviceFrame=no\n' >> "$C"
           nohup $ANDROID_HOME/emulator/emulator -avd p -memory 3072 -cores 4 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/emu.log 2>&1 &
-          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 /tmp/emu.log; exit 1; }
+          for i in $(seq 120); do
+            pgrep -f qemu-system > /dev/null || [ $i -lt 5 ] || { echo "the emulator stopped"; tail -40 /tmp/emu.log; exit 1; }
+            [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3
+          done
+          tail -5 /tmp/emu.log; [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
           sleep 20; adb root; sleep 3; adb devices
       - name: Drive it
         run: |
