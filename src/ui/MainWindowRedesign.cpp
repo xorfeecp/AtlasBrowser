@@ -31,6 +31,9 @@
 #include <QScreen>
 #include <QImage>
 #include <QDir>
+#include <QStandardPaths>
+#include <QFileInfo>
+#include <QPointer>
 #include <QFontDatabase>
 #include <QFontInfo>
 #include "ui/design/FitAudit.h"
@@ -727,6 +730,24 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                     smokeFeel(chk, [this, s, tmp, clock, chk, tag] {
                     smokeLoad(chk, [this, s, tmp, clock, chk, tag] {
                     smokeTabs(chk, [this, s, tmp, clock, chk, tag] {
+                    // Record Performance: a short recording with a page load and a tab switch in it writes one
+                    // readable file with the computer, graphics, loads and switches, and no page addresses.
+                    m_perfRecordMs = 6000;
+                    const QDateTime recStart = QDateTime::currentDateTime().addSecs(-60);
+                    recordPerformance();
+                    QPointer<BrowserTab> back = m_active;
+                    openUrl(QUrl(QStringLiteral("data:text/html,<title>rec</title><p>recording</p>")), true);
+                    QTimer::singleShot(2500, this, [this, back] { if (back) activateTab(back); });
+                    QTimer::singleShot(11000, this, [this, s, tmp, clock, chk, tag, recStart] {
+                        const QDir desk(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation));
+                        QString text;
+                        for (const QFileInfo& fi : desk.entryInfoList({QStringLiteral("Atlas performance *.txt")}, QDir::Files, QDir::Time))
+                            if (fi.lastModified() >= recStart) { QFile f(fi.filePath()); if (f.open(QIODevice::ReadOnly)) text = QString::fromUtf8(f.readAll()); f.close(); QFile::remove(fi.filePath()); break; }
+                        const bool parts = text.contains("COMPUTER") && text.contains("Graphics for pages") && text.contains("Extensions on")
+                                           && !text.contains("PAGE LOADS (0)") && !text.contains("TAB SWITCHES (0)");
+                        const bool privateOk = !text.contains("http") && !text.contains("data:") && !text.contains("file:");
+                        chk("record performance: one readable file with loads, switches, graphics, no addresses", parts && privateOk,
+                            text.isEmpty() ? QStringLiteral("no file on the Desktop") : text.left(900).replace('\n', " | "));
                     smokeMedia(chk, s->shots, tag, [this, s, tmp, clock] {
                         // Real resource figures for this mode: one fresh sample with a page and a New Tab open.
                         AdaptivePerformance::instance()->sampleNow();
@@ -746,6 +767,7 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
                         delete clock;
                         delete s;
                         qApp->exit(failed ? 1 : 0);
+                    });
                     });
                     });
                     });

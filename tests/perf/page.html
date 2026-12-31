@@ -1,0 +1,40 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>PERF loading</title>
+<!-- Speed comparison page (tests/perf/compare.ps1): a long page of styled cards, the kind of layout news and shop
+     pages use. It reports its own numbers through the window title, which works the same in Edge and in Atlas. -->
+<style>
+body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#f4f5f7;color:#222}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;padding:16px}
+.card{background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.12);padding:14px;overflow:hidden}
+.card .pic{height:110px;border-radius:10px;background:linear-gradient(135deg,var(--a),var(--b))}
+.card h3{margin:10px 0 4px;font-size:16px}.card p{margin:0;color:#555}
+</style></head><body><div class="grid" id="g"></div>
+<script>
+(function () {
+  var g = document.getElementById('g'), html = [];
+  for (var i = 0; i < 600; i++) {
+    html.push('<div class="card"><div class="pic" style="--a:hsl(' + (i * 37 % 360) + ',70%,60%);--b:hsl(' + (i * 53 % 360) +
+              ',70%,45%)"></div><h3>Card ' + i + '</h3><p>' + 'Some ordinary text for this card. '.repeat(1 + i % 4) + '</p></div>');
+  }
+  g.innerHTML = html.join('');
+  window.addEventListener('load', function () {
+    var nav = performance.getEntriesByType('navigation')[0] || {};
+    var fcp = (performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime || 0;
+    var head = 'load=' + Math.round(nav.loadEventStart || 0) + ' fcp=' + Math.round(fcp);
+    document.title = 'PERF loaded ' + head;
+    setTimeout(function () {                      // then scroll for 3 s, one step per frame, and time the frames
+      var frames = [], last = performance.now(), end = last + 3000;
+      function step(now) {
+        frames.push(now - last); last = now; window.scrollBy(0, 40);
+        if (now < end) requestAnimationFrame(step); else done();
+      }
+      function done() {
+        frames.sort(function (a, b) { return a - b; });
+        var q = function (p) { return frames[Math.min(frames.length - 1, Math.floor(p * frames.length))].toFixed(1); };
+        document.title = 'PERF done ' + head + ' p50=' + q(0.5) + ' p95=' + q(0.95) + ' frames=' + frames.length;
+      }
+      requestAnimationFrame(step);
+    }, 500);
+  });
+})();
+</script></body></html>

@@ -1,3 +1,4 @@
+#include "perf/Layers.h"
 #include "core/Engine.h"
 #include "app/Paths.h"
 #include <QSet>
@@ -159,8 +160,8 @@ void Engine::withEnvironment(const QString& profileId, EnvCallback callback) {
     // GPU choices are left to the engine, exactly as Edge makes them: 0.4 forced GPU rasterisation and zero-copy and
     // ignored the GPU blocklist, which makes drivers Edge would steer around (older Intel / AMD laptop GPUs) render
     // pages and video worse than Edge on the same PC. Settings › Advanced › engine arguments can still add flags.
-    QString args = "--disable-background-networking --enable-smooth-scrolling "
-                   "--enable-features=OverlayScrollbar,msOverlayScrollbarWinStyle,WindowsScrollingPersonality";
+    QString args = perfOff("args") ? QString() : QStringLiteral("--disable-background-networking --enable-smooth-scrolling "
+                   "--enable-features=OverlayScrollbar,msOverlayScrollbarWinStyle,WindowsScrollingPersonality");
     if (!m_extraArgs.isEmpty()) args += ' ' + m_extraArgs;
 
     auto opts = ComPtr<ICoreWebView2EnvironmentOptions>::attach(new EnvOptions(w(args), m_extensions));

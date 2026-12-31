@@ -232,6 +232,8 @@ AiPanel::AiPanel(QWidget* parent) : QWidget(parent) {
     hl->setContentsMargins(1, 1, 1, 1);
     root->addWidget(m_host, 1);
     m_grip = new QWidget(this);
+    m_grip->setAttribute(Qt::WA_DontCreateNativeAncestors);   // its own window, so it stays above the page beside it
+    m_grip->setAttribute(Qt::WA_NativeWindow);
     m_grip->setCursor(Qt::SizeHorCursor);
     m_grip->setToolTip(tr("Drag to resize (320–520 px)"));
     m_grip->installEventFilter(this);

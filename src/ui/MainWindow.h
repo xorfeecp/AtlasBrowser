@@ -239,6 +239,9 @@ private:
     void toast(const QString& text);
     void recordPerformance();
     QPointer<class FrameProbe> m_perfProbe;
+    int m_perfRecordMs = 30000;
+    QList<double> m_perfTabSwitchMs;                // while recording: each tab switch until Atlas was idle again
+    QStringList m_perfLoads;                        // while recording: one line per page load (no addresses)
 
     Sidebar* m_sidebar = nullptr;
     QWidget* m_central = nullptr;

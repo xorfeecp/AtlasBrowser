@@ -228,6 +228,22 @@ jobs:
             if (Test-Path $rep) { (Get-Content $rep -Raw | ConvertFrom-Json).checks | Where-Object { -not $_.ok -or $_.name -like 'feel*' } | ForEach-Object { Write-Host "$(if ($_.ok) {'PASS'} else {'FAIL'}) heapcheck $($_.name)" } }
           } finally { Remove-Item -Force $ifeo -ErrorAction SilentlyContinue }
 
+      # Speed: Atlas against Edge on the same page, then Atlas with one of its own layers off at a time (2 cores), plus
+      # one balanced smoke run with the old native windows for before/after interface numbers. Report only.
+      - name: Speed comparison with Edge and layers off (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./tests/perf/compare.ps1 -Redesign dist-redesign\AtlasBrowser-Redesign.exe -Out smoke-perf-compare.json
+          $env:ATLAS_OFF = 'nativefix'
+          $rep = Join-Path $pwd 'smoke-oldnative.json'
+          $p = Start-Process dist-redesign\AtlasBrowser-Redesign.exe -ArgumentList "--smoke-test=$rep", '--smoke-edition=balanced', '--smoke-label=oldnative' -PassThru
+          if (-not $p.WaitForExit(480000)) { Stop-Process -Id $p.Id -Force }
+          Remove-Item Env:ATLAS_OFF
+          foreach ($f in 'smoke-balanced.json', 'smoke-oldnative.json') {
+            if (Test-Path $f) { (Get-Content $f -Raw | ConvertFrom-Json).checks | Where-Object { $_.name -like 'feel*' -or $_.name -like 'performance*' -or $_.name -like 'speed*' -or $_.name -like 'tabs*' } | ForEach-Object { Write-Host "$f | $($_.name): $($_.detail)" } }
+          }
+
       # The smoke screenshots on their own branch (redesign-captures, replaced each run), so a review can read them with
       # git where the artifact store isn't reachable. Only the images and reports; nothing else goes there.
       - name: Store smoke screenshots on the redesign-captures branch

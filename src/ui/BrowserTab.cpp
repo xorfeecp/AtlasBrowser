@@ -2,6 +2,7 @@
 #include <QJsonObject>
 #include "storage/Database.h"
 #include "ui/StartPage.h"
+#include "perf/Layers.h"
 #include <QStackedLayout>
 #include <QTimer>
 #include <memory>
@@ -34,6 +35,7 @@ void BrowserTab::init() {
     m_stack = new QStackedLayout(this);
     m_stack->setContentsMargins(0, 0, 0, 0);
     m_stack->setStackingMode(QStackedLayout::StackOne);
+    if (!perfOff("nativefix")) setAttribute(Qt::WA_DontCreateNativeAncestors);   // see main.cpp
     setAttribute(Qt::WA_NativeWindow); // native parent keeps reparenting (split/PiP) cheap
     m_start = new StartPage(this);
     m_stack->addWidget(m_start);

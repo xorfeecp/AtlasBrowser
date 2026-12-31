@@ -5,6 +5,7 @@
 #include "app/UpdateManager.h"
 #include "core/AdBlocker.h"
 #include "core/Engine.h"
+#include "core/WebView.h"
 #include "features/Search.h"
 #include "features/SiteStore.h"
 #include "model/Workspace.h"
@@ -24,6 +25,7 @@
 #include <QFontDatabase>
 #include <QThread>
 #include "perf/FrameProbe.h"
+#include "perf/Layers.h"
 #include <QDateTime>
 #include <QTimer>
 #include <QIcon>
@@ -81,6 +83,9 @@ int main(int argc, char* argv[]) {
     SetCurrentProcessExplicitAppUserModelID(L"Atlas.Redesign");
 
     QApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+    // Only the pages are native windows. A native page used to make every widget around it native too (its ancestors
+    // and all their siblings: sidebar, toolbar, cards), each a window of its own to move, clip and flush.
+    if (!sb::perfOff("nativefix")) QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
     AtlasApplication app(argc, argv);
     QApplication::setApplicationName("Atlas");               // shared data folder name (%LOCALAPPDATA%\Atlas)
     QApplication::setApplicationDisplayName("Atlas");
@@ -155,7 +160,10 @@ int main(int argc, char* argv[]) {
     // Interface font shipped beside the exe (MiSans, fetched from Xiaomi at build time); Windows' own font otherwise.
     for (const QFileInfo& fi : QDir(QCoreApplication::applicationDirPath() + "/fonts").entryInfoList({"*.ttf", "*.otf"}, QDir::Files))
         QFontDatabase::addApplicationFont(fi.absoluteFilePath());
-    sb::SmoothSurfaces::install();          // antialiased rounded backgrounds for themed widgets (see the header)
+    if (sb::perfOff("adblock")) WebView::s_filterModeOverride = 0;
+    if (sb::perfOff("extensions")) Engine::instance()->setExtensionsEnabled(false);
+    if (sb::perfOff("animations")) EditionManager::instance()->setAdaptiveReducedMotion(true);
+    if (!sb::perfOff("surfaces")) sb::SmoothSurfaces::install();          // antialiased rounded backgrounds for themed widgets (see the header)
     Theme::instance()->init();
     Workspace::instance()->load();
     Workspace::instance()->ensureDefaultWorkspaces();

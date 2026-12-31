@@ -89,6 +89,17 @@ void MainWindow::smokePerf(SmokeCheck check, std::function<void()> done) {
               QStringLiteral("from process creation: %1; total to window built %2 ms")
                   .arg(parts.join(", ")).arg(s_startupMarks.isEmpty() ? 0 : s_startupMarks.last().second - s_processStartMs));
     }
+    // Every native window is one more thing Windows moves, clips and repaints on each resize; only the pages need one.
+    {
+        int n = 0;
+        EnumChildWindows(reinterpret_cast<HWND>(winId()), [](HWND, LPARAM p) -> BOOL { ++*reinterpret_cast<int*>(p); return TRUE; },
+                         reinterpret_cast<LPARAM>(&n));
+        const auto kids = findChildren<QWidget*>();
+        const int qtOnly = int(kids.size()), native = int(std::count_if(kids.cbegin(), kids.cend(),
+                                                                       [](QWidget* c) { return c->internalWinId() != 0; }));
+        check("performance: native windows", true,
+              QStringLiteral("%1 child windows under the main window (%2 of %3 Qt widgets native)").arg(n).arg(native).arg(qtOnly));
+    }
     auto counter = std::make_shared<WakeCounter>();
     QPointer<MainWindow> self(this);
     // 2. Idle, window active: 10 s with a page and a New Tab open, nobody touching anything.

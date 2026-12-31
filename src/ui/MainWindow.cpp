@@ -84,6 +84,9 @@
 #include <QTabBar>
 #include <QToolButton>
 #include <QSet>
+#include <QSettings>
+#include <QThread>
+#include <algorithm>
 #include "ui/Modal.h"
 #include "ui/StartPage.h"
 #include "ui/CornerOverlay.h"
@@ -1403,6 +1406,11 @@ void MainWindow::activateTab(BrowserTab* t) {
         return;
     }
     if (m_pip && m_pip->tab() == t) m_pip->close();      // coming back: the floating video docks into its tab again
+    if (m_perfProbe && m_perfProbe->running() && t != m_active) {   // Record Performance: switch until idle again
+        auto clock = std::make_shared<QElapsedTimer>();
+        clock->start();
+        QTimer::singleShot(0, this, [this, clock] { m_perfTabSwitchMs << clock->nsecsElapsed() / 1e6; });
+    }
     BrowserTab* prev = m_active;
     touchMru(t);
     if (m_zen) {
@@ -2720,23 +2728,113 @@ void MainWindow::recordPerformance() {
     if (m_perfProbe && m_perfProbe->running()) { toast(tr("Already recording")); return; }
     if (!m_perfProbe) m_perfProbe = new FrameProbe(this);
     m_perfProbe->setAutoLabels(true);
+    m_perfTabSwitchMs.clear();
+    m_perfLoads.clear();
     m_perfProbe->start();
-    toast(tr("Recording performance for 30 seconds. Use Atlas the way that felt slow."));
-    QTimer::singleShot(30000, this, [this] {
+    toast(tr("Recording performance for %1 seconds. Use Atlas the way that felt slow.").arg(m_perfRecordMs / 1000));
+    // Page loads: every page (new ones too) reports how long it took and its own paint timing. No addresses are kept.
+    auto watched = std::make_shared<QSet<WebView*>>();
+    auto hook = std::make_shared<QTimer>();
+    const auto scan = [this, watched] {
+        for (QWidget* top : QApplication::topLevelWidgets())
+            for (WebView* v : top->findChildren<WebView*>()) {
+                if (watched->contains(v)) continue;
+                watched->insert(v);
+                auto clock = std::make_shared<QElapsedTimer>();
+                connect(v, &WebView::loadingChanged, m_perfProbe.data(), [this, v, clock](bool loading) {
+                    if (loading) { clock->start(); return; }
+                    if (!clock->isValid()) return;
+                    const qint64 ms = clock->elapsed();
+                    clock->invalidate();
+                    v->executeScript(QStringLiteral("(function(){var n=performance.getEntriesByType('navigation')[0]||{};"
+                        "var f=(performance.getEntriesByName('first-contentful-paint')[0]||{}).startTime||0;"
+                        "return Math.round(f)+' '+Math.round(n.loadEventStart||0);})()"),
+                        [this, ms](const QString& json) {
+                            const QStringList p = QString(json).remove('"').split(' ');
+                            m_perfLoads << (p.size() == 2 ? tr("%1 ms until loaded (page drawn after %2 ms, load event at %3 ms)").arg(ms).arg(p[0], p[1])
+                                                          : tr("%1 ms until loaded").arg(ms));
+                        });
+                });
+            }
+    };
+    connect(hook.get(), &QTimer::timeout, this, scan);
+    hook->start(500);
+    scan();
+    QTimer::singleShot(m_perfRecordMs, this, [this, hook] {
+        hook->stop();
         if (!m_perfProbe) return;
         m_perfProbe->stop();
-        QStringList lines;
-        lines << QStringLiteral("Atlas %1 performance recording, %2").arg(QStringLiteral(SB_VERSION), QDateTime::currentDateTime().toString(Qt::ISODate));
-        lines << QStringLiteral("Window %1x%2 at %3x scale, edition %4").arg(width()).arg(height())
-                     .arg(devicePixelRatioF()).arg(EditionPolicy::displayName(EditionManager::instance()->edition()));
-        lines << QString();
-        for (const QString& l : m_perfProbe->labels()) lines << l + ": " + m_perfProbe->summary(l);
-        lines << QString() << QString::fromUtf8(QJsonDocument(m_perfProbe->toJson()).toJson(QJsonDocument::Indented));
-        const QString dir = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
-        const QString path = QDir(dir).filePath(QStringLiteral("Atlas performance %1.txt").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HHmm")));
-        QFile f(path);
-        const bool ok = f.open(QIODevice::WriteOnly | QIODevice::Text) && f.write(lines.join('\n').toUtf8()) > 0;
-        toast(ok ? tr("Saved \"%1\" on your Desktop").arg(QFileInfo(path).fileName()) : tr("Couldn't save the recording"));
+        // Graphics: what the page engine draws with, from WebGL (a software renderer means no graphics acceleration).
+        WebView* probe = activeView();
+        if (!probe) for (WebView* v : findChildren<WebView*>()) if (v->isReady()) { probe = v; break; }
+        auto write = [this](const QString& gpu) {
+            QStringList out;
+            const auto line = [&out](const QString& s) { out << s; };
+            line(QStringLiteral("Atlas %1 performance recording, %2").arg(QStringLiteral(SB_VERSION), QDateTime::currentDateTime().toString(Qt::ISODate)));
+            line(QString());
+            line(tr("COMPUTER"));
+            const QString cpu = QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"),
+                                          QSettings::NativeFormat).value("ProcessorNameString").toString().trimmed();
+            line(tr("  Processor: %1, %2 threads").arg(cpu.isEmpty() ? tr("unknown") : cpu).arg(QThread::idealThreadCount()));
+            MEMORYSTATUSEX ms{sizeof(ms)};
+            if (GlobalMemoryStatusEx(&ms))
+                line(tr("  Memory: %1 GB, %2 GB free (%3% in use)").arg(ms.ullTotalPhys / 1073741824.0, 0, 'f', 1)
+                         .arg(ms.ullAvailPhys / 1073741824.0, 0, 'f', 1).arg(ms.dwMemoryLoad));
+            line(tr("  Graphics for pages: %1").arg(gpu));
+            line(tr("  Window %1 x %2 at %3x scale, %4 mode").arg(width()).arg(height()).arg(devicePixelRatioF())
+                     .arg(EditionPolicy::displayName(EditionManager::instance()->edition())));
+            line(QString());
+            line(tr("ATLAS"));
+            if (!s_startupMarks.isEmpty())
+                line(tr("  Launch: window ready %1 ms after Atlas started").arg(s_startupMarks.last().second - s_processStartMs));
+            const auto mem = Engine::instance()->memoryBreakdown();
+            int procs = 0;
+            for (int n : mem.kinds) procs += n;
+            AdaptivePerformance::instance()->sampleNow();
+            line(tr("  Memory: Atlas %1 MB, pages %2 MB, engine %3 MB, %4 engine processes, %5 tabs open")
+                     .arg(AdaptivePerformance::instance()->last().atlasMb).arg(mem.pagesBytes >> 20).arg(mem.engineBytes >> 20)
+                     .arg(procs).arg(AdaptivePerformance::instance()->last().openTabs));
+            QStringList exts;
+            const QString profile = m_active ? m_active->profileId() : Workspace::instance()->currentSpace().profileId;
+            for (const auto& e : Extensions::instance()->cached(profile)) if (e.enabled) exts << e.name;
+            line(tr("  Extensions on: %1").arg(exts.isEmpty() ? tr("none") : exts.join(", ")));
+            line(QString());
+            line(tr("PAGE LOADS (%1)").arg(m_perfLoads.size()));
+            for (const QString& l : m_perfLoads) line("  " + l);
+            if (m_perfLoads.isEmpty()) line(tr("  none during the recording"));
+            line(QString());
+            line(tr("TAB SWITCHES (%1)").arg(m_perfTabSwitchMs.size()));
+            if (!m_perfTabSwitchMs.isEmpty()) {
+                QList<double> t = m_perfTabSwitchMs;
+                std::sort(t.begin(), t.end());
+                line(tr("  Atlas ready again after %1 ms typically, %2 ms at worst").arg(t[t.size() / 2], 0, 'f', 0).arg(t.last(), 0, 'f', 0));
+            }
+            line(QString());
+            line(tr("WHAT YOU DID (Atlas's own work: scrolling, typing, resizing, clicking, idle)"));
+            for (const QString& l : m_perfProbe->labels()) {
+                line(QStringLiteral("  %1: %2").arg(l, m_perfProbe->summary(l)));
+                line(tr("    most time in: %1").arg(m_perfProbe->topCosts(l, 4)));
+            }
+            const QString dir = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+            const QString path = QDir(dir).filePath(QStringLiteral("Atlas performance %1.txt").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HHmm")));
+            QFile f(path);
+            const bool ok = f.open(QIODevice::WriteOnly | QIODevice::Text) && f.write(out.join('\n').toUtf8()) > 0;
+            toast(ok ? tr("Saved \"%1\" on your Desktop").arg(QFileInfo(path).fileName()) : tr("Couldn't save the recording"));
+        };
+        if (!probe) { write(tr("unknown (no page open)")); return; }
+        auto done = std::make_shared<bool>(false);
+        probe->executeScript(QStringLiteral("(function(){try{var g=document.createElement('canvas').getContext('webgl');"
+            "if(!g)return'no WebGL';var d=g.getExtension('WEBGL_debug_renderer_info');"
+            "return d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER);}catch(e){return'unknown';}})()"),
+            [write, done](const QString& json) {
+                if (*done) return;
+                *done = true;
+                QString r = QString(json).remove('"');
+                const bool soft = r.contains("SwiftShader", Qt::CaseInsensitive) || r.contains("Basic Render", Qt::CaseInsensitive)
+                                  || r.contains("WARP", Qt::CaseInsensitive) || r == "no WebGL";
+                write(QStringLiteral("%1 (%2)").arg(soft ? tr("software, no graphics acceleration") : tr("graphics acceleration on"), r));
+            });
+        QTimer::singleShot(3000, this, [write, done] { if (!*done) { *done = true; write(tr("unknown (the page didn't answer)")); } });
     });
 }
 

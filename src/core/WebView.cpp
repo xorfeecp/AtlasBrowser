@@ -1,3 +1,4 @@
+#include "perf/Layers.h"
 #include "core/WebView.h"
 #include <QDir>
 #include <QTimer>
@@ -70,6 +71,7 @@ static QString loadResource(const QString& path) {
 }
 
 WebView::WebView(Options opts, QWidget* parent) : QWidget(parent), m_opts(std::move(opts)) {
+    if (!perfOff("nativefix")) setAttribute(Qt::WA_DontCreateNativeAncestors);   // see main.cpp
     setAttribute(Qt::WA_NativeWindow);
     setAttribute(Qt::WA_NoSystemBackground);
     setAttribute(Qt::WA_PaintOnScreen);
@@ -632,6 +634,7 @@ void WebView::fetchFavicon() {
 }
 
 void WebView::registerDocumentScripts() {
+    if (perfOff("scripts")) return;
     static const QString boot = loadResource(":/js/bootstrap.js");
     m_core->AddScriptToExecuteOnDocumentCreated(w(boot).c_str(), nullptr);
     for (const QString& js : m_extraScripts) m_core->AddScriptToExecuteOnDocumentCreated(w(js).c_str(), nullptr);
@@ -1032,8 +1035,11 @@ void WebView::showCrashCard(bool unresponsive) {
 // ------------------------------------------------------------------ geometry
 void WebView::updateBounds() {
     if (!m_controller) return;
-    const qreal dpr = devicePixelRatioF();
-    const QRect phys(0, 0, int(width() * dpr + 0.5), int(height() * dpr + 0.5));
+    // The window's real client size, not width x dpr: Qt rounds a native child's position and size separately at
+    // fractional scales, and a page one pixel short of its window left a black line at 125/150%.
+    RECT cr{};
+    GetClientRect(reinterpret_cast<HWND>(winId()), &cr);
+    const QRect phys(0, 0, int(cr.right), int(cr.bottom));
     if (phys == m_lastBounds) return;     // Qt sends several identical resizes per frame while dragging
     // 120 fps cap while a window edge drag or the 160 ms sidebar slide resizes the page every frame: the first change
     // goes out at once, bursts inside 8 ms collapse into one trailing put_Bounds, and the final size always lands.
@@ -1055,8 +1061,9 @@ void WebView::applyRegion() {
         SetWindowRgn(h, nullptr, TRUE);
         return;
     }
-    const qreal dpr = devicePixelRatioF();
-    const int w = int(width() * dpr + 0.5), hh = int(height() * dpr + 0.5), d = int(m_radius * dpr * 2);
+    RECT cr{};
+    GetClientRect(h, &cr);
+    const int w = int(cr.right), hh = int(cr.bottom), d = int(m_radius * devicePixelRatioF() * 2);
     HRGN rgn = CreateRoundRectRgn(0, 0, w + 1, hh + 1, d, d);
     if (!rgn) return;
     if (!m_roundTop) {
