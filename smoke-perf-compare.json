@@ -1,0 +1,456 @@
+{
+  "cores": 2,
+  "edge": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "rows": [
+    {
+      "variant": "Edge",
+      "launchMs": 809,
+      "loadMs": 488,
+      "fcpMs": 0,
+      "p50": 15.6,
+      "p95": 15.7,
+      "frames": 194,
+      "processes": 15,
+      "privateMb": 326.0,
+      "workingSetMb": 702.0,
+      "runs": [
+        {
+          "launchMs": 809,
+          "title": "PERF done load=547 fcp=0 p50=15.6 p95=15.7 frames=194 - Profile 1 - Microsoft​ Edge",
+          "loadMs": 547,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 15,
+          "privateMb": 310.0,
+          "workingSetMb": 693.0
+        },
+        {
+          "launchMs": 659,
+          "title": "PERF done load=386 fcp=0 p50=15.6 p95=15.7 frames=194 - Profile 1 - Microsoft​ Edge",
+          "loadMs": 386,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 15,
+          "privateMb": 326.0,
+          "workingSetMb": 702.0
+        },
+        {
+          "launchMs": 846,
+          "title": "PERF done load=488 fcp=0 p50=15.6 p95=15.7 frames=194 - Profile 1 - Microsoft​ Edge",
+          "loadMs": 488,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 15,
+          "privateMb": 327.0,
+          "workingSetMb": 702.0
+        }
+      ]
+    },
+    {
+      "variant": "Atlas",
+      "launchMs": 487,
+      "loadMs": 108,
+      "fcpMs": 0,
+      "p50": 15.6,
+      "p95": 15.7,
+      "frames": 194,
+      "processes": 8,
+      "privateMb": 210.0,
+      "workingSetMb": 450.0,
+      "runs": [
+        {
+          "launchMs": 495,
+          "title": "PERF done load=134 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 134,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 210.0,
+          "workingSetMb": 450.0
+        },
+        {
+          "launchMs": 487,
+          "title": "PERF done load=108 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 108,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 210.0,
+          "workingSetMb": 450.0
+        },
+        {
+          "launchMs": 469,
+          "title": "PERF done load=71 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 71,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 211.0,
+          "workingSetMb": 453.0
+        }
+      ]
+    },
+    {
+      "variant": "Atlas, old native windows (before this build)",
+      "launchMs": 496,
+      "loadMs": 114,
+      "fcpMs": 0,
+      "p50": 15.6,
+      "p95": 15.7,
+      "frames": 194,
+      "processes": 8,
+      "privateMb": 216.0,
+      "workingSetMb": 453.0,
+      "runs": [
+        {
+          "launchMs": 507,
+          "title": "PERF done load=114 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 114,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 216.0,
+          "workingSetMb": 453.0
+        },
+        {
+          "launchMs": 477,
+          "title": "PERF done load=90 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 90,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 212.0,
+          "workingSetMb": 450.0
+        },
+        {
+          "launchMs": 496,
+          "title": "PERF done load=129 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 129,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 220.0,
+          "workingSetMb": 454.0
+        }
+      ]
+    },
+    {
+      "variant": "Atlas, no injected page scripts",
+      "launchMs": 474,
+      "loadMs": 87,
+      "fcpMs": 0,
+      "p50": 15.6,
+      "p95": 15.7,
+      "frames": 194,
+      "processes": 8,
+      "privateMb": 209.0,
+      "workingSetMb": 447.0,
+      "runs": [
+        {
+          "launchMs": 474,
+          "title": "PERF done load=87 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 87,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 208.0,
+          "workingSetMb": 447.0
+        },
+        {
+          "launchMs": 442,
+          "title": "PERF done load=83 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 83,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 209.0,
+          "workingSetMb": 449.0
+        },
+        {
+          "launchMs": 487,
+          "title": "PERF done load=126 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 126,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 209.0,
+          "workingSetMb": 447.0
+        }
+      ]
+    },
+    {
+      "variant": "Atlas, no ad blocking",
+      "launchMs": 478,
+      "loadMs": 76,
+      "fcpMs": 0,
+      "p50": 15.6,
+      "p95": 15.7,
+      "frames": 194,
+      "processes": 8,
+      "privateMb": 210.0,
+      "workingSetMb": 449.0,
+      "runs": [
+        {
+          "launchMs": 478,
+          "title": "PERF done load=89 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 89,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 210.0,
+          "workingSetMb": 449.0
+        },
+        {
+          "launchMs": 479,
+          "title": "PERF done load=72 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 72,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 209.0,
+          "workingSetMb": 449.0
+        },
+        {
+          "launchMs": 464,
+          "title": "PERF done load=76 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 76,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 212.0,
+          "workingSetMb": 450.0
+        }
+      ]
+    },
+    {
+      "variant": "Atlas, no extensions",
+      "launchMs": 479,
+      "loadMs": 102,
+      "fcpMs": 0,
+      "p50": 15.6,
+      "p95": 15.7,
+      "frames": 194,
+      "processes": 8,
+      "privateMb": 212.0,
+      "workingSetMb": 451.0,
+      "runs": [
+        {
+          "launchMs": 479,
+          "title": "PERF done load=106 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 106,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 215.0,
+          "workingSetMb": 453.0
+        },
+        {
+          "launchMs": 479,
+          "title": "PERF done load=93 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 93,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 210.0,
+          "workingSetMb": 450.0
+        },
+        {
+          "launchMs": 472,
+          "title": "PERF done load=102 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 102,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 212.0,
+          "workingSetMb": 451.0
+        }
+      ]
+    },
+    {
+      "variant": "Atlas, no painted surfaces",
+      "launchMs": 469,
+      "loadMs": 101,
+      "fcpMs": 0,
+      "p50": 15.6,
+      "p95": 15.7,
+      "frames": 194,
+      "processes": 8,
+      "privateMb": 215.0,
+      "workingSetMb": 454.0,
+      "runs": [
+        {
+          "launchMs": 469,
+          "title": "PERF done load=105 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 105,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 214.0,
+          "workingSetMb": 452.0
+        },
+        {
+          "launchMs": 477,
+          "title": "PERF done load=101 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 101,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 215.0,
+          "workingSetMb": 454.0
+        },
+        {
+          "launchMs": 453,
+          "title": "PERF done load=79 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 79,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 217.0,
+          "workingSetMb": 456.0
+        }
+      ]
+    },
+    {
+      "variant": "Atlas, no animations",
+      "launchMs": 487,
+      "loadMs": 109,
+      "fcpMs": 0,
+      "p50": 15.6,
+      "p95": 15.7,
+      "frames": 194,
+      "processes": 8,
+      "privateMb": 211.0,
+      "workingSetMb": 451.0,
+      "runs": [
+        {
+          "launchMs": 471,
+          "title": "PERF done load=105 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 105,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 210.0,
+          "workingSetMb": 451.0
+        },
+        {
+          "launchMs": 487,
+          "title": "PERF done load=109 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 109,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 218.0,
+          "workingSetMb": 454.0
+        },
+        {
+          "launchMs": 492,
+          "title": "PERF done load=109 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 109,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 211.0,
+          "workingSetMb": 451.0
+        }
+      ]
+    },
+    {
+      "variant": "Atlas, no browser arguments",
+      "launchMs": 488,
+      "loadMs": 117,
+      "fcpMs": 0,
+      "p50": 15.6,
+      "p95": 15.7,
+      "frames": 194,
+      "processes": 8,
+      "privateMb": 218.0,
+      "workingSetMb": 457.0,
+      "runs": [
+        {
+          "launchMs": 488,
+          "title": "PERF done load=117 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 117,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 218.0,
+          "workingSetMb": 456.0
+        },
+        {
+          "launchMs": 485,
+          "title": "PERF done load=117 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 117,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 219.0,
+          "workingSetMb": 462.0
+        },
+        {
+          "launchMs": 490,
+          "title": "PERF done load=117 fcp=0 p50=15.6 p95=15.7 frames=194 — Atlas",
+          "loadMs": 117,
+          "fcpMs": 0,
+          "p50": 15.6,
+          "p95": 15.7,
+          "frames": 194,
+          "processes": 8,
+          "privateMb": 212.0,
+          "workingSetMb": 457.0
+        }
+      ]
+    }
+  ]
+}

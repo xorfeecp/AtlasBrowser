@@ -1,0 +1,421 @@
+{
+    "checks": [
+        {
+            "detail": "balanced",
+            "name": "edition",
+            "ok": true
+        },
+        {
+            "detail": "v4 -> v4 (latest 4) ",
+            "name": "database schema",
+            "ok": true
+        },
+        {
+            "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Atlas",
+            "name": "shared data folder",
+            "ok": true
+        },
+        {
+            "detail": "191 ms from process creation to the window shown",
+            "name": "startup to first window",
+            "ok": true
+        },
+        {
+            "detail": "after 250 ms",
+            "name": "navigation renders a page",
+            "ok": true
+        },
+        {
+            "detail": "9 edge pixels on screen, black at: none",
+            "name": "page: edge is never unpainted black",
+            "ok": true
+        },
+        {
+            "detail": "",
+            "name": "browser: no cut or hidden text",
+            "ok": true
+        },
+        {
+            "detail": "1280x800: fits | 900x640: fits | 640x520: fits | 480x420: fits",
+            "name": "notice: text never cut by the title or the buttons",
+            "ok": true
+        },
+        {
+            "detail": "",
+            "name": "split: no cut or hidden text (New Tab hint included)",
+            "ok": true
+        },
+        {
+            "detail": "Atlas smoke page",
+            "name": "split view opens",
+            "ok": true
+        },
+        {
+            "detail": "0 of 183 on-screen edge points off-accent, pane 310x477",
+            "name": "split: active pane outline is whole and in the accent",
+            "ok": true
+        },
+        {
+            "detail": "0 of 165 on-screen edge points off-accent, pane 199x477",
+            "name": "split: outline follows the other pane",
+            "ok": true
+        },
+        {
+            "detail": "0 of 165 on-screen edge points off-accent, pane 199x477",
+            "name": "split: outline whole in dark",
+            "ok": true
+        },
+        {
+            "detail": "",
+            "name": "settings: no cut or hidden text on any page (2 sizes)",
+            "ok": true
+        },
+        {
+            "detail": "MiSans | MiSans styles: Bold,Medium,Regular,Semibold | families: MiSans,MiSans Medium,MiSans Semibold",
+            "name": "font: interface text is MiSans when the build carries it",
+            "ok": true
+        },
+        {
+            "detail": "mode + appearance shown",
+            "name": "settings window builds (all pages)",
+            "ok": true
+        },
+        {
+            "detail": "downloads page",
+            "name": "library window opens",
+            "ok": true
+        },
+        {
+            "detail": "6 pages",
+            "name": "setup flow renders every page",
+            "ok": true
+        },
+        {
+            "detail": "from process creation: lock acquired +123 ms, engine ready +0 ms, database open +0 ms, data loaded +15 ms, window built +37 ms; total to window built 175 ms",
+            "name": "performance: startup phases",
+            "ok": true
+        },
+        {
+            "detail": "6 child windows under the main window (4 of 297 Qt widgets native)",
+            "name": "performance: native windows",
+            "ok": true
+        },
+        {
+            "detail": "2.3 timer wake-ups/s; top: QWidgetLineControl in sb::Omnibox 1.9/s, QTimer 0.2/s, QObject 0.1/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s",
+            "name": "performance: idle wake-ups (window active)",
+            "ok": true
+        },
+        {
+            "detail": "Atlas 0.0%, WebView2 0.0% of one core",
+            "name": "performance: idle CPU (window active)",
+            "ok": true
+        },
+        {
+            "detail": "6 WebView2 processes (1 GPU, 1 browser, 2 renderer, 2 utility) for 2 open tab(s), 1 awake; Atlas 111 MB, pages 35 MB, engine 64 MB",
+            "name": "performance: background processes",
+            "ok": true
+        },
+        {
+            "detail": "0.5 timer wake-ups/s; top: QPMCache 0.1/s, QObject 0.1/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s, QTimer 0.1/s; Atlas 0.0%, WebView2 0.0% of one core",
+            "name": "performance: idle wake-ups (minimised)",
+            "ok": true
+        },
+        {
+            "detail": "5/5 loaded in 224 ms; Atlas 6.9%, WebView2 236.1% of one core",
+            "name": "performance: five pages loading at once",
+            "ok": true
+        },
+        {
+            "detail": "frame gap p50 16.0 ms, p95 16.1 ms, worst 16.6 ms; 0 of 120 late; UI thread busy 54% of 1937 ms; longest 15.3 ms, p95 10.1 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 4650 paints, 614 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 284 ms, QWidgetWindow#sb::BrowserTabClassWindow / 206 124 ms, sb::MainWindow#Main / 77 120 ms, QStackedWidget / 14 31 ms, sb::WebView / 14 31 ms",
+            "name": "feel: window resize, 120 frames",
+            "ok": true
+        },
+        {
+            "detail": "frame gap p50 16.0 ms, p95 16.2 ms, worst 16.6 ms; 0 of 120 late; UI thread busy 36% of 1937 ms; longest 9.5 ms, p95 8.8 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 2080 paints, 478 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 272 ms, QStackedWidget / 14 65 ms, QWidget#ContentFrame / 12 40 ms, sb::MainWindow#Main / 77 37 ms, sb::WebView / 14 32 ms",
+            "name": "feel: sidebar drag, 120 frames",
+            "ok": true
+        },
+        {
+            "detail": "no frames; UI thread busy 18% of 905 ms; longest 13.1 ms, p95 9.8 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 397 paints, 103 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 57 ms, QStackedWidget / 14 15 ms, QWidget#ContentFrame / 12 11 ms, sb::MainWindow#Main / 77 10 ms, sb::BrowserTab / 14 9 ms",
+            "name": "feel: sidebar hide and show (Ctrl+S)",
+            "ok": true
+        },
+        {
+            "detail": "address bar 0.1, focus 2.5, hide previous 0.0, rest 0.0, show page 1.4, stack 4.4, star and badges 0.4, video check 0.0, window title 0.0",
+            "name": "feel: inside one tab switch (ms, average of 24)",
+            "ok": true
+        },
+        {
+            "detail": "frame gap p50 120.0 ms, p95 120.5 ms, worst 120.9 ms; 0 of 24 late; UI thread busy 17% of 3001 ms; longest 34.3 ms, p95 28.9 ms; 13 frame(s) over 16.7 ms, 0 over 50 ms; 853 paints, 205 ms painting (most in sb::MainWindow); top: QTimer / 1 157 ms, sb::MainWindow#Main / 12 78 ms, sb::WebView / 18 56 ms, sb::MainWindow#Main / 77 28 ms, QWidgetWindow#sb::WebViewClassWindow / 206 5 ms",
+            "name": "feel: switching tabs, 24 times",
+            "ok": true
+        },
+        {
+            "detail": "frame gap p50 300.1 ms, p95 300.4 ms, worst 300.4 ms; 0 of 6 late; UI thread busy 7% of 2104 ms; longest 25.1 ms, p95 20.0 ms; 6 frame(s) over 16.7 ms, 0 over 50 ms; 220 paints, 28 ms painting (most in sb::MainWindow); top: QTimer / 1 52 ms, sb::MainWindow#Main / 12 9 ms, sb::MainWindow#Main / 77 4 ms, QWidget#ContentFrame / 12 2 ms, QWidget#qt_scrollarea_viewport / 12 1 ms",
+            "name": "feel: switching Spaces, 6 times",
+            "ok": true
+        },
+        {
+            "detail": "frame gap p50 250.1 ms, p95 250.7 ms, worst 250.7 ms; 0 of 10 late; UI thread busy 7% of 2751 ms; longest 37.9 ms, p95 37.9 ms; 5 frame(s) over 16.7 ms, 0 over 50 ms; 490 paints, 144 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 31 ms, sb::CommandPalette / 12 28 ms, QTimer / 1 24 ms, QWidgetWindow#sb::ScrimClassWindow / 206 10 ms, sb::MainWindow#Main / 77 9 ms",
+            "name": "feel: Ctrl+K open and close, 5 times",
+            "ok": true
+        },
+        {
+            "detail": "frame gap p50 45.0 ms, p95 45.7 ms, worst 55.1 ms; 0 of 24 late; UI thread busy 11% of 1122 ms; longest 57.0 ms, p95 24.7 ms; 2 frame(s) over 16.7 ms, 1 over 50 ms; 180 paints, 47 ms painting (most in sb::CommandPalette); top: QLineEdit#Omnibox / 6 59 ms, sb::CommandPalette / 12 14 ms, QSingleShotTimer / 1 3 ms, sb::MainWindow#Main / 12 3 ms, QWidgetWindow#sb::CommandPaletteClassWindow / 206 2 ms",
+            "name": "feel: typing 24 characters in Ctrl+K",
+            "ok": true
+        },
+        {
+            "detail": "frame gap p50 300.1 ms, p95 300.7 ms, worst 300.7 ms; 0 of 8 late; UI thread busy 2% of 2701 ms; longest 10.2 ms, p95 10.2 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 107 paints, 21 ms painting (most in sb::BookmarksPopover); top: QTimer / 1 14 ms, sb::BookmarksPopover / 12 10 ms",
+            "name": "feel: bookmarks popover open and close, 4 times",
+            "ok": true
+        },
+        {
+            "detail": "UI thread busy 15% of 20465 ms; longest 57.0 ms, p95 15.8 ms; 28 frame(s) over 16.7 ms, 1 over 50 ms; 9122 paints, 1680 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 741 ms, QTimer / 1 257 ms, sb::MainWindow#Main / 77 210 ms, QWidgetWindow#sb::BrowserTabClassWindow / 206 129 ms, QStackedWidget / 14 111 ms",
+            "name": "feel: whole run",
+            "ok": true
+        },
+        {
+            "detail": "this build 0.7.0; up to date",
+            "name": "updates: never offers this build or an older one",
+            "ok": true
+        },
+        {
+            "detail": "median 4.9 ms to create, 18 ms to its first paint (5 tries; worst 21 ms)",
+            "name": "speed: open a New Tab",
+            "ok": true
+        },
+        {
+            "detail": "Atlas's part 23 ms; engine: first paint 127 ms, loaded 260 ms",
+            "name": "speed: open en.wikipedia.org",
+            "ok": true
+        },
+        {
+            "detail": "no real page on the test machine's network (consent or error page)",
+            "name": "speed: open www.bbc.com",
+            "ok": true
+        },
+        {
+            "detail": "no real page on the test machine's network (consent or error page)",
+            "name": "speed: open www.youtube.com",
+            "ok": true
+        },
+        {
+            "detail": "frame p50 16 ms, p95 16 ms, worst 16 ms; 0 of 149 frames over 25 ms; scrolled to 2000 px",
+            "name": "speed: scrolling a long page (in the page, 150 frames)",
+            "ok": true
+        },
+        {
+            "detail": "20 tabs (6 awake): Atlas 146 MB, engine 770 MB; switching between them: median 13 ms, worst 28 ms of UI work",
+            "name": "speed: a dozen real pages open",
+            "ok": true
+        },
+        {
+            "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +8",
+            "name": "tabs: open 12 and close them, round 1",
+            "ok": true
+        },
+        {
+            "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0",
+            "name": "tabs: open 12 and close them, round 2",
+            "ok": true
+        },
+        {
+            "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0",
+            "name": "tabs: open 12 and close them, round 3",
+            "ok": true
+        },
+        {
+            "detail": "21 page processes before the rounds, 9 after",
+            "name": "tabs: closed tabs release their page processes",
+            "ok": true
+        },
+        {
+            "detail": "146 MB before, 148 MB after (+2 MB)",
+            "name": "tabs: Atlas memory returns after 36 tabs opened and closed",
+            "ok": true
+        },
+        {
+            "detail": "closed 11; left 0 tab(s), 0 session row(s), active none",
+            "name": "tabs: closing every tab leaves an empty, clean window",
+            "ok": true
+        },
+        {
+            "detail": "split before: yes; after: split off, active the other page",
+            "name": "split: closing the active pane keeps the other page",
+            "ok": true
+        },
+        {
+            "detail": "split off, active unchanged",
+            "name": "split: closing a background pane keeps the focused page",
+            "ok": true
+        },
+        {
+            "detail": "saved 3, restored 3, duplicates 0, active the same tab",
+            "name": "session: restore brings back exactly the saved tabs, once",
+            "ok": true
+        },
+        {
+            "detail": "12 loads in 3097 ms, Back available (tab311.html)",
+            "name": "navigation: 12 loads then Back",
+            "ok": true
+        },
+        {
+            "detail": "reopened tab400.html",
+            "name": "tabs: reopen closed tab",
+            "ok": true
+        },
+        {
+            "detail": "star off -> on, saved yes",
+            "name": "bookmarks: the star adds the page",
+            "ok": true
+        },
+        {
+            "detail": "open, 1 bookmark(s) listed",
+            "name": "bookmarks: the popover opens and lists it",
+            "ok": true
+        },
+        {
+            "detail": "1 match(es)",
+            "name": "bookmarks: Ctrl+K finds it",
+            "ok": true
+        },
+        {
+            "detail": "shown when on: yes, hidden when off: yes",
+            "name": "bookmarks: New Tab row follows the setting",
+            "ok": true
+        },
+        {
+            "detail": "star off",
+            "name": "bookmarks: removing it clears the star",
+            "ok": true
+        },
+        {
+            "detail": "Atlas 0.7.0 performance recording, 2026-12-31T11:21:40\r | \r | COMPUTER\r |   Processor: AMD EPYC 9V45 96-Core Processor, 4 threads\r |   Memory: 16.0 GB, 13.0 GB free (18% in use)\r |   Graphics for pages: software, no graphics acceleration (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver))\r |   Window 1400 x 880 at 1.5x scale, Atlas Balanced mode\r | \r | ATLAS\r |   Launch: window ready 175 ms after Atlas started\r |   Memory: Atlas 143 MB, pages 80 MB, engine 217 MB, 16 engine processes, 2 tabs open\r |   Extensions on: none\r | \r | PAGE LOADS (1)\r |   17 ms until loaded (page drawn after 0 ms, load event at 31 ms)\r | \r | TAB SWITCHES (2)\r |   Atlas ready again after 28 ms typically, 28 ms at worst\r | \r | WHAT YOU DID (Atlas's own work: scrolling, typing, resizing, clicking, idle)\r |   all: UI thread busy 1% of 6010 ms; longest 27.6 ms, p95 5.1 ms; 1 frame(s) over 16.7 ms, 0 over 50 ms; 28",
+            "name": "record performance: one readable file with loads, switches, graphics, no addresses",
+            "ok": true
+        },
+        {
+            "detail": "width 760, address bar 340 px, in More: nothing",
+            "name": "toolbar fits: maximised",
+            "ok": true
+        },
+        {
+            "detail": "width 760, address bar 340 px, in More: nothing",
+            "name": "toolbar fits: 1600 px",
+            "ok": true
+        },
+        {
+            "detail": "width 1280, address bar 480 px, in More: nothing",
+            "name": "toolbar fits: 1280 px",
+            "ok": true
+        },
+        {
+            "detail": "width 1024, address bar 480 px, in More: nothing",
+            "name": "toolbar fits: 1024 px",
+            "ok": true
+        },
+        {
+            "detail": "width 860, address bar 440 px, in More: nothing",
+            "name": "toolbar fits: 860 px",
+            "ok": true
+        },
+        {
+            "detail": "width 760, address bar 340 px, in More: nothing",
+            "name": "toolbar fits: 760 px",
+            "ok": true
+        },
+        {
+            "detail": "menu: Downloads, Zen Mode, RAM 438 MB (3%), Bookmarks, Site Boosts, History, Library, More tools",
+            "name": "toolbar: ⋮ menu lists what doesn't fit",
+            "ok": true
+        },
+        {
+            "detail": "width 1024, address bar 480 px, in More: nothing",
+            "name": "toolbar fits: compact sidebar 1024 px",
+            "ok": true
+        },
+        {
+            "detail": "width 1024, address bar 480 px, in More: nothing",
+            "name": "toolbar fits: hidden sidebar 1024 px",
+            "ok": true
+        },
+        {
+            "detail": "width 1024, address bar 480 px, in More: nothing",
+            "name": "toolbar fits: tabs on top 1024 px",
+            "ok": true
+        },
+        {
+            "detail": "width 1024, address bar 480 px, in More: nothing",
+            "name": "toolbar fits: Zen 1024 px",
+            "ok": true
+        },
+        {
+            "detail": "width 1024, address bar 480 px, in More: nothing",
+            "name": "toolbar fits: after Zen 1024 px",
+            "ok": true
+        },
+        {
+            "detail": "\"Atlas Test Track A\" on  after 200 ms",
+            "name": "media: a playing tab gets a session",
+            "ok": true
+        },
+        {
+            "detail": "2 sessions",
+            "name": "media: two playing tabs are two sessions",
+            "ok": true
+        },
+        {
+            "detail": "Playing: Atlas Test Track B",
+            "name": "media: toolbar button shown",
+            "ok": true
+        },
+        {
+            "detail": "width 1280",
+            "name": "toolbar fits with the media button",
+            "ok": true
+        },
+        {
+            "detail": "A playing, B playing",
+            "name": "media: switching tabs keeps playback",
+            "ok": true
+        },
+        {
+            "detail": "card 683,-58 340x377 in window -179,-98 1280x800",
+            "name": "media: popover opens inside the window",
+            "ok": true
+        },
+        {
+            "detail": "paused",
+            "name": "media: pause from the controller",
+            "ok": true
+        },
+        {
+            "detail": "playing",
+            "name": "media: resume from the controller",
+            "ok": true
+        },
+        {
+            "detail": "next A",
+            "name": "media: next track reaches the right tab",
+            "ok": true
+        },
+        {
+            "detail": "1 session(s) left",
+            "name": "media: closing the playing tab updates the controller",
+            "ok": true
+        },
+        {
+            "detail": "no sessions",
+            "name": "media: button goes away with the last session",
+            "ok": true
+        },
+        {
+            "detail": "atlas 144 MB, engine 174 MB, cpu 2.0%, avail 13329/16378 MB, tabs 2/3 awake",
+            "name": "resource sampling (Atlas vs engine)",
+            "ok": true
+        }
+    ],
+    "elapsedMs": 107612,
+    "finished": true
+}

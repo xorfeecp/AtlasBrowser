@@ -1,0 +1,2155 @@
+{
+  "checks": [
+    {
+      "name": "redesign [minimal] edition",
+      "ok": true,
+      "detail": "minimal"
+    },
+    {
+      "name": "redesign [minimal] database schema",
+      "ok": true,
+      "detail": "v1 -> v4 (latest 4) "
+    },
+    {
+      "name": "redesign [minimal] shared data folder",
+      "ok": true,
+      "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Atlas"
+    },
+    {
+      "name": "redesign [minimal] startup to first window",
+      "ok": true,
+      "detail": "193 ms from process creation to the window shown"
+    },
+    {
+      "name": "redesign [minimal] navigation renders a page",
+      "ok": true,
+      "detail": "after 250 ms"
+    },
+    {
+      "name": "redesign [minimal] page: edge is never unpainted black",
+      "ok": true,
+      "detail": "18 edge pixels on screen, black at: none"
+    },
+    {
+      "name": "redesign [minimal] browser: no cut or hidden text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [minimal] notice: text never cut by the title or the buttons",
+      "ok": true,
+      "detail": "1280x800: fits | 900x640: fits | 640x520: fits | 480x420: fits"
+    },
+    {
+      "name": "redesign [minimal] split: no cut or hidden text (New Tab hint included)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [minimal] split view opens",
+      "ok": true,
+      "detail": "Atlas smoke page"
+    },
+    {
+      "name": "redesign [minimal] split: active pane outline is whole and in the accent",
+      "ok": true,
+      "detail": "0 of 221 on-screen edge points off-accent, pane 387x632"
+    },
+    {
+      "name": "redesign [minimal] split: outline follows the other pane",
+      "ok": true,
+      "detail": "0 of 322 on-screen edge points off-accent, pane 388x632"
+    },
+    {
+      "name": "redesign [minimal] split: outline whole in dark",
+      "ok": true,
+      "detail": "0 of 322 on-screen edge points off-accent, pane 388x632"
+    },
+    {
+      "name": "redesign [minimal] settings: no cut or hidden text on any page (2 sizes)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [minimal] font: interface text is MiSans when the build carries it",
+      "ok": true,
+      "detail": "MiSans | MiSans styles: Bold,Medium,Regular,Semibold | families: MiSans,MiSans Medium,MiSans Semibold"
+    },
+    {
+      "name": "redesign [minimal] settings window builds (all pages)",
+      "ok": true,
+      "detail": "mode + appearance shown"
+    },
+    {
+      "name": "redesign [minimal] library window opens",
+      "ok": true,
+      "detail": "downloads page"
+    },
+    {
+      "name": "redesign [minimal] setup flow renders every page",
+      "ok": true,
+      "detail": "6 pages"
+    },
+    {
+      "name": "redesign [minimal] performance: startup phases",
+      "ok": true,
+      "detail": "from process creation: lock acquired +22 ms, engine ready +0 ms, database open +47 ms, data loaded +62 ms, window built +44 ms; total to window built 175 ms"
+    },
+    {
+      "name": "redesign [minimal] performance: native windows",
+      "ok": true,
+      "detail": "6 child windows under the main window (4 of 294 Qt widgets native)"
+    },
+    {
+      "name": "redesign [minimal] performance: idle wake-ups (window active)",
+      "ok": true,
+      "detail": "2.3 timer wake-ups/s; top: QWidgetLineControl in sb::Omnibox 1.9/s, QTimer 0.2/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s, QObject 0.1/s"
+    },
+    {
+      "name": "redesign [minimal] performance: idle CPU (window active)",
+      "ok": true,
+      "detail": "Atlas 0.0%, WebView2 0.0% of one core"
+    },
+    {
+      "name": "redesign [minimal] performance: background processes",
+      "ok": true,
+      "detail": "6 WebView2 processes (1 GPU, 1 browser, 2 renderer, 2 utility) for 2 open tab(s), 1 awake; Atlas 131 MB, pages 39 MB, engine 61 MB"
+    },
+    {
+      "name": "redesign [minimal] performance: idle wake-ups (minimised)",
+      "ok": true,
+      "detail": "0.5 timer wake-ups/s; top: QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s, QPMCache 0.1/s, QTimer 0.1/s, QObject 0.1/s; Atlas 0.0%, WebView2 0.0% of one core"
+    },
+    {
+      "name": "redesign [minimal] performance: five pages loading at once",
+      "ok": true,
+      "detail": "5/5 loaded in 213 ms; Atlas 36.5%, WebView2 335.9% of one core"
+    },
+    {
+      "name": "redesign [minimal] feel: window resize, 120 frames",
+      "ok": true,
+      "detail": "frame gap p50 16.0 ms, p95 16.1 ms, worst 16.7 ms; 0 of 120 late; UI thread busy 41% of 1936 ms; longest 9.7 ms, p95 8.5 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 4449 paints, 382 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 89 ms, QTimer / 1 83 ms, QStackedWidget / 14 60 ms, QWidgetWindow#sb::BrowserTabClassWindow / 206 53 ms, sb::MainWindow#Main / 77 52 ms"
+    },
+    {
+      "name": "redesign [minimal] feel: sidebar drag, 120 frames",
+      "ok": true,
+      "detail": "frame gap p50 16.0 ms, p95 16.0 ms, worst 16.6 ms; 0 of 120 late; UI thread busy 27% of 1937 ms; longest 7.1 ms, p95 5.9 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 2138 paints, 324 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 153 ms, QStackedWidget / 14 67 ms, sb::BrowserTab / 14 20 ms, sb::MainWindow#Main / 77 18 ms, sb::WebView / 14 13 ms"
+    },
+    {
+      "name": "redesign [minimal] feel: sidebar hide and show (Ctrl+S)",
+      "ok": true,
+      "detail": "no frames; UI thread busy 15% of 903 ms; longest 8.6 ms, p95 7.7 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 400 paints, 72 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 30 ms, QStackedWidget / 14 17 ms, sb::BrowserTab / 14 10 ms, sb::MainWindow#Main / 77 7 ms, sb::WebView / 14 5 ms"
+    },
+    {
+      "name": "redesign [minimal] feel: inside one tab switch (ms, average of 24)",
+      "ok": true,
+      "detail": "address bar 0.1, focus 2.4, hide previous 0.0, rest 0.0, show page 1.4, stack 3.6, star and badges 0.3, video check 0.0, window title 0.0"
+    },
+    {
+      "name": "redesign [minimal] feel: switching tabs, 24 times",
+      "ok": true,
+      "detail": "frame gap p50 120.1 ms, p95 120.7 ms, worst 120.9 ms; 0 of 24 late; UI thread busy 13% of 3001 ms; longest 18.3 ms, p95 16.1 ms; 3 frame(s) over 16.7 ms, 0 over 50 ms; 741 paints, 116 ms painting (most in sb::MainWindow); top: QTimer / 1 146 ms, sb::WebView / 18 46 ms, sb::MainWindow#Main / 12 38 ms, sb::MainWindow#Main / 77 14 ms, QWidgetWindow#sb::WebViewClassWindow / 206 4 ms"
+    },
+    {
+      "name": "redesign [minimal] feel: switching Spaces, 6 times",
+      "ok": true,
+      "detail": "frame gap p50 300.3 ms, p95 300.3 ms, worst 300.3 ms; 0 of 6 late; UI thread busy 9% of 2104 ms; longest 71.6 ms, p95 19.3 ms; 4 frame(s) over 16.7 ms, 1 over 50 ms; 212 paints, 18 ms painting (most in QWidget); top: QTimer / 1 101 ms, sb::MainWindow#Main / 12 4 ms, sb::MainWindow#Main / 77 2 ms"
+    },
+    {
+      "name": "redesign [minimal] feel: Ctrl+K open and close, 5 times",
+      "ok": true,
+      "detail": "frame gap p50 250.1 ms, p95 250.6 ms, worst 250.6 ms; 0 of 10 late; UI thread busy 3% of 2751 ms; longest 15.6 ms, p95 8.3 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 470 paints, 52 ms painting (most in QWidget); top: QTimer / 1 18 ms, QWidget#qt_scrollarea_viewport / 12 10 ms, sb::MainWindow#Main / 12 9 ms, QWidgetWindow#sb::ScrimClassWindow / 206 3 ms, sb::CommandPalette / 12 1 ms"
+    },
+    {
+      "name": "redesign [minimal] feel: typing 24 characters in Ctrl+K",
+      "ok": true,
+      "detail": "frame gap p50 45.0 ms, p95 45.9 ms, worst 45.9 ms; 0 of 24 late; UI thread busy 3% of 1123 ms; longest 11.2 ms, p95 2.6 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 183 paints, 18 ms painting (most in QWidget); top: QWidget#qt_scrollarea_viewport / 12 4 ms, QLineEdit#Omnibox / 6 4 ms, QSingleShotTimer / 1 2 ms, sb::MainWindow#Main / 12 1 ms, sb::MainWindow#Main / 77 1 ms"
+    },
+    {
+      "name": "redesign [minimal] feel: bookmarks popover open and close, 4 times",
+      "ok": true,
+      "detail": "frame gap p50 300.3 ms, p95 300.5 ms, worst 300.5 ms; 0 of 8 late; UI thread busy 1% of 2701 ms; longest 8.8 ms, p95 8.8 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 116 paints, 14 ms painting (most in QPushButton); top: QTimer / 1 14 ms"
+    },
+    {
+      "name": "redesign [minimal] feel: whole run",
+      "ok": true,
+      "detail": "UI thread busy 11% of 20462 ms; longest 71.6 ms, p95 9.6 ms; 8 frame(s) over 16.7 ms, 1 over 50 ms; 8850 paints, 1018 ms painting (most in sb::MainWindow); top: QTimer / 1 368 ms, sb::MainWindow#Main / 12 329 ms, QStackedWidget / 14 144 ms, sb::MainWindow#Main / 77 97 ms, sb::BrowserTab / 14 65 ms"
+    },
+    {
+      "name": "redesign [minimal] updates: never offers this build or an older one",
+      "ok": true,
+      "detail": "this build 0.7.0; up to date"
+    },
+    {
+      "name": "redesign [minimal] speed: open a New Tab",
+      "ok": true,
+      "detail": "median 3.3 ms to create, 9.2 ms to its first paint (5 tries; worst 13 ms)"
+    },
+    {
+      "name": "redesign [minimal] speed: open en.wikipedia.org",
+      "ok": true,
+      "detail": "Atlas's part 19 ms; engine: first paint 331 ms, loaded 397 ms"
+    },
+    {
+      "name": "redesign [minimal] speed: open www.bbc.com",
+      "ok": true,
+      "detail": "no real page on the test machine's network (consent or error page)"
+    },
+    {
+      "name": "redesign [minimal] speed: open www.youtube.com",
+      "ok": true,
+      "detail": "no real page on the test machine's network (consent or error page)"
+    },
+    {
+      "name": "redesign [minimal] speed: scrolling a long page (in the page, 150 frames)",
+      "ok": true,
+      "detail": "frame p50 16 ms, p95 16 ms, worst 16 ms; 0 of 149 frames over 25 ms; scrolled to 2000 px"
+    },
+    {
+      "name": "redesign [minimal] speed: a dozen real pages open",
+      "ok": true,
+      "detail": "20 tabs (6 awake): Atlas 138 MB, engine 810 MB; switching between them: median 8.5 ms, worst 21 ms of UI work"
+    },
+    {
+      "name": "redesign [minimal] tabs: open 12 and close them, round 1",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +8"
+    },
+    {
+      "name": "redesign [minimal] tabs: open 12 and close them, round 2",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [minimal] tabs: open 12 and close them, round 3",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [minimal] tabs: closed tabs release their page processes",
+      "ok": true,
+      "detail": "19 page processes before the rounds, 9 after"
+    },
+    {
+      "name": "redesign [minimal] tabs: Atlas memory returns after 36 tabs opened and closed",
+      "ok": true,
+      "detail": "139 MB before, 137 MB after (-2 MB)"
+    },
+    {
+      "name": "redesign [minimal] tabs: closing every tab leaves an empty, clean window",
+      "ok": true,
+      "detail": "closed 11; left 0 tab(s), 0 session row(s), active none"
+    },
+    {
+      "name": "redesign [minimal] split: closing the active pane keeps the other page",
+      "ok": true,
+      "detail": "split before: yes; after: split off, active the other page"
+    },
+    {
+      "name": "redesign [minimal] split: closing a background pane keeps the focused page",
+      "ok": true,
+      "detail": "split off, active unchanged"
+    },
+    {
+      "name": "redesign [minimal] session: restore brings back exactly the saved tabs, once",
+      "ok": true,
+      "detail": "saved 3, restored 3, duplicates 0, active the same tab"
+    },
+    {
+      "name": "redesign [minimal] navigation: 12 loads then Back",
+      "ok": true,
+      "detail": "12 loads in 3059 ms, Back available (tab311.html)"
+    },
+    {
+      "name": "redesign [minimal] tabs: reopen closed tab",
+      "ok": true,
+      "detail": "reopened tab400.html"
+    },
+    {
+      "name": "redesign [minimal] bookmarks: the star adds the page",
+      "ok": true,
+      "detail": "star off -> on, saved yes"
+    },
+    {
+      "name": "redesign [minimal] bookmarks: the popover opens and lists it",
+      "ok": true,
+      "detail": "open, 1 bookmark(s) listed"
+    },
+    {
+      "name": "redesign [minimal] bookmarks: Ctrl+K finds it",
+      "ok": true,
+      "detail": "1 match(es)"
+    },
+    {
+      "name": "redesign [minimal] bookmarks: New Tab row follows the setting",
+      "ok": true,
+      "detail": "shown when on: yes, hidden when off: yes"
+    },
+    {
+      "name": "redesign [minimal] bookmarks: removing it clears the star",
+      "ok": true,
+      "detail": "star off"
+    },
+    {
+      "name": "redesign [minimal] record performance: one readable file with loads, switches, graphics, no addresses",
+      "ok": true,
+      "detail": "Atlas 0.7.0 performance recording, 2026-12-31T11:14:26\r | \r | COMPUTER\r |   Processor: AMD EPYC 9V45 96-Core Processor, 4 threads\r |   Memory: 16.0 GB, 12.7 GB free (20% in use)\r |   Graphics for pages: software, no graphics acceleration (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver))\r |   Window 1044 x 788 at 1x scale, Atlas Minimal mode\r | \r | ATLAS\r |   Launch: window ready 175 ms after Atlas started\r |   Memory: Atlas 135 MB, pages 70 MB, engine 214 MB, 16 engine processes, 2 tabs open\r |   Extensions on: none\r | \r | PAGE LOADS (1)\r |   15 ms until loaded (page drawn after 0 ms, load event at 28 ms)\r | \r | TAB SWITCHES (2)\r |   Atlas ready again after 27 ms typically, 27 ms at worst\r | \r | WHAT YOU DID (Atlas's own work: scrolling, typing, resizing, clicking, idle)\r |   all: UI thread busy 1% of 6012 ms; longest 14.5 ms, p95 3.1 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 284 p"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: maximised",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: 1600 px",
+      "ok": true,
+      "detail": "width 1044, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: 1280 px",
+      "ok": true,
+      "detail": "width 1280, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: 860 px",
+      "ok": true,
+      "detail": "width 860, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: 760 px",
+      "ok": true,
+      "detail": "width 760, address bar 402 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] toolbar: ⋮ menu lists what doesn't fit",
+      "ok": true,
+      "detail": "menu: Extensions, Downloads, Zen Mode, RAM 419 MB (3%), Bookmarks, Split View, Site Boosts, History, Library, More tools"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: compact sidebar 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: hidden sidebar 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: tabs on top 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: Zen 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits: after Zen 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [minimal] media: a playing tab gets a session",
+      "ok": true,
+      "detail": "\"Atlas Test Track A\" on  after 200 ms"
+    },
+    {
+      "name": "redesign [minimal] media: two playing tabs are two sessions",
+      "ok": true,
+      "detail": "2 sessions"
+    },
+    {
+      "name": "redesign [minimal] media: toolbar button shown",
+      "ok": true,
+      "detail": "Playing: Atlas Test Track B"
+    },
+    {
+      "name": "redesign [minimal] toolbar fits with the media button",
+      "ok": true,
+      "detail": "width 1044"
+    },
+    {
+      "name": "redesign [minimal] media: switching tabs keeps playback",
+      "ok": true,
+      "detail": "A playing, B playing"
+    },
+    {
+      "name": "redesign [minimal] media: popover opens inside the window",
+      "ok": true,
+      "detail": "card 675,63 340x383 in window -9,23 1044x788"
+    },
+    {
+      "name": "redesign [minimal] media: pause from the controller",
+      "ok": true,
+      "detail": "paused"
+    },
+    {
+      "name": "redesign [minimal] media: resume from the controller",
+      "ok": true,
+      "detail": "playing"
+    },
+    {
+      "name": "redesign [minimal] media: next track reaches the right tab",
+      "ok": true,
+      "detail": "next A"
+    },
+    {
+      "name": "redesign [minimal] media: closing the playing tab updates the controller",
+      "ok": true,
+      "detail": "1 session(s) left"
+    },
+    {
+      "name": "redesign [minimal] media: button goes away with the last session",
+      "ok": true,
+      "detail": "no sessions"
+    },
+    {
+      "name": "redesign [minimal] resource sampling (Atlas vs engine)",
+      "ok": true,
+      "detail": "atlas 137 MB, engine 173 MB, cpu 0.3%, avail 13053/16378 MB, tabs 2/3 awake"
+    },
+    {
+      "name": "redesign [minimal] exits cleanly",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "name": "redesign [balanced] edition",
+      "ok": true,
+      "detail": "balanced"
+    },
+    {
+      "name": "redesign [balanced] database schema",
+      "ok": true,
+      "detail": "v4 -> v4 (latest 4) "
+    },
+    {
+      "name": "redesign [balanced] shared data folder",
+      "ok": true,
+      "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Atlas"
+    },
+    {
+      "name": "redesign [balanced] startup to first window",
+      "ok": true,
+      "detail": "98 ms from process creation to the window shown"
+    },
+    {
+      "name": "redesign [balanced] navigation renders a page",
+      "ok": true,
+      "detail": "after 250 ms"
+    },
+    {
+      "name": "redesign [balanced] page: edge is never unpainted black",
+      "ok": true,
+      "detail": "18 edge pixels on screen, black at: none"
+    },
+    {
+      "name": "redesign [balanced] browser: no cut or hidden text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [balanced] notice: text never cut by the title or the buttons",
+      "ok": true,
+      "detail": "1280x800: fits | 900x640: fits | 640x520: fits | 480x420: fits"
+    },
+    {
+      "name": "redesign [balanced] split: no cut or hidden text (New Tab hint included)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [balanced] split view opens",
+      "ok": true,
+      "detail": "Atlas smoke page"
+    },
+    {
+      "name": "redesign [balanced] split: active pane outline is whole and in the accent",
+      "ok": true,
+      "detail": "0 of 221 on-screen edge points off-accent, pane 389x632"
+    },
+    {
+      "name": "redesign [balanced] split: outline follows the other pane",
+      "ok": true,
+      "detail": "0 of 324 on-screen edge points off-accent, pane 390x632"
+    },
+    {
+      "name": "redesign [balanced] split: outline whole in dark",
+      "ok": true,
+      "detail": "0 of 324 on-screen edge points off-accent, pane 390x632"
+    },
+    {
+      "name": "redesign [balanced] settings: no cut or hidden text on any page (2 sizes)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [balanced] font: interface text is MiSans when the build carries it",
+      "ok": true,
+      "detail": "MiSans | MiSans styles: Bold,Medium,Regular,Semibold | families: MiSans,MiSans Medium,MiSans Semibold"
+    },
+    {
+      "name": "redesign [balanced] settings window builds (all pages)",
+      "ok": true,
+      "detail": "mode + appearance shown"
+    },
+    {
+      "name": "redesign [balanced] library window opens",
+      "ok": true,
+      "detail": "downloads page"
+    },
+    {
+      "name": "redesign [balanced] setup flow renders every page",
+      "ok": true,
+      "detail": "6 pages"
+    },
+    {
+      "name": "redesign [balanced] performance: startup phases",
+      "ok": true,
+      "detail": "from process creation: lock acquired +15 ms, engine ready +0 ms, database open +15 ms, data loaded +16 ms, window built +33 ms; total to window built 79 ms"
+    },
+    {
+      "name": "redesign [balanced] performance: native windows",
+      "ok": true,
+      "detail": "6 child windows under the main window (4 of 310 Qt widgets native)"
+    },
+    {
+      "name": "redesign [balanced] performance: idle wake-ups (window active)",
+      "ok": true,
+      "detail": "2.3 timer wake-ups/s; top: QWidgetLineControl in sb::Omnibox 1.9/s, QTimer 0.2/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s, QObject 0.1/s"
+    },
+    {
+      "name": "redesign [balanced] performance: idle CPU (window active)",
+      "ok": true,
+      "detail": "Atlas 0.0%, WebView2 0.0% of one core"
+    },
+    {
+      "name": "redesign [balanced] performance: background processes",
+      "ok": true,
+      "detail": "6 WebView2 processes (1 GPU, 1 browser, 2 renderer, 2 utility) for 2 open tab(s), 1 awake; Atlas 110 MB, pages 36 MB, engine 61 MB"
+    },
+    {
+      "name": "redesign [balanced] performance: idle wake-ups (minimised)",
+      "ok": true,
+      "detail": "0.5 timer wake-ups/s; top: QPMCache 0.1/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s, QTimer 0.1/s, QObject 0.1/s; Atlas 0.0%, WebView2 0.0% of one core"
+    },
+    {
+      "name": "redesign [balanced] performance: five pages loading at once",
+      "ok": true,
+      "detail": "5/5 loaded in 215 ms; Atlas 14.5%, WebView2 318.3% of one core"
+    },
+    {
+      "name": "redesign [balanced] feel: window resize, 120 frames",
+      "ok": true,
+      "detail": "frame gap p50 16.0 ms, p95 16.1 ms, worst 16.7 ms; 0 of 120 late; UI thread busy 45% of 1937 ms; longest 10.0 ms, p95 9.4 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 4686 paints, 445 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 130 ms, QTimer / 1 73 ms, sb::MainWindow#Main / 77 58 ms, QWidgetWindow#sb::BrowserTabClassWindow / 206 53 ms, QStackedWidget / 14 51 ms"
+    },
+    {
+      "name": "redesign [balanced] feel: sidebar drag, 120 frames",
+      "ok": true,
+      "detail": "frame gap p50 16.0 ms, p95 16.1 ms, worst 16.8 ms; 0 of 120 late; UI thread busy 29% of 1936 ms; longest 7.5 ms, p95 6.4 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 2139 paints, 343 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 175 ms, QStackedWidget / 14 82 ms, sb::MainWindow#Main / 77 18 ms, sb::BrowserTab / 14 18 ms, QWidget#qt_scrollarea_viewport / 12 15 ms"
+    },
+    {
+      "name": "redesign [balanced] feel: sidebar hide and show (Ctrl+S)",
+      "ok": true,
+      "detail": "no frames; UI thread busy 12% of 906 ms; longest 9.1 ms, p95 5.5 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 400 paints, 57 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 24 ms, QStackedWidget / 14 16 ms, sb::BrowserTab / 14 8 ms, sb::MainWindow#Main / 77 4 ms, sb::WebView / 14 3 ms"
+    },
+    {
+      "name": "redesign [balanced] feel: inside one tab switch (ms, average of 24)",
+      "ok": true,
+      "detail": "address bar 0.1, focus 2.6, hide previous 0.0, rest 0.0, show page 1.3, stack 4.1, star and badges 0.4, video check 0.0, window title 0.0"
+    },
+    {
+      "name": "redesign [balanced] feel: switching tabs, 24 times",
+      "ok": true,
+      "detail": "frame gap p50 120.0 ms, p95 120.5 ms, worst 120.5 ms; 0 of 24 late; UI thread busy 14% of 3001 ms; longest 21.0 ms, p95 18.8 ms; 5 frame(s) over 16.7 ms, 0 over 50 ms; 840 paints, 120 ms painting (most in sb::MainWindow); top: QTimer / 1 160 ms, sb::WebView / 18 47 ms, sb::MainWindow#Main / 12 36 ms, sb::MainWindow#Main / 77 13 ms, sb::StartPage#StartPage / 17 5 ms"
+    },
+    {
+      "name": "redesign [balanced] feel: switching Spaces, 6 times",
+      "ok": true,
+      "detail": "frame gap p50 300.1 ms, p95 300.6 ms, worst 300.6 ms; 0 of 6 late; UI thread busy 7% of 2104 ms; longest 22.7 ms, p95 18.4 ms; 4 frame(s) over 16.7 ms, 0 over 50 ms; 220 paints, 19 ms painting (most in QWidget); top: QTimer / 1 48 ms, sb::MainWindow#Main / 12 3 ms, QWidget#qt_scrollarea_viewport / 12 2 ms, sb::MainWindow#Main / 77 2 ms, sb::SidebarTree#Tree / 1 1 ms"
+    },
+    {
+      "name": "redesign [balanced] feel: Ctrl+K open and close, 5 times",
+      "ok": true,
+      "detail": "frame gap p50 250.0 ms, p95 250.6 ms, worst 250.6 ms; 0 of 10 late; UI thread busy 4% of 2750 ms; longest 16.7 ms, p95 11.8 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 490 paints, 70 ms painting (most in sb::CommandPalette); top: sb::CommandPalette / 12 22 ms, QTimer / 1 17 ms, sb::MainWindow#Main / 12 9 ms, QWidget#qt_scrollarea_viewport / 12 4 ms, QWidgetWindow#sb::ScrimClassWindow / 206 4 ms"
+    },
+    {
+      "name": "redesign [balanced] feel: typing 24 characters in Ctrl+K",
+      "ok": true,
+      "detail": "frame gap p50 45.0 ms, p95 45.6 ms, worst 54.1 ms; 0 of 24 late; UI thread busy 9% of 1123 ms; longest 55.6 ms, p95 15.0 ms; 1 frame(s) over 16.7 ms, 1 over 50 ms; 180 paints, 32 ms painting (most in sb::CommandPalette); top: QLineEdit#Omnibox / 6 58 ms, sb::CommandPalette / 12 7 ms, QSingleShotTimer / 1 2 ms, QWidget#qt_scrollarea_viewport / 12 1 ms, QLineEdit#Omnibox / 12 1 ms"
+    },
+    {
+      "name": "redesign [balanced] feel: bookmarks popover open and close, 4 times",
+      "ok": true,
+      "detail": "frame gap p50 300.2 ms, p95 300.4 ms, worst 300.4 ms; 0 of 8 late; UI thread busy 1% of 2700 ms; longest 8.8 ms, p95 8.8 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 107 paints, 16 ms painting (most in sb::BookmarksPopover); top: QTimer / 1 13 ms, sb::BookmarksPopover / 12 5 ms"
+    },
+    {
+      "name": "redesign [balanced] feel: whole run",
+      "ok": true,
+      "detail": "UI thread busy 12% of 20464 ms; longest 55.6 ms, p95 11.4 ms; 11 frame(s) over 16.7 ms, 1 over 50 ms; 9207 paints, 1145 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 382 ms, QTimer / 1 322 ms, QStackedWidget / 14 148 ms, sb::MainWindow#Main / 77 97 ms, sb::BrowserTab / 14 71 ms"
+    },
+    {
+      "name": "redesign [balanced] updates: never offers this build or an older one",
+      "ok": true,
+      "detail": "this build 0.7.0; up to date"
+    },
+    {
+      "name": "redesign [balanced] speed: open a New Tab",
+      "ok": true,
+      "detail": "median 4.4 ms to create, 12 ms to its first paint (5 tries; worst 16 ms)"
+    },
+    {
+      "name": "redesign [balanced] speed: open en.wikipedia.org",
+      "ok": true,
+      "detail": "Atlas's part 22 ms; engine: first paint 162 ms, loaded 224 ms"
+    },
+    {
+      "name": "redesign [balanced] speed: open www.bbc.com",
+      "ok": true,
+      "detail": "no real page on the test machine's network (consent or error page)"
+    },
+    {
+      "name": "redesign [balanced] speed: open www.youtube.com",
+      "ok": true,
+      "detail": "no real page on the test machine's network (consent or error page)"
+    },
+    {
+      "name": "redesign [balanced] speed: 300 requests, UI thread idle: each watched by Atlas (0.4) vs only ad networks (0.5)",
+      "ok": true,
+      "detail": "page with 300 images from this machine: 0.4 loaded in 61 ms, 0.5 in 60 ms (median of 3 each)"
+    },
+    {
+      "name": "redesign [balanced] speed: 300 requests, UI thread busy: each watched by Atlas (0.4) vs only ad networks (0.5)",
+      "ok": true,
+      "detail": "page with 300 images from this machine: 0.4 loaded in 61 ms, 0.5 in 59 ms (median of 3 each)"
+    },
+    {
+      "name": "redesign [balanced] speed: scrolling a long page (in the page, 150 frames)",
+      "ok": true,
+      "detail": "frame p50 16 ms, p95 16 ms, worst 16 ms; 0 of 149 frames over 25 ms; scrolled to 2000 px"
+    },
+    {
+      "name": "redesign [balanced] speed: a dozen real pages open",
+      "ok": true,
+      "detail": "20 tabs (6 awake): Atlas 142 MB, engine 1094 MB; switching between them: median 11 ms, worst 30 ms of UI work"
+    },
+    {
+      "name": "redesign [balanced] tabs: open 12 and close them, round 1",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [balanced] tabs: open 12 and close them, round 2",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [balanced] tabs: open 12 and close them, round 3",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [balanced] tabs: closed tabs release their page processes",
+      "ok": true,
+      "detail": "31 page processes before the rounds, 9 after"
+    },
+    {
+      "name": "redesign [balanced] tabs: Atlas memory returns after 36 tabs opened and closed",
+      "ok": true,
+      "detail": "136 MB before, 142 MB after (+6 MB)"
+    },
+    {
+      "name": "redesign [balanced] tabs: closing every tab leaves an empty, clean window",
+      "ok": true,
+      "detail": "closed 11; left 0 tab(s), 0 session row(s), active none"
+    },
+    {
+      "name": "redesign [balanced] split: closing the active pane keeps the other page",
+      "ok": true,
+      "detail": "split before: yes; after: split off, active the other page"
+    },
+    {
+      "name": "redesign [balanced] split: closing a background pane keeps the focused page",
+      "ok": true,
+      "detail": "split off, active unchanged"
+    },
+    {
+      "name": "redesign [balanced] session: restore brings back exactly the saved tabs, once",
+      "ok": true,
+      "detail": "saved 3, restored 3, duplicates 0, active the same tab"
+    },
+    {
+      "name": "redesign [balanced] navigation: 12 loads then Back",
+      "ok": true,
+      "detail": "12 loads in 3057 ms, Back available (tab311.html)"
+    },
+    {
+      "name": "redesign [balanced] tabs: reopen closed tab",
+      "ok": true,
+      "detail": "reopened tab400.html"
+    },
+    {
+      "name": "redesign [balanced] bookmarks: the star adds the page",
+      "ok": true,
+      "detail": "star off -> on, saved yes"
+    },
+    {
+      "name": "redesign [balanced] bookmarks: the popover opens and lists it",
+      "ok": true,
+      "detail": "open, 1 bookmark(s) listed"
+    },
+    {
+      "name": "redesign [balanced] bookmarks: Ctrl+K finds it",
+      "ok": true,
+      "detail": "1 match(es)"
+    },
+    {
+      "name": "redesign [balanced] bookmarks: New Tab row follows the setting",
+      "ok": true,
+      "detail": "shown when on: yes, hidden when off: yes"
+    },
+    {
+      "name": "redesign [balanced] bookmarks: removing it clears the star",
+      "ok": true,
+      "detail": "star off"
+    },
+    {
+      "name": "redesign [balanced] record performance: one readable file with loads, switches, graphics, no addresses",
+      "ok": true,
+      "detail": "Atlas 0.7.0 performance recording, 2026-12-31T11:16:17\r | \r | COMPUTER\r |   Processor: AMD EPYC 9V45 96-Core Processor, 4 threads\r |   Memory: 16.0 GB, 12.9 GB free (19% in use)\r |   Graphics for pages: software, no graphics acceleration (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver))\r |   Window 1044 x 788 at 1x scale, Atlas Balanced mode\r | \r | ATLAS\r |   Launch: window ready 79 ms after Atlas started\r |   Memory: Atlas 131 MB, pages 83 MB, engine 227 MB, 16 engine processes, 2 tabs open\r |   Extensions on: none\r | \r | PAGE LOADS (1)\r |   17 ms until loaded (page drawn after 0 ms, load event at 30 ms)\r | \r | TAB SWITCHES (2)\r |   Atlas ready again after 33 ms typically, 33 ms at worst\r | \r | WHAT YOU DID (Atlas's own work: scrolling, typing, resizing, clicking, idle)\r |   all: UI thread busy 1% of 6045 ms; longest 16.5 ms, p95 3.6 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 338 p"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: maximised",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: 1600 px",
+      "ok": true,
+      "detail": "width 1044, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: 1280 px",
+      "ok": true,
+      "detail": "width 1280, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: 860 px",
+      "ok": true,
+      "detail": "width 860, address bar 440 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: 760 px",
+      "ok": true,
+      "detail": "width 760, address bar 340 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] toolbar: ⋮ menu lists what doesn't fit",
+      "ok": true,
+      "detail": "menu: Downloads, Zen Mode, RAM 441 MB (3%), Bookmarks, Site Boosts, History, Library, More tools"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: compact sidebar 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: hidden sidebar 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: tabs on top 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: Zen 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits: after Zen 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced] media: a playing tab gets a session",
+      "ok": true,
+      "detail": "\"Atlas Test Track A\" on  after 200 ms"
+    },
+    {
+      "name": "redesign [balanced] media: two playing tabs are two sessions",
+      "ok": true,
+      "detail": "2 sessions"
+    },
+    {
+      "name": "redesign [balanced] media: toolbar button shown",
+      "ok": true,
+      "detail": "Playing: Atlas Test Track B"
+    },
+    {
+      "name": "redesign [balanced] toolbar fits with the media button",
+      "ok": true,
+      "detail": "width 1044"
+    },
+    {
+      "name": "redesign [balanced] media: switching tabs keeps playback",
+      "ok": true,
+      "detail": "A playing, B playing"
+    },
+    {
+      "name": "redesign [balanced] media: popover opens inside the window",
+      "ok": true,
+      "detail": "card 617,63 340x383 in window -9,23 1044x788"
+    },
+    {
+      "name": "redesign [balanced] media: pause from the controller",
+      "ok": true,
+      "detail": "paused"
+    },
+    {
+      "name": "redesign [balanced] media: resume from the controller",
+      "ok": true,
+      "detail": "playing"
+    },
+    {
+      "name": "redesign [balanced] media: next track reaches the right tab",
+      "ok": true,
+      "detail": "next A"
+    },
+    {
+      "name": "redesign [balanced] media: closing the playing tab updates the controller",
+      "ok": true,
+      "detail": "1 session(s) left"
+    },
+    {
+      "name": "redesign [balanced] media: button goes away with the last session",
+      "ok": true,
+      "detail": "no sessions"
+    },
+    {
+      "name": "redesign [balanced] resource sampling (Atlas vs engine)",
+      "ok": true,
+      "detail": "atlas 132 MB, engine 191 MB, cpu 0.8%, avail 13268/16378 MB, tabs 2/3 awake"
+    },
+    {
+      "name": "redesign [balanced] exits cleanly",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "name": "redesign [premium] edition",
+      "ok": true,
+      "detail": "premium"
+    },
+    {
+      "name": "redesign [premium] database schema",
+      "ok": true,
+      "detail": "v4 -> v4 (latest 4) "
+    },
+    {
+      "name": "redesign [premium] shared data folder",
+      "ok": true,
+      "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Atlas"
+    },
+    {
+      "name": "redesign [premium] startup to first window",
+      "ok": true,
+      "detail": "108 ms from process creation to the window shown"
+    },
+    {
+      "name": "redesign [premium] navigation renders a page",
+      "ok": true,
+      "detail": "after 250 ms"
+    },
+    {
+      "name": "redesign [premium] page: edge is never unpainted black",
+      "ok": true,
+      "detail": "18 edge pixels on screen, black at: none"
+    },
+    {
+      "name": "redesign [premium] browser: no cut or hidden text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [premium] notice: text never cut by the title or the buttons",
+      "ok": true,
+      "detail": "1280x800: fits | 900x640: fits | 640x520: fits | 480x420: fits"
+    },
+    {
+      "name": "redesign [premium] split: no cut or hidden text (New Tab hint included)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [premium] split view opens",
+      "ok": true,
+      "detail": "Atlas smoke page"
+    },
+    {
+      "name": "redesign [premium] split: active pane outline is whole and in the accent",
+      "ok": true,
+      "detail": "0 of 223 on-screen edge points off-accent, pane 391x632"
+    },
+    {
+      "name": "redesign [premium] split: outline follows the other pane",
+      "ok": true,
+      "detail": "0 of 324 on-screen edge points off-accent, pane 392x632"
+    },
+    {
+      "name": "redesign [premium] split: outline whole in dark",
+      "ok": true,
+      "detail": "0 of 324 on-screen edge points off-accent, pane 392x632"
+    },
+    {
+      "name": "redesign [premium] settings: no cut or hidden text on any page (2 sizes)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [premium] font: interface text is MiSans when the build carries it",
+      "ok": true,
+      "detail": "MiSans | MiSans styles: Bold,Medium,Regular,Semibold | families: MiSans,MiSans Medium,MiSans Semibold"
+    },
+    {
+      "name": "redesign [premium] settings window builds (all pages)",
+      "ok": true,
+      "detail": "mode + appearance shown"
+    },
+    {
+      "name": "redesign [premium] library window opens",
+      "ok": true,
+      "detail": "downloads page"
+    },
+    {
+      "name": "redesign [premium] diagnostics panel opens",
+      "ok": true,
+      "detail": "premium only"
+    },
+    {
+      "name": "redesign [premium] setup flow renders every page",
+      "ok": true,
+      "detail": "6 pages"
+    },
+    {
+      "name": "redesign [premium] performance: startup phases",
+      "ok": true,
+      "detail": "from process creation: lock acquired +33 ms, engine ready +0 ms, database open +0 ms, data loaded +15 ms, window built +44 ms; total to window built 92 ms"
+    },
+    {
+      "name": "redesign [premium] performance: native windows",
+      "ok": true,
+      "detail": "6 child windows under the main window (4 of 321 Qt widgets native)"
+    },
+    {
+      "name": "redesign [premium] performance: idle wake-ups (window active)",
+      "ok": true,
+      "detail": "2.3 timer wake-ups/s; top: QWidgetLineControl in sb::Omnibox 1.9/s, QTimer 0.2/s, QObject 0.1/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s"
+    },
+    {
+      "name": "redesign [premium] performance: idle CPU (window active)",
+      "ok": true,
+      "detail": "Atlas 0.0%, WebView2 0.0% of one core"
+    },
+    {
+      "name": "redesign [premium] performance: background processes",
+      "ok": true,
+      "detail": "6 WebView2 processes (1 GPU, 1 browser, 2 renderer, 2 utility) for 2 open tab(s), 1 awake; Atlas 108 MB, pages 39 MB, engine 61 MB"
+    },
+    {
+      "name": "redesign [premium] performance: idle wake-ups (minimised)",
+      "ok": true,
+      "detail": "0.5 timer wake-ups/s; top: QObject 0.1/s, QTimer 0.1/s, QPMCache 0.1/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s; Atlas 0.0%, WebView2 0.0% of one core"
+    },
+    {
+      "name": "redesign [premium] performance: five pages loading at once",
+      "ok": true,
+      "detail": "5/5 loaded in 219 ms; Atlas 21.3%, WebView2 277.0% of one core"
+    },
+    {
+      "name": "redesign [premium] feel: window resize, 120 frames",
+      "ok": true,
+      "detail": "frame gap p50 16.0 ms, p95 16.0 ms, worst 16.9 ms; 0 of 120 late; UI thread busy 39% of 1936 ms; longest 10.5 ms, p95 8.1 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 5092 paints, 361 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 88 ms, QTimer / 1 73 ms, QWidgetWindow#sb::BrowserTabClassWindow / 206 48 ms, sb::MainWindow#Main / 77 47 ms, QStackedWidget / 14 43 ms"
+    },
+    {
+      "name": "redesign [premium] feel: sidebar drag, 120 frames",
+      "ok": true,
+      "detail": "frame gap p50 16.0 ms, p95 16.2 ms, worst 16.7 ms; 0 of 120 late; UI thread busy 29% of 1937 ms; longest 7.0 ms, p95 6.4 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 2087 paints, 341 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 145 ms, QStackedWidget / 14 70 ms, sb::MainWindow#Main / 77 46 ms, sb::BrowserTab / 14 34 ms, sb::WebView / 14 26 ms"
+    },
+    {
+      "name": "redesign [premium] feel: sidebar hide and show (Ctrl+S)",
+      "ok": true,
+      "detail": "no frames; UI thread busy 11% of 904 ms; longest 7.8 ms, p95 5.4 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 398 paints, 51 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 23 ms, QStackedWidget / 14 16 ms, sb::BrowserTab / 14 5 ms, sb::WebView / 14 4 ms, QTimer / 1 1 ms"
+    },
+    {
+      "name": "redesign [premium] feel: inside one tab switch (ms, average of 24)",
+      "ok": true,
+      "detail": "address bar 0.1, focus 2.5, hide previous 0.0, rest 0.0, show page 1.5, stack 3.6, star and badges 0.4, video check 0.0, window title 0.0"
+    },
+    {
+      "name": "redesign [premium] feel: switching tabs, 24 times",
+      "ok": true,
+      "detail": "frame gap p50 120.0 ms, p95 120.3 ms, worst 120.4 ms; 0 of 24 late; UI thread busy 14% of 3001 ms; longest 22.0 ms, p95 15.3 ms; 4 frame(s) over 16.7 ms, 0 over 50 ms; 1136 paints, 136 ms painting (most in sb::MainWindow); top: QTimer / 1 157 ms, sb::MainWindow#Main / 12 35 ms, sb::WebView / 18 34 ms, sb::MainWindow#Main / 77 11 ms, sb::StartPage#StartPage / 17 6 ms"
+    },
+    {
+      "name": "redesign [premium] feel: switching Spaces, 6 times",
+      "ok": true,
+      "detail": "frame gap p50 300.1 ms, p95 300.9 ms, worst 300.9 ms; 0 of 6 late; UI thread busy 6% of 2104 ms; longest 23.2 ms, p95 17.9 ms; 3 frame(s) over 16.7 ms, 0 over 50 ms; 228 paints, 17 ms painting (most in QWidget); top: QTimer / 1 45 ms, sb::MainWindow#Main / 12 4 ms, sb::MainWindow#Main / 77 2 ms, QWidget#qt_scrollarea_viewport / 12 1 ms"
+    },
+    {
+      "name": "redesign [premium] feel: Ctrl+K open and close, 5 times",
+      "ok": true,
+      "detail": "frame gap p50 250.2 ms, p95 250.5 ms, worst 250.5 ms; 0 of 10 late; UI thread busy 4% of 2751 ms; longest 16.9 ms, p95 12.1 ms; 1 frame(s) over 16.7 ms, 0 over 50 ms; 510 paints, 73 ms painting (most in sb::CommandPalette); top: sb::CommandPalette / 12 23 ms, QTimer / 1 17 ms, sb::MainWindow#Main / 12 9 ms, QWidget#qt_scrollarea_viewport / 12 4 ms, QWidgetWindow#sb::ScrimClassWindow / 206 4 ms"
+    },
+    {
+      "name": "redesign [premium] feel: typing 24 characters in Ctrl+K",
+      "ok": true,
+      "detail": "frame gap p50 45.0 ms, p95 45.8 ms, worst 55.3 ms; 0 of 24 late; UI thread busy 9% of 1124 ms; longest 56.9 ms, p95 13.6 ms; 1 frame(s) over 16.7 ms, 1 over 50 ms; 182 paints, 31 ms painting (most in sb::CommandPalette); top: QLineEdit#Omnibox / 6 58 ms, sb::CommandPalette / 12 8 ms, QWidget#qt_scrollarea_viewport / 12 2 ms, QSingleShotTimer / 1 2 ms, sb::MainWindow#Main / 12 1 ms"
+    },
+    {
+      "name": "redesign [premium] feel: bookmarks popover open and close, 4 times",
+      "ok": true,
+      "detail": "frame gap p50 300.0 ms, p95 300.5 ms, worst 300.5 ms; 0 of 8 late; UI thread busy 1% of 2701 ms; longest 8.7 ms, p95 8.7 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 107 paints, 16 ms painting (most in sb::BookmarksPopover); top: QTimer / 1 14 ms, sb::BookmarksPopover / 12 5 ms"
+    },
+    {
+      "name": "redesign [premium] feel: whole run",
+      "ok": true,
+      "detail": "UI thread busy 11% of 20462 ms; longest 56.9 ms, p95 10.5 ms; 10 frame(s) over 16.7 ms, 2 over 50 ms; 9888 paints, 1111 ms painting (most in sb::MainWindow); top: QTimer / 1 316 ms, sb::MainWindow#Main / 12 309 ms, QStackedWidget / 14 129 ms, sb::MainWindow#Main / 77 110 ms, sb::BrowserTab / 14 76 ms"
+    },
+    {
+      "name": "redesign [premium] updates: never offers this build or an older one",
+      "ok": true,
+      "detail": "this build 0.7.0; up to date"
+    },
+    {
+      "name": "redesign [premium] speed: open a New Tab",
+      "ok": true,
+      "detail": "median 5.0 ms to create, 14 ms to its first paint (5 tries; worst 16 ms)"
+    },
+    {
+      "name": "redesign [premium] speed: open en.wikipedia.org",
+      "ok": true,
+      "detail": "Atlas's part 13 ms; engine: first paint 143 ms, loaded 216 ms"
+    },
+    {
+      "name": "redesign [premium] speed: open www.bbc.com",
+      "ok": true,
+      "detail": "no real page on the test machine's network (consent or error page)"
+    },
+    {
+      "name": "redesign [premium] speed: open www.youtube.com",
+      "ok": true,
+      "detail": "no real page on the test machine's network (consent or error page)"
+    },
+    {
+      "name": "redesign [premium] speed: scrolling a long page (in the page, 150 frames)",
+      "ok": true,
+      "detail": "frame p50 16 ms, p95 16 ms, worst 16 ms; 0 of 149 frames over 25 ms; scrolled to 2000 px"
+    },
+    {
+      "name": "redesign [premium] speed: a dozen real pages open",
+      "ok": true,
+      "detail": "20 tabs (6 awake): Atlas 132 MB, engine 753 MB; switching between them: median 11 ms, worst 17 ms of UI work"
+    },
+    {
+      "name": "redesign [premium] tabs: open 12 and close them, round 1",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +8"
+    },
+    {
+      "name": "redesign [premium] tabs: open 12 and close them, round 2",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [premium] tabs: open 12 and close them, round 3",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [premium] tabs: closed tabs release their page processes",
+      "ok": true,
+      "detail": "19 page processes before the rounds, 9 after"
+    },
+    {
+      "name": "redesign [premium] tabs: Atlas memory returns after 36 tabs opened and closed",
+      "ok": true,
+      "detail": "134 MB before, 134 MB after (+0 MB)"
+    },
+    {
+      "name": "redesign [premium] tabs: closing every tab leaves an empty, clean window",
+      "ok": true,
+      "detail": "closed 11; left 0 tab(s), 0 session row(s), active none"
+    },
+    {
+      "name": "redesign [premium] split: closing the active pane keeps the other page",
+      "ok": true,
+      "detail": "split before: yes; after: split off, active the other page"
+    },
+    {
+      "name": "redesign [premium] split: closing a background pane keeps the focused page",
+      "ok": true,
+      "detail": "split off, active unchanged"
+    },
+    {
+      "name": "redesign [premium] session: restore brings back exactly the saved tabs, once",
+      "ok": true,
+      "detail": "saved 3, restored 3, duplicates 0, active the same tab"
+    },
+    {
+      "name": "redesign [premium] navigation: 12 loads then Back",
+      "ok": true,
+      "detail": "12 loads in 3086 ms, Back available (tab311.html)"
+    },
+    {
+      "name": "redesign [premium] tabs: reopen closed tab",
+      "ok": true,
+      "detail": "reopened tab400.html"
+    },
+    {
+      "name": "redesign [premium] bookmarks: the star adds the page",
+      "ok": true,
+      "detail": "star off -> on, saved yes"
+    },
+    {
+      "name": "redesign [premium] bookmarks: the popover opens and lists it",
+      "ok": true,
+      "detail": "open, 1 bookmark(s) listed"
+    },
+    {
+      "name": "redesign [premium] bookmarks: Ctrl+K finds it",
+      "ok": true,
+      "detail": "1 match(es)"
+    },
+    {
+      "name": "redesign [premium] bookmarks: New Tab row follows the setting",
+      "ok": true,
+      "detail": "shown when on: yes, hidden when off: yes"
+    },
+    {
+      "name": "redesign [premium] bookmarks: removing it clears the star",
+      "ok": true,
+      "detail": "star off"
+    },
+    {
+      "name": "redesign [premium] record performance: one readable file with loads, switches, graphics, no addresses",
+      "ok": true,
+      "detail": "Atlas 0.7.0 performance recording, 2026-12-31T11:18:05\r | \r | COMPUTER\r |   Processor: AMD EPYC 9V45 96-Core Processor, 4 threads\r |   Memory: 16.0 GB, 12.9 GB free (19% in use)\r |   Graphics for pages: software, no graphics acceleration (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver))\r |   Window 1044 x 788 at 1x scale, Atlas Premium mode\r | \r | ATLAS\r |   Launch: window ready 92 ms after Atlas started\r |   Memory: Atlas 131 MB, pages 75 MB, engine 213 MB, 16 engine processes, 2 tabs open\r |   Extensions on: none\r | \r | PAGE LOADS (1)\r |   16 ms until loaded (page drawn after 0 ms, load event at 29 ms)\r | \r | TAB SWITCHES (2)\r |   Atlas ready again after 31 ms typically, 31 ms at worst\r | \r | WHAT YOU DID (Atlas's own work: scrolling, typing, resizing, clicking, idle)\r |   all: UI thread busy 1% of 6016 ms; longest 22.7 ms, p95 2.5 ms; 1 frame(s) over 16.7 ms, 0 over 50 ms; 369 pa"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: maximised",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: 1600 px",
+      "ok": true,
+      "detail": "width 1044, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: 1280 px",
+      "ok": true,
+      "detail": "width 1280, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: 860 px",
+      "ok": true,
+      "detail": "width 860, address bar 378 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: 760 px",
+      "ok": true,
+      "detail": "width 760, address bar 278 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] toolbar: ⋮ menu lists what doesn't fit",
+      "ok": true,
+      "detail": "menu: Zen Mode, RAM 418 MB (3%), Site Boosts, History, Library, More tools"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: compact sidebar 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: hidden sidebar 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: tabs on top 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: Zen 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] toolbar fits: after Zen 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [premium] media: a playing tab gets a session",
+      "ok": true,
+      "detail": "\"Atlas Test Track A\" on  after 200 ms"
+    },
+    {
+      "name": "redesign [premium] media: two playing tabs are two sessions",
+      "ok": true,
+      "detail": "2 sessions"
+    },
+    {
+      "name": "redesign [premium] media: toolbar button shown",
+      "ok": true,
+      "detail": "Playing: Atlas Test Track B"
+    },
+    {
+      "name": "redesign [premium] toolbar fits with the media button",
+      "ok": true,
+      "detail": "width 1044"
+    },
+    {
+      "name": "redesign [premium] media: switching tabs keeps playback",
+      "ok": true,
+      "detail": "A playing, B playing"
+    },
+    {
+      "name": "redesign [premium] media: popover opens inside the window",
+      "ok": true,
+      "detail": "card 585,63 340x383 in window -9,23 1044x788"
+    },
+    {
+      "name": "redesign [premium] media: pause from the controller",
+      "ok": true,
+      "detail": "paused"
+    },
+    {
+      "name": "redesign [premium] media: resume from the controller",
+      "ok": true,
+      "detail": "playing"
+    },
+    {
+      "name": "redesign [premium] media: next track reaches the right tab",
+      "ok": true,
+      "detail": "next A"
+    },
+    {
+      "name": "redesign [premium] media: closing the playing tab updates the controller",
+      "ok": true,
+      "detail": "1 session(s) left"
+    },
+    {
+      "name": "redesign [premium] media: button goes away with the last session",
+      "ok": true,
+      "detail": "no sessions"
+    },
+    {
+      "name": "redesign [premium] resource sampling (Atlas vs engine)",
+      "ok": true,
+      "detail": "atlas 131 MB, engine 169 MB, cpu 0.9%, avail 13305/16378 MB, tabs 2/3 awake"
+    },
+    {
+      "name": "redesign [premium] exits cleanly",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "name": "redesign [balanced-125] edition",
+      "ok": true,
+      "detail": "balanced"
+    },
+    {
+      "name": "redesign [balanced-125] database schema",
+      "ok": true,
+      "detail": "v4 -> v4 (latest 4) "
+    },
+    {
+      "name": "redesign [balanced-125] shared data folder",
+      "ok": true,
+      "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Atlas"
+    },
+    {
+      "name": "redesign [balanced-125] startup to first window",
+      "ok": true,
+      "detail": "104 ms from process creation to the window shown"
+    },
+    {
+      "name": "redesign [balanced-125] navigation renders a page",
+      "ok": true,
+      "detail": "after 250 ms"
+    },
+    {
+      "name": "redesign [balanced-125] page: edge is never unpainted black",
+      "ok": true,
+      "detail": "9 edge pixels on screen, black at: none"
+    },
+    {
+      "name": "redesign [balanced-125] browser: no cut or hidden text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [balanced-125] notice: text never cut by the title or the buttons",
+      "ok": true,
+      "detail": "1280x800: fits | 900x640: fits | 640x520: fits | 480x420: fits"
+    },
+    {
+      "name": "redesign [balanced-125] split: no cut or hidden text (New Tab hint included)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [balanced-125] split view opens",
+      "ok": true,
+      "detail": "Atlas smoke page"
+    },
+    {
+      "name": "redesign [balanced-125] split: active pane outline is whole and in the accent",
+      "ok": true,
+      "detail": "0 of 233 on-screen edge points off-accent, pane 310x582"
+    },
+    {
+      "name": "redesign [balanced-125] split: outline follows the other pane",
+      "ok": true,
+      "detail": "0 of 227 on-screen edge points off-accent, pane 271x582"
+    },
+    {
+      "name": "redesign [balanced-125] split: outline whole in dark",
+      "ok": true,
+      "detail": "0 of 227 on-screen edge points off-accent, pane 271x582"
+    },
+    {
+      "name": "redesign [balanced-125] settings: no cut or hidden text on any page (2 sizes)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [balanced-125] font: interface text is MiSans when the build carries it",
+      "ok": true,
+      "detail": "MiSans | MiSans styles: Bold,Medium,Regular,Semibold | families: MiSans,MiSans Medium,MiSans Semibold"
+    },
+    {
+      "name": "redesign [balanced-125] settings window builds (all pages)",
+      "ok": true,
+      "detail": "mode + appearance shown"
+    },
+    {
+      "name": "redesign [balanced-125] library window opens",
+      "ok": true,
+      "detail": "downloads page"
+    },
+    {
+      "name": "redesign [balanced-125] setup flow renders every page",
+      "ok": true,
+      "detail": "6 pages"
+    },
+    {
+      "name": "redesign [balanced-125] performance: startup phases",
+      "ok": true,
+      "detail": "from process creation: lock acquired +17 ms, engine ready +0 ms, database open +16 ms, data loaded +16 ms, window built +39 ms; total to window built 88 ms"
+    },
+    {
+      "name": "redesign [balanced-125] performance: native windows",
+      "ok": true,
+      "detail": "6 child windows under the main window (4 of 305 Qt widgets native)"
+    },
+    {
+      "name": "redesign [balanced-125] performance: idle wake-ups (window active)",
+      "ok": true,
+      "detail": "2.3 timer wake-ups/s; top: QWidgetLineControl in sb::Omnibox 1.9/s, QTimer 0.2/s, QObject 0.1/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s"
+    },
+    {
+      "name": "redesign [balanced-125] performance: idle CPU (window active)",
+      "ok": true,
+      "detail": "Atlas 0.0%, WebView2 0.0% of one core"
+    },
+    {
+      "name": "redesign [balanced-125] performance: background processes",
+      "ok": true,
+      "detail": "6 WebView2 processes (1 GPU, 1 browser, 2 renderer, 2 utility) for 2 open tab(s), 1 awake; Atlas 109 MB, pages 36 MB, engine 62 MB"
+    },
+    {
+      "name": "redesign [balanced-125] performance: idle wake-ups (minimised)",
+      "ok": true,
+      "detail": "0.5 timer wake-ups/s; top: QPMCache 0.1/s, QTimer 0.1/s, QObject 0.1/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s; Atlas 0.0%, WebView2 0.0% of one core"
+    },
+    {
+      "name": "redesign [balanced-125] performance: five pages loading at once",
+      "ok": true,
+      "detail": "5/5 loaded in 209 ms; Atlas 22.3%, WebView2 357.1% of one core"
+    },
+    {
+      "name": "redesign [balanced-125] feel: window resize, 120 frames",
+      "ok": true,
+      "detail": "frame gap p50 16.0 ms, p95 16.0 ms, worst 16.7 ms; 0 of 120 late; UI thread busy 45% of 1937 ms; longest 10.4 ms, p95 8.6 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 4647 paints, 436 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 152 ms, sb::MainWindow#Main / 77 115 ms, QWidgetWindow#sb::BrowserTabClassWindow / 206 112 ms, QStackedWidget / 14 59 ms, sb::BrowserTab / 14 37 ms"
+    },
+    {
+      "name": "redesign [balanced-125] feel: sidebar drag, 120 frames",
+      "ok": true,
+      "detail": "frame gap p50 16.0 ms, p95 16.2 ms, worst 16.7 ms; 0 of 120 late; UI thread busy 32% of 1937 ms; longest 8.8 ms, p95 7.3 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 2120 paints, 410 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 218 ms, QStackedWidget / 14 62 ms, sb::MainWindow#Main / 77 38 ms, sb::BrowserTab / 14 37 ms, sb::WebView / 14 19 ms"
+    },
+    {
+      "name": "redesign [balanced-125] feel: sidebar hide and show (Ctrl+S)",
+      "ok": true,
+      "detail": "no frames; UI thread busy 13% of 904 ms; longest 10.1 ms, p95 6.0 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 398 paints, 70 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 33 ms, QStackedWidget / 14 15 ms, sb::BrowserTab / 14 7 ms, sb::MainWindow#Main / 77 6 ms, sb::WebView / 14 2 ms"
+    },
+    {
+      "name": "redesign [balanced-125] feel: inside one tab switch (ms, average of 24)",
+      "ok": true,
+      "detail": "address bar 0.1, focus 2.5, hide previous 0.0, rest 0.0, show page 1.5, stack 4.5, star and badges 0.4, video check 0.0, window title 0.0"
+    },
+    {
+      "name": "redesign [balanced-125] feel: switching tabs, 24 times",
+      "ok": true,
+      "detail": "frame gap p50 120.0 ms, p95 120.9 ms, worst 120.9 ms; 0 of 24 late; UI thread busy 16% of 3001 ms; longest 30.4 ms, p95 25.6 ms; 10 frame(s) over 16.7 ms, 0 over 50 ms; 853 paints, 163 ms painting (most in sb::MainWindow); top: QTimer / 1 161 ms, sb::WebView / 18 59 ms, sb::MainWindow#Main / 12 54 ms, sb::MainWindow#Main / 77 21 ms, sb::StartPage#StartPage / 17 5 ms"
+    },
+    {
+      "name": "redesign [balanced-125] feel: switching Spaces, 6 times",
+      "ok": true,
+      "detail": "frame gap p50 300.0 ms, p95 300.4 ms, worst 300.4 ms; 0 of 6 late; UI thread busy 7% of 2104 ms; longest 32.8 ms, p95 19.2 ms; 5 frame(s) over 16.7 ms, 0 over 50 ms; 220 paints, 23 ms painting (most in QWidget); top: QTimer / 1 50 ms, sb::MainWindow#Main / 12 6 ms, sb::MainWindow#Main / 77 3 ms, QWidget#qt_scrollarea_viewport / 12 1 ms, sb::SpaceSwitcher / 12 1 ms"
+    },
+    {
+      "name": "redesign [balanced-125] feel: Ctrl+K open and close, 5 times",
+      "ok": true,
+      "detail": "frame gap p50 250.1 ms, p95 250.7 ms, worst 250.7 ms; 0 of 10 late; UI thread busy 6% of 2750 ms; longest 34.7 ms, p95 34.7 ms; 5 frame(s) over 16.7 ms, 0 over 50 ms; 490 paints, 131 ms painting (most in QWidget); top: sb::CommandPalette / 12 27 ms, QTimer / 1 24 ms, QWidget#qt_scrollarea_viewport / 12 21 ms, sb::MainWindow#Main / 12 16 ms, sb::MainWindow#Main / 77 10 ms"
+    },
+    {
+      "name": "redesign [balanced-125] feel: typing 24 characters in Ctrl+K",
+      "ok": true,
+      "detail": "frame gap p50 45.0 ms, p95 45.5 ms, worst 51.6 ms; 0 of 24 late; UI thread busy 10% of 1121 ms; longest 53.4 ms, p95 15.9 ms; 1 frame(s) over 16.7 ms, 1 over 50 ms; 180 paints, 36 ms painting (most in sb::CommandPalette); top: QLineEdit#Omnibox / 6 54 ms, sb::CommandPalette / 12 10 ms, QSingleShotTimer / 1 3 ms, QWidget#qt_scrollarea_viewport / 12 2 ms, QWidgetWindow#sb::CommandPaletteClassWindow / 206 2 ms"
+    },
+    {
+      "name": "redesign [balanced-125] feel: bookmarks popover open and close, 4 times",
+      "ok": true,
+      "detail": "frame gap p50 299.9 ms, p95 300.6 ms, worst 300.6 ms; 0 of 8 late; UI thread busy 1% of 2700 ms; longest 9.6 ms, p95 9.6 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 107 paints, 19 ms painting (most in sb::BookmarksPopover); top: QTimer / 1 13 ms, sb::BookmarksPopover / 12 7 ms"
+    },
+    {
+      "name": "redesign [balanced-125] feel: whole run",
+      "ok": true,
+      "detail": "UI thread busy 13% of 20463 ms; longest 53.4 ms, p95 14.6 ms; 23 frame(s) over 16.7 ms, 1 over 50 ms; 9160 paints, 1324 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 485 ms, QTimer / 1 260 ms, sb::MainWindow#Main / 77 196 ms, QStackedWidget / 14 135 ms, QWidgetWindow#sb::BrowserTabClassWindow / 206 119 ms"
+    },
+    {
+      "name": "redesign [balanced-125] updates: never offers this build or an older one",
+      "ok": true,
+      "detail": "this build 0.7.0; up to date"
+    },
+    {
+      "name": "redesign [balanced-125] speed: open a New Tab",
+      "ok": true,
+      "detail": "median 4.6 ms to create, 16 ms to its first paint (5 tries; worst 19 ms)"
+    },
+    {
+      "name": "redesign [balanced-125] speed: open en.wikipedia.org",
+      "ok": true,
+      "detail": "Atlas's part 22 ms; engine: first paint 125 ms, loaded 256 ms"
+    },
+    {
+      "name": "redesign [balanced-125] speed: open www.bbc.com",
+      "ok": true,
+      "detail": "no real page on the test machine's network (consent or error page)"
+    },
+    {
+      "name": "redesign [balanced-125] speed: open www.youtube.com",
+      "ok": true,
+      "detail": "no real page on the test machine's network (consent or error page)"
+    },
+    {
+      "name": "redesign [balanced-125] speed: scrolling a long page (in the page, 150 frames)",
+      "ok": true,
+      "detail": "frame p50 16 ms, p95 16 ms, worst 16 ms; 0 of 149 frames over 25 ms; scrolled to 2000 px"
+    },
+    {
+      "name": "redesign [balanced-125] speed: a dozen real pages open",
+      "ok": true,
+      "detail": "20 tabs (6 awake): Atlas 139 MB, engine 748 MB; switching between them: median 14 ms, worst 33 ms of UI work"
+    },
+    {
+      "name": "redesign [balanced-125] tabs: open 12 and close them, round 1",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +8"
+    },
+    {
+      "name": "redesign [balanced-125] tabs: open 12 and close them, round 2",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [balanced-125] tabs: open 12 and close them, round 3",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [balanced-125] tabs: closed tabs release their page processes",
+      "ok": true,
+      "detail": "21 page processes before the rounds, 9 after"
+    },
+    {
+      "name": "redesign [balanced-125] tabs: Atlas memory returns after 36 tabs opened and closed",
+      "ok": true,
+      "detail": "137 MB before, 139 MB after (+2 MB)"
+    },
+    {
+      "name": "redesign [balanced-125] tabs: closing every tab leaves an empty, clean window",
+      "ok": true,
+      "detail": "closed 11; left 0 tab(s), 0 session row(s), active none"
+    },
+    {
+      "name": "redesign [balanced-125] split: closing the active pane keeps the other page",
+      "ok": true,
+      "detail": "split before: yes; after: split off, active the other page"
+    },
+    {
+      "name": "redesign [balanced-125] split: closing a background pane keeps the focused page",
+      "ok": true,
+      "detail": "split off, active unchanged"
+    },
+    {
+      "name": "redesign [balanced-125] session: restore brings back exactly the saved tabs, once",
+      "ok": true,
+      "detail": "saved 3, restored 3, duplicates 0, active the same tab"
+    },
+    {
+      "name": "redesign [balanced-125] navigation: 12 loads then Back",
+      "ok": true,
+      "detail": "12 loads in 3088 ms, Back available (tab311.html)"
+    },
+    {
+      "name": "redesign [balanced-125] tabs: reopen closed tab",
+      "ok": true,
+      "detail": "reopened tab400.html"
+    },
+    {
+      "name": "redesign [balanced-125] bookmarks: the star adds the page",
+      "ok": true,
+      "detail": "star off -> on, saved yes"
+    },
+    {
+      "name": "redesign [balanced-125] bookmarks: the popover opens and lists it",
+      "ok": true,
+      "detail": "open, 1 bookmark(s) listed"
+    },
+    {
+      "name": "redesign [balanced-125] bookmarks: Ctrl+K finds it",
+      "ok": true,
+      "detail": "1 match(es)"
+    },
+    {
+      "name": "redesign [balanced-125] bookmarks: New Tab row follows the setting",
+      "ok": true,
+      "detail": "shown when on: yes, hidden when off: yes"
+    },
+    {
+      "name": "redesign [balanced-125] bookmarks: removing it clears the star",
+      "ok": true,
+      "detail": "star off"
+    },
+    {
+      "name": "redesign [balanced-125] record performance: one readable file with loads, switches, graphics, no addresses",
+      "ok": true,
+      "detail": "Atlas 0.7.0 performance recording, 2026-12-31T11:19:52\r | \r | COMPUTER\r |   Processor: AMD EPYC 9V45 96-Core Processor, 4 threads\r |   Memory: 16.0 GB, 13.0 GB free (19% in use)\r |   Graphics for pages: software, no graphics acceleration (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver))\r |   Window 1400 x 880 at 1.25x scale, Atlas Balanced mode\r | \r | ATLAS\r |   Launch: window ready 88 ms after Atlas started\r |   Memory: Atlas 134 MB, pages 80 MB, engine 214 MB, 16 engine processes, 2 tabs open\r |   Extensions on: none\r | \r | PAGE LOADS (1)\r |   15 ms until loaded (page drawn after 0 ms, load event at 26 ms)\r | \r | TAB SWITCHES (2)\r |   Atlas ready again after 26 ms typically, 26 ms at worst\r | \r | WHAT YOU DID (Atlas's own work: scrolling, typing, resizing, clicking, idle)\r |   all: UI thread busy 1% of 5999 ms; longest 23.1 ms, p95 4.0 ms; 1 frame(s) over 16.7 ms, 0 over 50 ms; 28"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: maximised",
+      "ok": true,
+      "detail": "width 819, address bar 399 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: 1600 px",
+      "ok": true,
+      "detail": "width 835, address bar 415 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: 1280 px",
+      "ok": true,
+      "detail": "width 1280, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: 860 px",
+      "ok": true,
+      "detail": "width 860, address bar 440 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: 760 px",
+      "ok": true,
+      "detail": "width 760, address bar 340 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar: ⋮ menu lists what doesn't fit",
+      "ok": true,
+      "detail": "menu: Downloads, Zen Mode, RAM 426 MB (3%), Bookmarks, Site Boosts, History, Library, More tools"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: compact sidebar 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: hidden sidebar 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: tabs on top 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: Zen 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits: after Zen 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-125] media: a playing tab gets a session",
+      "ok": true,
+      "detail": "\"Atlas Test Track A\" on  after 200 ms"
+    },
+    {
+      "name": "redesign [balanced-125] media: two playing tabs are two sessions",
+      "ok": true,
+      "detail": "2 sessions"
+    },
+    {
+      "name": "redesign [balanced-125] media: toolbar button shown",
+      "ok": true,
+      "detail": "Playing: Atlas Test Track B"
+    },
+    {
+      "name": "redesign [balanced-125] toolbar fits with the media button",
+      "ok": true,
+      "detail": "width 1280"
+    },
+    {
+      "name": "redesign [balanced-125] media: switching tabs keeps playback",
+      "ok": true,
+      "detail": "A playing, B playing"
+    },
+    {
+      "name": "redesign [balanced-125] media: popover opens inside the window",
+      "ok": true,
+      "detail": "card 751,-10 340x379 in window -111,-50 1280x800"
+    },
+    {
+      "name": "redesign [balanced-125] media: pause from the controller",
+      "ok": true,
+      "detail": "paused"
+    },
+    {
+      "name": "redesign [balanced-125] media: resume from the controller",
+      "ok": true,
+      "detail": "playing"
+    },
+    {
+      "name": "redesign [balanced-125] media: next track reaches the right tab",
+      "ok": true,
+      "detail": "next A"
+    },
+    {
+      "name": "redesign [balanced-125] media: closing the playing tab updates the controller",
+      "ok": true,
+      "detail": "1 session(s) left"
+    },
+    {
+      "name": "redesign [balanced-125] media: button goes away with the last session",
+      "ok": true,
+      "detail": "no sessions"
+    },
+    {
+      "name": "redesign [balanced-125] resource sampling (Atlas vs engine)",
+      "ok": true,
+      "detail": "atlas 135 MB, engine 168 MB, cpu 1.4%, avail 13373/16378 MB, tabs 2/3 awake"
+    },
+    {
+      "name": "redesign [balanced-125] exits cleanly",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "name": "redesign [balanced-150] edition",
+      "ok": true,
+      "detail": "balanced"
+    },
+    {
+      "name": "redesign [balanced-150] database schema",
+      "ok": true,
+      "detail": "v4 -> v4 (latest 4) "
+    },
+    {
+      "name": "redesign [balanced-150] shared data folder",
+      "ok": true,
+      "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Atlas"
+    },
+    {
+      "name": "redesign [balanced-150] startup to first window",
+      "ok": true,
+      "detail": "191 ms from process creation to the window shown"
+    },
+    {
+      "name": "redesign [balanced-150] navigation renders a page",
+      "ok": true,
+      "detail": "after 250 ms"
+    },
+    {
+      "name": "redesign [balanced-150] page: edge is never unpainted black",
+      "ok": true,
+      "detail": "9 edge pixels on screen, black at: none"
+    },
+    {
+      "name": "redesign [balanced-150] browser: no cut or hidden text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [balanced-150] notice: text never cut by the title or the buttons",
+      "ok": true,
+      "detail": "1280x800: fits | 900x640: fits | 640x520: fits | 480x420: fits"
+    },
+    {
+      "name": "redesign [balanced-150] split: no cut or hidden text (New Tab hint included)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [balanced-150] split view opens",
+      "ok": true,
+      "detail": "Atlas smoke page"
+    },
+    {
+      "name": "redesign [balanced-150] split: active pane outline is whole and in the accent",
+      "ok": true,
+      "detail": "0 of 183 on-screen edge points off-accent, pane 310x477"
+    },
+    {
+      "name": "redesign [balanced-150] split: outline follows the other pane",
+      "ok": true,
+      "detail": "0 of 165 on-screen edge points off-accent, pane 199x477"
+    },
+    {
+      "name": "redesign [balanced-150] split: outline whole in dark",
+      "ok": true,
+      "detail": "0 of 165 on-screen edge points off-accent, pane 199x477"
+    },
+    {
+      "name": "redesign [balanced-150] settings: no cut or hidden text on any page (2 sizes)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "redesign [balanced-150] font: interface text is MiSans when the build carries it",
+      "ok": true,
+      "detail": "MiSans | MiSans styles: Bold,Medium,Regular,Semibold | families: MiSans,MiSans Medium,MiSans Semibold"
+    },
+    {
+      "name": "redesign [balanced-150] settings window builds (all pages)",
+      "ok": true,
+      "detail": "mode + appearance shown"
+    },
+    {
+      "name": "redesign [balanced-150] library window opens",
+      "ok": true,
+      "detail": "downloads page"
+    },
+    {
+      "name": "redesign [balanced-150] setup flow renders every page",
+      "ok": true,
+      "detail": "6 pages"
+    },
+    {
+      "name": "redesign [balanced-150] performance: startup phases",
+      "ok": true,
+      "detail": "from process creation: lock acquired +123 ms, engine ready +0 ms, database open +0 ms, data loaded +15 ms, window built +37 ms; total to window built 175 ms"
+    },
+    {
+      "name": "redesign [balanced-150] performance: native windows",
+      "ok": true,
+      "detail": "6 child windows under the main window (4 of 297 Qt widgets native)"
+    },
+    {
+      "name": "redesign [balanced-150] performance: idle wake-ups (window active)",
+      "ok": true,
+      "detail": "2.3 timer wake-ups/s; top: QWidgetLineControl in sb::Omnibox 1.9/s, QTimer 0.2/s, QObject 0.1/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s"
+    },
+    {
+      "name": "redesign [balanced-150] performance: idle CPU (window active)",
+      "ok": true,
+      "detail": "Atlas 0.0%, WebView2 0.0% of one core"
+    },
+    {
+      "name": "redesign [balanced-150] performance: background processes",
+      "ok": true,
+      "detail": "6 WebView2 processes (1 GPU, 1 browser, 2 renderer, 2 utility) for 2 open tab(s), 1 awake; Atlas 111 MB, pages 35 MB, engine 64 MB"
+    },
+    {
+      "name": "redesign [balanced-150] performance: idle wake-ups (minimised)",
+      "ok": true,
+      "detail": "0.5 timer wake-ups/s; top: QPMCache 0.1/s, QObject 0.1/s, QSingleShotTimer in QWindowsGuiEventDispatcher 0.1/s, QTimer 0.1/s; Atlas 0.0%, WebView2 0.0% of one core"
+    },
+    {
+      "name": "redesign [balanced-150] performance: five pages loading at once",
+      "ok": true,
+      "detail": "5/5 loaded in 224 ms; Atlas 6.9%, WebView2 236.1% of one core"
+    },
+    {
+      "name": "redesign [balanced-150] feel: window resize, 120 frames",
+      "ok": true,
+      "detail": "frame gap p50 16.0 ms, p95 16.1 ms, worst 16.6 ms; 0 of 120 late; UI thread busy 54% of 1937 ms; longest 15.3 ms, p95 10.1 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 4650 paints, 614 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 284 ms, QWidgetWindow#sb::BrowserTabClassWindow / 206 124 ms, sb::MainWindow#Main / 77 120 ms, QStackedWidget / 14 31 ms, sb::WebView / 14 31 ms"
+    },
+    {
+      "name": "redesign [balanced-150] feel: sidebar drag, 120 frames",
+      "ok": true,
+      "detail": "frame gap p50 16.0 ms, p95 16.2 ms, worst 16.6 ms; 0 of 120 late; UI thread busy 36% of 1937 ms; longest 9.5 ms, p95 8.8 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 2080 paints, 478 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 272 ms, QStackedWidget / 14 65 ms, QWidget#ContentFrame / 12 40 ms, sb::MainWindow#Main / 77 37 ms, sb::WebView / 14 32 ms"
+    },
+    {
+      "name": "redesign [balanced-150] feel: sidebar hide and show (Ctrl+S)",
+      "ok": true,
+      "detail": "no frames; UI thread busy 18% of 905 ms; longest 13.1 ms, p95 9.8 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 397 paints, 103 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 57 ms, QStackedWidget / 14 15 ms, QWidget#ContentFrame / 12 11 ms, sb::MainWindow#Main / 77 10 ms, sb::BrowserTab / 14 9 ms"
+    },
+    {
+      "name": "redesign [balanced-150] feel: inside one tab switch (ms, average of 24)",
+      "ok": true,
+      "detail": "address bar 0.1, focus 2.5, hide previous 0.0, rest 0.0, show page 1.4, stack 4.4, star and badges 0.4, video check 0.0, window title 0.0"
+    },
+    {
+      "name": "redesign [balanced-150] feel: switching tabs, 24 times",
+      "ok": true,
+      "detail": "frame gap p50 120.0 ms, p95 120.5 ms, worst 120.9 ms; 0 of 24 late; UI thread busy 17% of 3001 ms; longest 34.3 ms, p95 28.9 ms; 13 frame(s) over 16.7 ms, 0 over 50 ms; 853 paints, 205 ms painting (most in sb::MainWindow); top: QTimer / 1 157 ms, sb::MainWindow#Main / 12 78 ms, sb::WebView / 18 56 ms, sb::MainWindow#Main / 77 28 ms, QWidgetWindow#sb::WebViewClassWindow / 206 5 ms"
+    },
+    {
+      "name": "redesign [balanced-150] feel: switching Spaces, 6 times",
+      "ok": true,
+      "detail": "frame gap p50 300.1 ms, p95 300.4 ms, worst 300.4 ms; 0 of 6 late; UI thread busy 7% of 2104 ms; longest 25.1 ms, p95 20.0 ms; 6 frame(s) over 16.7 ms, 0 over 50 ms; 220 paints, 28 ms painting (most in sb::MainWindow); top: QTimer / 1 52 ms, sb::MainWindow#Main / 12 9 ms, sb::MainWindow#Main / 77 4 ms, QWidget#ContentFrame / 12 2 ms, QWidget#qt_scrollarea_viewport / 12 1 ms"
+    },
+    {
+      "name": "redesign [balanced-150] feel: Ctrl+K open and close, 5 times",
+      "ok": true,
+      "detail": "frame gap p50 250.1 ms, p95 250.7 ms, worst 250.7 ms; 0 of 10 late; UI thread busy 7% of 2751 ms; longest 37.9 ms, p95 37.9 ms; 5 frame(s) over 16.7 ms, 0 over 50 ms; 490 paints, 144 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 31 ms, sb::CommandPalette / 12 28 ms, QTimer / 1 24 ms, QWidgetWindow#sb::ScrimClassWindow / 206 10 ms, sb::MainWindow#Main / 77 9 ms"
+    },
+    {
+      "name": "redesign [balanced-150] feel: typing 24 characters in Ctrl+K",
+      "ok": true,
+      "detail": "frame gap p50 45.0 ms, p95 45.7 ms, worst 55.1 ms; 0 of 24 late; UI thread busy 11% of 1122 ms; longest 57.0 ms, p95 24.7 ms; 2 frame(s) over 16.7 ms, 1 over 50 ms; 180 paints, 47 ms painting (most in sb::CommandPalette); top: QLineEdit#Omnibox / 6 59 ms, sb::CommandPalette / 12 14 ms, QSingleShotTimer / 1 3 ms, sb::MainWindow#Main / 12 3 ms, QWidgetWindow#sb::CommandPaletteClassWindow / 206 2 ms"
+    },
+    {
+      "name": "redesign [balanced-150] feel: bookmarks popover open and close, 4 times",
+      "ok": true,
+      "detail": "frame gap p50 300.1 ms, p95 300.7 ms, worst 300.7 ms; 0 of 8 late; UI thread busy 2% of 2701 ms; longest 10.2 ms, p95 10.2 ms; 0 frame(s) over 16.7 ms, 0 over 50 ms; 107 paints, 21 ms painting (most in sb::BookmarksPopover); top: QTimer / 1 14 ms, sb::BookmarksPopover / 12 10 ms"
+    },
+    {
+      "name": "redesign [balanced-150] feel: whole run",
+      "ok": true,
+      "detail": "UI thread busy 15% of 20465 ms; longest 57.0 ms, p95 15.8 ms; 28 frame(s) over 16.7 ms, 1 over 50 ms; 9122 paints, 1680 ms painting (most in sb::MainWindow); top: sb::MainWindow#Main / 12 741 ms, QTimer / 1 257 ms, sb::MainWindow#Main / 77 210 ms, QWidgetWindow#sb::BrowserTabClassWindow / 206 129 ms, QStackedWidget / 14 111 ms"
+    },
+    {
+      "name": "redesign [balanced-150] updates: never offers this build or an older one",
+      "ok": true,
+      "detail": "this build 0.7.0; up to date"
+    },
+    {
+      "name": "redesign [balanced-150] speed: open a New Tab",
+      "ok": true,
+      "detail": "median 4.9 ms to create, 18 ms to its first paint (5 tries; worst 21 ms)"
+    },
+    {
+      "name": "redesign [balanced-150] speed: open en.wikipedia.org",
+      "ok": true,
+      "detail": "Atlas's part 23 ms; engine: first paint 127 ms, loaded 260 ms"
+    },
+    {
+      "name": "redesign [balanced-150] speed: open www.bbc.com",
+      "ok": true,
+      "detail": "no real page on the test machine's network (consent or error page)"
+    },
+    {
+      "name": "redesign [balanced-150] speed: open www.youtube.com",
+      "ok": true,
+      "detail": "no real page on the test machine's network (consent or error page)"
+    },
+    {
+      "name": "redesign [balanced-150] speed: scrolling a long page (in the page, 150 frames)",
+      "ok": true,
+      "detail": "frame p50 16 ms, p95 16 ms, worst 16 ms; 0 of 149 frames over 25 ms; scrolled to 2000 px"
+    },
+    {
+      "name": "redesign [balanced-150] speed: a dozen real pages open",
+      "ok": true,
+      "detail": "20 tabs (6 awake): Atlas 146 MB, engine 770 MB; switching between them: median 13 ms, worst 28 ms of UI work"
+    },
+    {
+      "name": "redesign [balanced-150] tabs: open 12 and close them, round 1",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +8"
+    },
+    {
+      "name": "redesign [balanced-150] tabs: open 12 and close them, round 2",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [balanced-150] tabs: open 12 and close them, round 3",
+      "ok": true,
+      "detail": "23 open -> 12 closed (repeat closes ignored); tabs 11 (start 11), pages 12 (start 12), live tab objects 11 (start 11), recently-closed list +0"
+    },
+    {
+      "name": "redesign [balanced-150] tabs: closed tabs release their page processes",
+      "ok": true,
+      "detail": "21 page processes before the rounds, 9 after"
+    },
+    {
+      "name": "redesign [balanced-150] tabs: Atlas memory returns after 36 tabs opened and closed",
+      "ok": true,
+      "detail": "146 MB before, 148 MB after (+2 MB)"
+    },
+    {
+      "name": "redesign [balanced-150] tabs: closing every tab leaves an empty, clean window",
+      "ok": true,
+      "detail": "closed 11; left 0 tab(s), 0 session row(s), active none"
+    },
+    {
+      "name": "redesign [balanced-150] split: closing the active pane keeps the other page",
+      "ok": true,
+      "detail": "split before: yes; after: split off, active the other page"
+    },
+    {
+      "name": "redesign [balanced-150] split: closing a background pane keeps the focused page",
+      "ok": true,
+      "detail": "split off, active unchanged"
+    },
+    {
+      "name": "redesign [balanced-150] session: restore brings back exactly the saved tabs, once",
+      "ok": true,
+      "detail": "saved 3, restored 3, duplicates 0, active the same tab"
+    },
+    {
+      "name": "redesign [balanced-150] navigation: 12 loads then Back",
+      "ok": true,
+      "detail": "12 loads in 3097 ms, Back available (tab311.html)"
+    },
+    {
+      "name": "redesign [balanced-150] tabs: reopen closed tab",
+      "ok": true,
+      "detail": "reopened tab400.html"
+    },
+    {
+      "name": "redesign [balanced-150] bookmarks: the star adds the page",
+      "ok": true,
+      "detail": "star off -> on, saved yes"
+    },
+    {
+      "name": "redesign [balanced-150] bookmarks: the popover opens and lists it",
+      "ok": true,
+      "detail": "open, 1 bookmark(s) listed"
+    },
+    {
+      "name": "redesign [balanced-150] bookmarks: Ctrl+K finds it",
+      "ok": true,
+      "detail": "1 match(es)"
+    },
+    {
+      "name": "redesign [balanced-150] bookmarks: New Tab row follows the setting",
+      "ok": true,
+      "detail": "shown when on: yes, hidden when off: yes"
+    },
+    {
+      "name": "redesign [balanced-150] bookmarks: removing it clears the star",
+      "ok": true,
+      "detail": "star off"
+    },
+    {
+      "name": "redesign [balanced-150] record performance: one readable file with loads, switches, graphics, no addresses",
+      "ok": true,
+      "detail": "Atlas 0.7.0 performance recording, 2026-12-31T11:21:40\r | \r | COMPUTER\r |   Processor: AMD EPYC 9V45 96-Core Processor, 4 threads\r |   Memory: 16.0 GB, 13.0 GB free (18% in use)\r |   Graphics for pages: software, no graphics acceleration (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver))\r |   Window 1400 x 880 at 1.5x scale, Atlas Balanced mode\r | \r | ATLAS\r |   Launch: window ready 175 ms after Atlas started\r |   Memory: Atlas 143 MB, pages 80 MB, engine 217 MB, 16 engine processes, 2 tabs open\r |   Extensions on: none\r | \r | PAGE LOADS (1)\r |   17 ms until loaded (page drawn after 0 ms, load event at 31 ms)\r | \r | TAB SWITCHES (2)\r |   Atlas ready again after 28 ms typically, 28 ms at worst\r | \r | WHAT YOU DID (Atlas's own work: scrolling, typing, resizing, clicking, idle)\r |   all: UI thread busy 1% of 6010 ms; longest 27.6 ms, p95 5.1 ms; 1 frame(s) over 16.7 ms, 0 over 50 ms; 28"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: maximised",
+      "ok": true,
+      "detail": "width 760, address bar 340 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: 1600 px",
+      "ok": true,
+      "detail": "width 760, address bar 340 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: 1280 px",
+      "ok": true,
+      "detail": "width 1280, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: 860 px",
+      "ok": true,
+      "detail": "width 860, address bar 440 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: 760 px",
+      "ok": true,
+      "detail": "width 760, address bar 340 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar: ⋮ menu lists what doesn't fit",
+      "ok": true,
+      "detail": "menu: Downloads, Zen Mode, RAM 438 MB (3%), Bookmarks, Site Boosts, History, Library, More tools"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: compact sidebar 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: hidden sidebar 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: tabs on top 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: Zen 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits: after Zen 1024 px",
+      "ok": true,
+      "detail": "width 1024, address bar 480 px, in More: nothing"
+    },
+    {
+      "name": "redesign [balanced-150] media: a playing tab gets a session",
+      "ok": true,
+      "detail": "\"Atlas Test Track A\" on  after 200 ms"
+    },
+    {
+      "name": "redesign [balanced-150] media: two playing tabs are two sessions",
+      "ok": true,
+      "detail": "2 sessions"
+    },
+    {
+      "name": "redesign [balanced-150] media: toolbar button shown",
+      "ok": true,
+      "detail": "Playing: Atlas Test Track B"
+    },
+    {
+      "name": "redesign [balanced-150] toolbar fits with the media button",
+      "ok": true,
+      "detail": "width 1280"
+    },
+    {
+      "name": "redesign [balanced-150] media: switching tabs keeps playback",
+      "ok": true,
+      "detail": "A playing, B playing"
+    },
+    {
+      "name": "redesign [balanced-150] media: popover opens inside the window",
+      "ok": true,
+      "detail": "card 683,-58 340x377 in window -179,-98 1280x800"
+    },
+    {
+      "name": "redesign [balanced-150] media: pause from the controller",
+      "ok": true,
+      "detail": "paused"
+    },
+    {
+      "name": "redesign [balanced-150] media: resume from the controller",
+      "ok": true,
+      "detail": "playing"
+    },
+    {
+      "name": "redesign [balanced-150] media: next track reaches the right tab",
+      "ok": true,
+      "detail": "next A"
+    },
+    {
+      "name": "redesign [balanced-150] media: closing the playing tab updates the controller",
+      "ok": true,
+      "detail": "1 session(s) left"
+    },
+    {
+      "name": "redesign [balanced-150] media: button goes away with the last session",
+      "ok": true,
+      "detail": "no sessions"
+    },
+    {
+      "name": "redesign [balanced-150] resource sampling (Atlas vs engine)",
+      "ok": true,
+      "detail": "atlas 144 MB, engine 174 MB, cpu 2.0%, avail 13329/16378 MB, tabs 2/3 awake"
+    },
+    {
+      "name": "redesign [balanced-150] exits cleanly",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "name": "classic Atlas.exe opens the migrated data folder",
+      "ok": true,
+      "detail": "window=True exited=False"
+    },
+    {
+      "name": "launch order classic -> redesign: redesign refuses",
+      "ok": true,
+      "detail": "exited=True code=3"
+    },
+    {
+      "name": "launch order classic -> redesign: classic keeps running",
+      "ok": true,
+      "detail": "classic exited=False"
+    },
+    {
+      "name": "classic closes on request",
+      "ok": true,
+      "detail": "exit 0"
+    },
+    {
+      "name": "launch order redesign -> classic: classic refuses",
+      "ok": true,
+      "detail": "classic exited with 0"
+    },
+    {
+      "name": "launch order redesign -> classic: redesign keeps running",
+      "ok": true,
+      "detail": "redesign window=True exited=False"
+    },
+    {
+      "name": "shared data folder",
+      "ok": true,
+      "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Atlas (backups: 1)"
+    }
+  ],
+  "failed": 0
+}
