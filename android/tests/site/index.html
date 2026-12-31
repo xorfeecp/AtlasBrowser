@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Atlas test page</title>
+<style>body{font:18px sans-serif;margin:20px}a,button,input{font-size:18px;display:block;margin:14px 0;padding:8px}</style>
+<h1>Atlas test page</h1>
+<a href="long.html">Long page</a>
+<a href="file.bin" download="report.bin">File link</a>
+<button onclick="var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['hello blob'],{type:'text/plain'}));a.download='x.txt';document.body.append(a);a.click()">Blob link</button>
+<button onclick="window.p=window.open('popup.html')">Popup link</button>
+<button onclick="document.getElementById('fs').requestFullscreen()">Fullscreen</button>
+<input type=file id=f onchange="document.getElementById('o').textContent='picked '+this.files[0].name+' '+this.files[0].size">
+<p id=o>nothing picked</p><p id=ads>ads: waiting</p>
+<div id=fs style="background:#2F6BFF;color:#fff;padding:20px">Fullscreen box</div>
+<a href="tel:112233">Phone link</a>
+<script src="https://www.google-analytics.com/analytics.js" onload="ads.textContent='ads: '+(window.ga?'LOADED':'blocked')" onerror="ads.textContent='ads: failed'"></script>
+<script>setTimeout(function(){window.open('popup.html')},1500)</script>

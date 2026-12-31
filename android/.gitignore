@@ -1,0 +1,11 @@
+/.gradle/
+build/
+/app/src/main/assets/fonts/
+local.properties
+*.apk
+*.p12
+*.jks
+*.keystore
+
+/tests/out/
+/tests/site/file.bin

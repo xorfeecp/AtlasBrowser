@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' version '8.9.2' }
+
+// Raise both for every build that is handed out: Android refuses to install a lower code over a higher one.
+def code = (findProperty('code') ?: 1) as int
+
+android {
+    namespace 'uz.atlas.browser'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'uz.atlas.browser'
+        minSdk 30
+        targetSdk 32 // the last level where WebSettings.setForceDark works without a library
+        versionCode code
+        versionName '0.1.0'
+    }
+    buildTypes {
+        // Left unsigned: this repo is public, so the lasting key stays outside it (see README).
+        release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    androidResources { noCompress 'ttf' } // read straight from the file instead of a copy in memory
+    dependenciesInfo { includeInApk false }
+    lint { disable 'ExpiredTargetSdkVersion', 'OldTargetApi' }
+}
+
+dependencies { testImplementation 'junit:junit:4.13.2' }

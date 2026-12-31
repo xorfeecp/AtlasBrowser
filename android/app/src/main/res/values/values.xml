@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Atlas</string>
+    <color name="brand">#4F46E5</color>
+    <color name="window">#EDF1F6</color>
+    <style name="App" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/window</item>
+        <item name="android:colorAccent">#2F6BFF</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31" xmlns:tools="http://schemas.android.com/tools">@color/window</item>
+    </style>
+</resources>
