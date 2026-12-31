@@ -250,9 +250,9 @@ public final class Main extends Activity {
         label = oneLine(text(this, "", 16, 1, ink));
         pill.addView(label, lp(0, H, 1));
         reload = button(this, R.drawable.ic_refresh, "Reload", () -> {
-            if (cur.web == null) show(cur);
+            if (cur.web == null || cur.error != null) retry();
             else if (loading) cur.web.stopLoading();
-            else { cur.error = null; cur.web.reload(); }
+            else cur.web.reload();
         });
         pill.addView(reload, lp(dp(44), dp(44), 0));
         pill.setContentDescription("Address bar");
@@ -413,6 +413,14 @@ public final class Main extends Activity {
         saveSoon();
         if (t == cur) { cur = null; if (next == null) add(new Tab(null)); else show(next); }
         else count();
+    }
+
+    /** Asks for the address again after an error. */
+    void retry() {
+        if (cur.web == null) { show(cur); return; }
+        cur.error = null;
+        cur.web.loadUrl(cur.url);
+        refresh(cur);
     }
 
     /** The page went somewhere, by itself or because of a tap. */
@@ -871,6 +879,7 @@ public final class Main extends Activity {
             if (customDone != null) customDone.onCustomViewHidden();
             customDone = null;
             c.show(WindowInsets.Type.systemBars());
+            cutout(false);
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
@@ -881,8 +890,16 @@ public final class Main extends Activity {
         decor.addView(v, fl(W, W, 0));
         c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         c.hide(WindowInsets.Type.systemBars());
+        cutout(true);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /** Full screen also uses the strip beside the front camera. */
+    private void cutout(boolean on) {
+        android.view.WindowManager.LayoutParams p = getWindow().getAttributes();
+        p.layoutInDisplayCutoutMode = on ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+        getWindow().setAttributes(p);
     }
 
     boolean pickFiles(ValueCallback<Uri[]> done, WebChromeClient.FileChooserParams p) {

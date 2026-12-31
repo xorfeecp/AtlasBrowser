@@ -64,6 +64,7 @@ def key(k): sh(f'input keyevent {k}'); time.sleep(0.6)
 def back(): key('BACK')
 def go(url):
     n = find('Address bar', exact=True)
+    if not n: back(); n = find('Address bar', exact=True) # the keyboard was up
     if not n: launch(); n = wait('Address bar', exact=True)
     tapxy(*n.mid); time.sleep(1.2)
     typed(url); key('ENTER'); time.sleep(1.5)
@@ -185,7 +186,7 @@ def _():
 
 @check('Full screen, and Back leaves it')
 def _():
-    tap('Fullscreen', exact=True); time.sleep(3); shot('06-fullscreen'); n = find('Got it'); n and tapxy(*n.mid); time.sleep(1); need(not find('Address bar', exact=True), 'bar still there'); back(); time.sleep(2); wait('Address bar', exact=True); wait('File link')
+    tap('Fullscreen', exact=True); time.sleep(3); shot('06-fullscreen'); n = find('Got it'); n and tapxy(*n.mid); time.sleep(1); b = find('Fullscreen box').b; need(b[2] - b[0] > 1200, f'not the whole screen: {b}'); back(); time.sleep(2); wait('Address bar', exact=True); wait('File link')
 
 @check('Long press on a link, open in new tab')
 def _(): hold('Long page'); wait('Open in new tab'); time.sleep(0.4); shot('07-link-light'); tap('Open in new tab'); wait('Section 1'); wait('Tabs, 2 open')
@@ -239,7 +240,7 @@ def bring(file):
 
 @check('Logins come over from a Google password file, and the file can be deleted')
 def _():
-    bring('Google Passwords.csv'); wait('Added 2 logins'); time.sleep(0.6); shot('17-imported-light'); tap('Delete the file'); time.sleep(1); shot('17b-deleted'); numbers['delete'] = sh('logcat -d -s Atlas:* | tail -8'); time.sleep(1)
+    bring('Google Passwords.csv'); wait('Added 2 logins'); time.sleep(0.6); shot('17-imported-light'); tap('Delete the file', exact=True); time.sleep(1); shot('17b-deleted'); numbers['delete'] = sh('logcat -d -s Atlas:* | tail -8'); time.sleep(1)
     left = sh('ls /sdcard/Download'); back(); time.sleep(0.5); back(); need('Google Passwords' not in left, 'file still there: ' + left)
 
 @check('Saved logins are not readable on disk')
@@ -276,19 +277,20 @@ def _(): fresh(); go('no-such-site-atlas.uz'); wait("This site can't be found", 
 
 @check('Offline gets a clear page, and Try again works')
 def _():
-    sh('svc wifi disable; svc data disable'); time.sleep(4); go('example.com/'); wait("You're offline", t=40); shot('23-offline'); sh('svc wifi enable; svc data enable'); 
+    sh('svc wifi disable; svc data disable'); time.sleep(4); go('10.0.2.2:8000/long.html'); wait("You're offline", t=40); shot('23-offline'); sh('svc wifi enable; svc data enable'); 
     for _ in range(20):
-        if '1 received' in sh('ping -c 1 -W 2 example.com'): break
+        if '1 received' in sh('ping -c 1 -W 2 10.0.2.2'): break
         time.sleep(2)
-    time.sleep(3); tap('Try again'); wait('Example Domain', t=60)
+    time.sleep(3); tap('Try again'); wait('Section 1', t=40)
 
 @check('Default browser: Android offers Atlas and links open in it')
 def _():
     menu('Settings'); wait('Dark pages'); sh('input swipe 360 1100 360 600 400'); time.sleep(1); tap('Default browser'); time.sleep(3); shot('24-default')
     n = find('Atlas', [x for x in dump() if x.pkg != PKG], exact=True); need(n, 'not offered'); tapxy(*n.mid); time.sleep(1); shot('24b-default'); tap('Set as default'); time.sleep(3); shot('24c-default'); numbers['browser_role'] = sh('cmd role get-role-holders android.app.role.BROWSER')
-    sh('am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com/'); wait('Example Domain', t=40); need(find('Address bar', exact=True), 'opened somewhere else')
+    sh('am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d http://10.0.2.2:8000/long.html'); wait('Section 1', t=40); need(find('Address bar', exact=True), 'opened somewhere else')
 
 section = 'look'
+def where(): return [n.text for n in dump() if re.match(r'Section \d+$', n.text) and n.b[1] > 160 and n.b[3] - n.b[1] > 20 and n.b[3] < 1300]
 @check('A page whose engine is killed comes back by itself')
 def _():
     go('10.0.2.2:8000/long.html'); wait('Section 1'); p = sh("ps -A -o PID,NAME | grep sandboxed_process | head -3"); sh("for p in $(ps -A -o PID,NAME | grep -E 'webview.*sandboxed|sandboxed_process' | awk '{print $1}'); do su 0 kill -9 $p; done"); time.sleep(4); wait('Section 1', t=40); need(find('Address bar', exact=True), 'Atlas went down with it: ' + p)
@@ -299,9 +301,9 @@ def _(): key('HOME'); time.sleep(3); n = sh(f'ps -A | grep {PKG}'); sh(f'su 0 ki
 @check('Low memory: the page is given back, and returns where it was')
 def _():
     sh('input swipe 360 1250 360 350 120'); time.sleep(1); sh('input swipe 360 1250 360 350 120'); time.sleep(2)
-    seen = [n.text for n in dump() if n.text.startswith('Section')][:3]; key('HOME'); time.sleep(4)
+    seen = where(); key('HOME'); time.sleep(4)
     before = pss(PKG + '|webview'); sh(f'am send-trim-memory {PKG} MODERATE'); time.sleep(4); after = pss(PKG + '|webview'); numbers['background_mb'] = {'just left': before, 'when Android asks for memory': after}
-    launch(); time.sleep(3); now = [n.text for n in dump() if n.text.startswith('Section')]; need(set(seen) & set(now), f'was at {seen}, now at {now[:5]}')
+    launch(); wait('Section'); time.sleep(3); now = where(); need(seen and seen == now, f'was at {seen}, now at {now}')
 
 @check('Dark theme on every screen')
 def _():

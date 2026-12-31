@@ -3,7 +3,7 @@
 <h1>Atlas test page</h1>
 <a href="long.html">Long page</a>
 <a href="file.bin" download="report.bin">File link</a>
-<button onclick="o.textContent='blob tapped';var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['hello blob'],{type:'text/plain'}));a.download='x.txt';document.body.append(a);a.click()">Blob link</button>
+<button onclick="o.textContent='blob tapped';var a=document.createElement('a');a.href=window.URL.createObjectURL(new Blob(['hello blob'],{type:'text/plain'}));a.download='x.txt';document.body.append(a);a.click()">Blob link</button>
 <a id=ba download="made.txt">Made link</a><script>ba.href=URL.createObjectURL(new Blob(['hello made'],{type:'text/plain'}))</script>
 <button onclick="window.p=window.open('popup.html')">Popup link</button>
 <button onclick="document.getElementById('fs').requestFullscreen()">Fullscreen</button>

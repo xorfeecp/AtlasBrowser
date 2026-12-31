@@ -124,11 +124,7 @@ final class Panels {
         b.setGravity(Gravity.CENTER);
         l.addView(a, margins(lp(W, H, 0), 0, 20, 0, 8));
         l.addView(b, margins(lp(W, H, 0), 0, 0, 0, 24));
-        l.addView(action(m, "Try again", true, () -> {
-            if (t.web == null) m.show(t);
-            else if (t.web.getUrl() != null) t.web.reload();
-            else t.web.loadUrl(t.url);
-        }), lp(H, H, 0));
+        l.addView(action(m, "Try again", true, m::retry), lp(H, H, 0));
         return l;
     }
 
