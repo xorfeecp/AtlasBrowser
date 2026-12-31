@@ -381,10 +381,10 @@ final class Panels {
         LinearLayout l = scroll(m, m.panel("From Google", null));
         l.addView(heading(m, "Saved logins"));
         step(m, l, 1, "Open Chrome on this phone, then its menu, Settings, Google Password Manager.");
-        step(m, l, 2, "Tap the gear, then Export passwords, and save the file on the phone.");
+        step(m, l, 2, "Tap its settings, then Export passwords, and save the file on the phone.");
         step(m, l, 3, "Come back here and choose that file. Atlas encrypts the logins and can then delete the file.");
         l.addView(heading(m, "Bookmarks"));
-        step(m, l, 1, "In Chrome, open Google Takeout, pick only Chrome, and download the export.");
+        step(m, l, 1, "In Chrome, open takeout.google.com, pick only Chrome, and download the export.");
         step(m, l, 2, "Choose the downloaded .zip here. A bookmarks .html file from Chrome on a computer works too.");
         l.addView(action(m, "Choose the file", true, () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");

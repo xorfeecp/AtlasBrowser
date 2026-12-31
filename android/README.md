@@ -11,7 +11,7 @@ libraries, no bundled engine. Android 11 and later.
 ## Building
 
 `.github/workflows/android.yml` builds and tests every push to the `android-app` branch and puts the unsigned `.apk`, the screenshots and
-the measurements on the `android-captures` branch. MiSans Latin is downloaded at build time and never committed, because its licence bars
+the measurements on `android-captures` branches. MiSans Latin is downloaded at build time and never committed, because its licence bars
 handing the files out on their own.
 
 The release key is **not** here. The build is unsigned; it is signed outside the repo with `apksigner`, always with the same key, because

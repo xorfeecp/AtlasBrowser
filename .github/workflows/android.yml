@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 70
     strategy:
       fail-fast: false
-      matrix: { api: [31, 35], part: [walk, measure] }
+      matrix: { api: [31, 35], part: [browse, google, look, measure] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -89,19 +89,21 @@ jobs:
           (cd site && nohup python3 -m http.server 8000 > /tmp/http.log 2>&1 &)
           python3 -u phone.py ${{ matrix.part }} $GITHUB_WORKSPACE/apk/test-1.apk $GITHUB_WORKSPACE/apk/test-2.apk 2>&1 | tee out.log; r=${PIPESTATUS[0]}
           mv out.log out/ ; adb logcat -d -t 3000 > out/logcat.txt; exit $r
-      - uses: actions/upload-artifact@v4
+      - name: Put the pictures and numbers on a branch of their own
         if: always()
-        with: { name: 'phone-${{ matrix.api }}-${{ matrix.part }}', path: android/tests/out }
+        run: |
+          cd android/tests/out && git init -q -b x && git config user.name Claude && git config user.email noreply@anthropic.com
+          echo "$GITHUB_SHA" > commit.txt; git add -A; git commit -q -m "Android ${{ matrix.api }} ${{ matrix.part }}, $GITHUB_SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" x:android-captures-${{ matrix.api }}-${{ matrix.part }}
   publish:
-    needs: [build, phone]
-    if: always() && needs.build.result == 'success'
+    needs: build
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: all }
-      - name: Put the build, pictures and numbers on the android-captures branch
+        with: { name: apk, path: apk }
+      - name: Put the unsigned build on the android-captures branch
         run: |
-          rm -f all/apk/test-*.apk all/phone-*/logcat.txt; cd all && git init -q -b android-captures
+          mkdir all; cp apk/Atlas-unsigned.apk apk/*.txt all/; cd all && git init -q -b android-captures
           git config user.name Claude; git config user.email noreply@anthropic.com
-          echo "$GITHUB_SHA" > commit.txt; git add -A; git commit -q -m "Android build and captures for $GITHUB_SHA"
+          echo "$GITHUB_SHA" > commit.txt; git add -A; git commit -q -m "Android build for $GITHUB_SHA"
           git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" android-captures

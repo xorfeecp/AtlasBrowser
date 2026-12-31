@@ -383,11 +383,15 @@ public final class Main extends Activity {
         awake.removeIf(x -> x.web == null || x == t);
         awake.sort((a, b) -> Long.compare(b.used, a.used));
         for (int i = live - 1; i < awake.size(); i++) awake.get(i).sleep();
+        if (awake.size() >= live) { Store.ui.removeCallbacks(tidy); Store.ui.postDelayed(tidy, 4000); };
         showBar(true);
         travelled = 0;
         progress(t.web == null ? 100 : t.web.getProgress());
         refresh(t);
     }
+
+    /** The engine keeps the memory of a page that was put to sleep until Android reports pressure, so report it once the new page is up. */
+    private final Runnable tidy = () -> getApplication().onTrimMemory(TRIM_MEMORY_RUNNING_CRITICAL);
 
     void close(Tab t) {
         int at = tabs.indexOf(t);

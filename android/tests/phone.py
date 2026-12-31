@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Drives the real Atlas on an emulator and writes screenshots, checks and measurements to ./out.
-usage: phone.py walk|measure <first.apk> <second.apk with a higher version code, same key>"""
+usage: phone.py browse|google|look|measure <first.apk> <second.apk with a higher version code, same key>"""
 import json, os, re, statistics, subprocess, sys, time, traceback, zipfile
 import xml.etree.ElementTree as ET
 
 PKG, SITE = 'uz.atlas.browser', 'http://10.0.2.2:8000/'
 OUT = 'out'
 os.makedirs(OUT, exist_ok=True)
-results, numbers, measuring = [], {}, False
+results, numbers, section = [], {}, 'browse'
 
 def adb(*a, t=90, ok=True):
     r = subprocess.run(['adb', *a], capture_output=True, text=True, timeout=t, errors='replace')
@@ -34,9 +34,10 @@ def find(want, nodes=None, exact=False):
     for n in (nodes if nodes is not None else dump()):
         for s in (n.text, n.desc):
             if s and (s == want if exact else want.lower() in s.lower()) and n.b[3] > n.b[1]: return n
-def wait(want, t=30, exact=False):
-    end = time.time() + t
-    while time.time() < end:
+def wait(want, t=15, exact=False):
+    end, looks = time.time() + t, 0
+    while time.time() < end or looks < 5: # one look can take ten seconds just after the phone has started
+        looks += 1
         n = find(want, exact=exact)
         if n: return n
         time.sleep(0.7)
@@ -48,9 +49,9 @@ def gone(want, t=15):
         time.sleep(0.7)
     raise AssertionError(f'"{want}" is still there')
 def tapxy(x, y): sh(f'input tap {x} {y}')
-def tap(want, t=30, exact=False):
+def tap(want, t=15, exact=False):
     n = wait(want, t, exact); tapxy(*n.mid); time.sleep(0.8); return n
-def hold(want, t=30):
+def hold(want, t=15):
     x, y = wait(want, t).mid; sh(f'input swipe {x} {y} {x} {y} 900'); time.sleep(0.8)
 def typed(s): sh("input text '%s'" % s.replace(' ', '%s').replace('&', '\\&'))
 def key(k): sh(f'input keyevent {k}'); time.sleep(0.6)
@@ -67,7 +68,7 @@ def fresh():
     stop(); launch()
 def check(name):
     def deco(f):
-        if (part == 'measure') != measuring: return f
+        if section not in (part, 'all'): return f
         try:
             f(); results.append((True, name, ''))
         except Exception as e:
@@ -206,6 +207,7 @@ def _():
     menu('Settings'); wait('Dark pages'); time.sleep(0.5); shot('14-settings-light'); sh('input swipe 360 1200 360 200 400'); time.sleep(1); shot('15-settings-end-light'); wait('Atlas 0.'); back()
 
 # made-up logins only
+section = 'google'
 open('/tmp/Google Passwords.csv', 'w').write('name,url,username,password,note\ngithub.com,https://github.com/login,atlas-test,"not,a""real",\napp,android://x==@com.x/,me,zz,\nexample.com,https://example.com/,someone@example.com,made-up,\n')
 marks = '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p><DT><H3>Maths</H3>\n<DL><p>\n' + ''.join(f'<DT><A HREF="https://example.com/{i}" ADD_DATE="1">Example {i} &amp; more</A>\n' for i in range(300)) + '</DL><p></DL><p>'
 with zipfile.ZipFile('/tmp/takeout-test.zip', 'w') as z: z.writestr('Takeout/Chrome/Bookmarks.html', marks); z.writestr('Takeout/Chrome/History.json', '{}')
@@ -267,6 +269,7 @@ def _():
     n = find('Atlas', [x for x in dump() if x.pkg != PKG]); need(n, 'not offered'); tapxy(*n.mid); time.sleep(1); tap('Set as default'); time.sleep(2)
     sh('am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com/'); wait('Example Domain', t=40); need(find('Address bar', exact=True), 'opened somewhere else')
 
+section = 'look'
 @check('A page whose engine is killed comes back by itself')
 def _():
     go('10.0.2.2:8000/long.html'); wait('Section 1'); p = sh("ps -A -o PID,NAME | grep sandboxed_process | head -3"); sh("for p in $(ps -A -o PID,NAME | grep -E 'webview.*sandboxed|sandboxed_process' | awk '{print $1}'); do su 0 kill -9 $p; done"); time.sleep(4); wait('Section 1', t=40); need(find('Address bar', exact=True), 'Atlas went down with it: ' + p)
@@ -294,25 +297,30 @@ def _(): sh('settings put system accelerometer_rotation 0; settings put system u
 @check('Gesture navigation: the bar still clears the bottom edge')
 def _(): sh('cmd overlay enable com.android.internal.systemui.navbar.gestural'); time.sleep(4); b = wait('Address bar', exact=True).b; shot('41-gestures'); need(b[3] <= 1600 - 24, str(b))
 
+section = 'google'
 @check('An update installs over the old version and keeps everything')
 def _():
     sh(f'am start -W -n {PKG}/.Main'); r = adb('install', '-r', second); need('Success' in r, r); launch(); time.sleep(3)
     v = sh(f'dumpsys package {PKG} | grep versionCode'); numbers['updated_to'] = v
     menu('Bookmarks'); wait('Example 1'); back(); menu('Settings'); wait('Dark pages'); sh('input swipe 360 1100 360 300 400'); time.sleep(1); tap('Saved logins'); wait('github.com'); wait('atlas-test'); shot('42-logins-dark'); back(); back()
 
+section = 'all'
 @check('No crash in the log')
 def _():
     log = adb('logcat', '-d', '-b', 'crash'); open(f'{OUT}/crash.txt', 'w').write(log); need(f'Process: {PKG}' not in log, log[log.find(f'Process: {PKG}') - 200:][:1500])
 
 # ---- measurements
-measuring = True
-if part == 'measure': go(SITE); wait('Atlas test page')
+section = 'measure'
+if part == 'measure': time.sleep(20); go(SITE); wait('Atlas test page')
 @check('Start time')
 def _():
     t = []
     tap('Menu', exact=True); h = find('Home', exact=True); tapxy(*h.mid) if h and h.enabled else back(); time.sleep(1); key('HOME'); time.sleep(3)
     for _ in range(9): stop(); time.sleep(1.5); t.append(int(re.search(r'TotalTime: (\d+)', sh(f'am start -W -n {PKG}/.Main'))[1])); time.sleep(1.5)
     numbers['cold_start_ms'] = {'middle': statistics.median(t), 'all': t}
+    t = []
+    for _ in range(5): sh('am force-stop com.android.settings'); time.sleep(1.5); t.append(int(re.search(r'TotalTime: (\d+)', sh('am start -W -a android.settings.SETTINGS'))[1])); time.sleep(1.5)
+    numbers['cold_start_ms']['the phone\'s own Settings, to compare'] = statistics.median(t); launch()
 
 PAGES = ['https://en.wikipedia.org/wiki/Uzbekistan', 'https://github.com/torvalds/linux', 'https://www.bbc.com/news', 'https://kun.uz/en', 'https://stackoverflow.com/questions', 'https://developer.mozilla.org/en-US/docs/Web/CSS']
 def measure(open_page, match):
@@ -336,7 +344,10 @@ def _():
     # a different app id for each link makes Chrome open each in a tab of its own
     n = [0]
     def op(u): n[0] += 1; sh(f'am start -a android.intent.action.VIEW -d {u} --es com.android.browser.application_id t{n[0]} -p com.android.chrome')
-    numbers['memory_chrome'] = measure(op, 'chrome'); shot('51-chrome-memory')
+    numbers['memory_chrome'] = measure(op, 'chrome')
+    t = []
+    for _ in range(5): sh('am force-stop com.android.chrome'); time.sleep(2); t.append(int(re.search(r'TotalTime: (\d+)', sh('am start -W -n com.android.chrome/com.google.android.apps.chrome.Main'))[1])); time.sleep(3)
+    numbers['chrome_cold_start_ms'] = statistics.median(t); shot('51-chrome-memory')
 
 save()
 bad = [r for r in results if not r[0]]
