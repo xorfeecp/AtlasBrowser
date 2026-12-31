@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 70
     strategy:
       fail-fast: false
-      matrix: { api: [31, 35] }
+      matrix: { api: [31, 35], part: [walk, measure] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -66,6 +66,11 @@ jobs:
           export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
           echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
           sdkmanager --install emulator platform-tools "system-images;android-${{ matrix.api }};google_apis;x86_64" > /tmp/sdk.log 2>&1 < /dev/null || { tail -30 /tmp/sdk.log; exit 1; }
+          tail -3 /tmp/sdk.log
+      - name: Boot it
+        run: |
+          set -e
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
           echo no | avdmanager create avd -n p -k "system-images;android-${{ matrix.api }};google_apis;x86_64" -d pixel_4a
           C=$(find $HOME -name config.ini -path '*p.avd*' | head -1)
           printf 'hw.ramSize=3072\nhw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=320\nhw.keyboard=no\ndisk.dataPartition.size=6G\nskin.name=720x1600\nshowDeviceFrame=no\n' >> "$C"
@@ -77,11 +82,11 @@ jobs:
           cd android/tests
           head -c 300000 /dev/urandom > site/file.bin
           (cd site && nohup python3 -m http.server 8000 > /tmp/http.log 2>&1 &)
-          python3 -u phone.py $GITHUB_WORKSPACE/apk/test-1.apk $GITHUB_WORKSPACE/apk/test-2.apk 2>&1 | tee out.log; r=${PIPESTATUS[0]}
+          python3 -u phone.py ${{ matrix.part }} $GITHUB_WORKSPACE/apk/test-1.apk $GITHUB_WORKSPACE/apk/test-2.apk 2>&1 | tee out.log; r=${PIPESTATUS[0]}
           mv out.log out/ ; adb logcat -d -t 3000 > out/logcat.txt; exit $r
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'phone-${{ matrix.api }}', path: android/tests/out }
+        with: { name: 'phone-${{ matrix.api }}-${{ matrix.part }}', path: android/tests/out }
   publish:
     needs: [build, phone]
     if: always() && needs.build.result == 'success'

@@ -110,6 +110,8 @@ public final class Main extends Activity {
         else if (Intent.ACTION_WEB_SEARCH.equals(i.getAction())) url = resolve(String.valueOf(i.getStringExtra("query")));
         if (url == null || !URLUtil.isNetworkUrl(url)) return false;
         clearTop();
+        tabs.removeIf(x -> x.url == null);
+        if (!tabs.contains(cur)) cur = null;
         Tab t = new Tab(url);
         t.external = true;
         add(t);
@@ -279,7 +281,7 @@ public final class Main extends Activity {
         tabsButton.addView(count, fl(dp(22), dp(22), Gravity.CENTER));
         tabsButton.setBackground(press(null, 24));
         tabsButton.setOnClickListener(v -> tabSheet());
-        tabsButton.setOnLongClickListener(v -> { add(new Tab(null)); return true; });
+        tabsButton.setOnLongClickListener(v -> { newTab(); return true; });
         b.addView(tabsButton, lp(dp(48), dp(48), 0));
         b.addView(button(this, R.drawable.ic_more_vertical, "Menu", this::menu));
         return b;
@@ -341,6 +343,12 @@ public final class Main extends Activity {
         int at = tabs.indexOf(cur);
         tabs.add(t.opener != null || t.external ? at + 1 : tabs.size(), t);
         show(t);
+    }
+
+    /** A home screen that is already open serves as the new tab. */
+    private void newTab() {
+        for (Tab t : tabs) if (t.url == null) { show(t); return; }
+        add(new Tab(null));
     }
 
     void open(String url, boolean newTab) {
@@ -640,7 +648,7 @@ public final class Main extends Activity {
         rule.setBackgroundColor(line);
         s.body.addView(rule, lp(W, 1, 0));
         LinearLayout rows = column(this);
-        rows.addView(new Row(this, R.drawable.ic_add, "New tab", null, null).tap(s.then(() -> add(new Tab(null)))));
+        rows.addView(new Row(this, R.drawable.ic_add, "New tab", null, null).tap(s.then(this::newTab)));
         rows.addView(new Row(this, R.drawable.ic_bookmark, "Bookmarks", null, null).tap(s.then(() -> Panels.library(this, 0))));
         rows.addView(new Row(this, R.drawable.ic_history, "History", null, null).tap(s.then(() -> Panels.library(this, 1))));
         rows.addView(new Row(this, R.drawable.ic_download, "Downloads", null, null).tap(s.then(() -> Panels.library(this, 2))));
@@ -695,7 +703,7 @@ public final class Main extends Activity {
             tabs.clear();
             cur = null;
             add(new Tab(null));
-        }), "New tab", s.then(() -> add(new Tab(null))));
+        }), "New tab", s.then(this::newTab));
     }
 
     void home() {

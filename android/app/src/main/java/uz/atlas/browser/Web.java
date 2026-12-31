@@ -81,9 +81,9 @@ final class Web {
         w.setBackgroundColor(darken ? Ui.bg : Color.WHITE);
         s.setLoadsImagesAutomatically(m.store.prefs.getBoolean("pictures", true));
         s.setTextZoom(m.store.prefs.getInt("text", 100));
-        String own = WebSettings.getDefaultUserAgent(m);
-        java.util.regex.Matcher v = java.util.regex.Pattern.compile("Chrome/([\\d.]+)").matcher(own);
-        s.setUserAgentString(t.desktop ? String.format(DESKTOP, v.find() ? v.group(1) : "120.0.0.0") : null);
+        if (!t.desktop) { s.setUserAgentString(null); return; }
+        java.util.regex.Matcher v = java.util.regex.Pattern.compile("Chrome/([\\d.]+)").matcher(WebSettings.getDefaultUserAgent(m));
+        s.setUserAgentString(String.format(DESKTOP, v.find() ? v.group(1) : "120.0.0.0"));
     }
 
     private static final class Client extends WebViewClient {

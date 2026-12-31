@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Drives the real Atlas on an emulator and writes screenshots, checks and measurements to ./out.
-usage: phone.py <first.apk> <second.apk with a higher version code, same key>"""
+usage: phone.py walk|measure <first.apk> <second.apk with a higher version code, same key>"""
 import json, os, re, statistics, subprocess, sys, time, traceback, zipfile
 import xml.etree.ElementTree as ET
 
 PKG, SITE = 'uz.atlas.browser', 'http://10.0.2.2:8000/'
 OUT = 'out'
 os.makedirs(OUT, exist_ok=True)
-results, numbers = [], {}
+results, numbers, measuring = [], {}, False
 
 def adb(*a, t=90, ok=True):
     r = subprocess.run(['adb', *a], capture_output=True, text=True, timeout=t, errors='replace')
@@ -67,6 +67,7 @@ def fresh():
     stop(); launch()
 def check(name):
     def deco(f):
+        if (part == 'measure') != measuring: return f
         try:
             f(); results.append((True, name, ''))
         except Exception as e:
@@ -96,7 +97,7 @@ def frames(act):
     pick = lambda p: (re.search(p, g) or [0, '?'])[1]
     return {'frames': pick(r'Total frames rendered: (\d+)'), 'janky': pick(r'Janky frames: (\d+ \([\d.]+%\))'), 'p50': pick(r'50th percentile: (\d+)ms'), 'p90': pick(r'90th percentile: (\d+)ms'), 'p99': pick(r'99th percentile: (\d+)ms')}
 
-first, second = sys.argv[1:3]
+part, first, second = sys.argv[1:4]
 sh('settings put global window_animation_scale 1; settings put secure show_ime_with_hard_keyboard 1; settings put system screen_off_timeout 1800000; svc power stayon true')
 sh('wm size 720x1600; wm density 320'); sh('cmd uimode night no'); key('WAKEUP'); sh('wm dismiss-keyguard')
 numbers['device'] = {k: sh('getprop ' + p) for k, p in {'android': 'ro.build.version.release', 'abi': 'ro.product.cpu.abi'}.items()}
@@ -169,7 +170,7 @@ def _():
 
 @check('Full screen, and Back leaves it')
 def _():
-    tap('Fullscreen', exact=True); time.sleep(3); shot('06-fullscreen'); need(not find('Address bar', exact=True) or 'orientation=1' not in '', ''); back(); time.sleep(2); wait('Address bar', exact=True); wait('File link')
+    tap('Fullscreen', exact=True); time.sleep(3); shot('06-fullscreen'); need(not find('Address bar', exact=True), 'bar still there'); back(); time.sleep(2); wait('Address bar', exact=True); wait('File link')
 
 @check('Long press on a link, open in new tab')
 def _(): hold('Long page'); wait('Open in new tab'); time.sleep(0.4); shot('07-link-light'); tap('Open in new tab'); wait('Section 1'); wait('Tabs, 2 open')
@@ -304,9 +305,10 @@ def _():
     log = adb('logcat', '-d', '-b', 'crash'); open(f'{OUT}/crash.txt', 'w').write(log); need(f'Process: {PKG}' not in log, log[log.find(f'Process: {PKG}') - 200:][:1500])
 
 # ---- measurements
+measuring = True
+if part == 'measure': go(SITE); wait('Atlas test page')
 @check('Start time')
 def _():
-    menu('Home') if False else None
     t = []
     tap('Menu', exact=True); h = find('Home', exact=True); tapxy(*h.mid) if h and h.enabled else back(); time.sleep(1); key('HOME'); time.sleep(3)
     for _ in range(9): stop(); time.sleep(1.5); t.append(int(re.search(r'TotalTime: (\d+)', sh(f'am start -W -n {PKG}/.Main'))[1])); time.sleep(1.5)
