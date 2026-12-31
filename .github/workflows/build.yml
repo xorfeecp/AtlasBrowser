@@ -229,15 +229,15 @@ jobs:
           } finally { Remove-Item -Force $ifeo -ErrorAction SilentlyContinue }
 
       # Speed: Atlas against Edge on the same page, then Atlas with one of its own layers off at a time (2 cores, in its own
-      # PowerShell so the limit stays there), then balanced smoke runs with the new and the old native windows, taking
-      # turns, for before/after interface numbers. Report only.
+      # PowerShell so the limit stays there), then balanced smoke runs: new and old native windows for before/after
+      # interface numbers, and the painted surfaces and animations off. Report only.
       - name: Speed comparison with Edge and layers off (report only)
         continue-on-error: true
         timeout-minutes: 45
         shell: pwsh
         run: |
           pwsh -NoProfile -File ./tests/perf/compare.ps1 -Redesign dist-redesign\AtlasBrowser-Redesign.exe -Out smoke-perf-compare.json
-          foreach ($run in @(@{l='feel-new1';o=''}, @{l='feel-old1';o='nativefix,seamfix'}, @{l='feel-new2';o=''}, @{l='feel-old2';o='nativefix,seamfix'})) {
+          foreach ($run in @(@{l='feel-new1';o=''}, @{l='feel-old1';o='nativefix,seamfix'}, @{l='feel-nosurfaces';o='surfaces'}, @{l='feel-noanimations';o='animations'})) {
             if ($run.o) { $env:ATLAS_OFF = $run.o } else { Remove-Item Env:ATLAS_OFF -ErrorAction SilentlyContinue }
             $rep = Join-Path $pwd "smoke-$($run.l).json"
             $p = Start-Process dist-redesign\AtlasBrowser-Redesign.exe -ArgumentList "--smoke-test=$rep", '--smoke-edition=balanced', "--smoke-label=$($run.l)" -PassThru

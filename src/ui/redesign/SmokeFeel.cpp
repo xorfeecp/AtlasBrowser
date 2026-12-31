@@ -115,10 +115,19 @@ void MainWindow::smokeFeel(SmokeCheck check, std::function<void()> done) {
         }
         case 3: {   // tab switching
             probe->mark("tab-switch");
+            auto phases = std::make_shared<QHash<QString, double>>();
+            m_switchPhases = phases.get();
             runSteps(this, 24, 120, [this](int i) {
                 const auto tabs = currentTabs();
                 if (!tabs.isEmpty()) activateTab(tabs.at(i % tabs.size()));
-            }, [=] { report("tab-switch", "switching tabs, 24 times"); next(); });
+            }, [=] {
+                m_switchPhases = nullptr;
+                QStringList parts;
+                for (auto it = phases->cbegin(); it != phases->cend(); ++it) parts << QStringLiteral("%1 %2").arg(it.key()).arg(it.value() / 24, 0, 'f', 1);
+                parts.sort();
+                check("feel: inside one tab switch (ms, average of 24)", true, parts.join(", "));
+                report("tab-switch", "switching tabs, 24 times"); next();
+            });
             break;
         }
         case 4: {   // Space switching

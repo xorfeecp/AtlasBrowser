@@ -84,6 +84,7 @@
 #include <QTabBar>
 #include <QToolButton>
 #include <QSet>
+#include <QElapsedTimer>
 #include <QSettings>
 #include <QThread>
 #include <algorithm>
@@ -1411,6 +1412,14 @@ void MainWindow::activateTab(BrowserTab* t) {
         clock->start();
         QTimer::singleShot(0, this, [this, clock] { m_perfTabSwitchMs << clock->nsecsElapsed() / 1e6; });
     }
+    // Smoke runs ask where a switch spends its time (m_switchPhases); nobody else pays for it.
+    QElapsedTimer phaseClock;
+    if (m_switchPhases) phaseClock.start();
+    const auto phase = [&](const char* name) {
+        if (!m_switchPhases) return;
+        (*m_switchPhases)[QLatin1String(name)] += phaseClock.nsecsElapsed() / 1e6;
+        phaseClock.restart();
+    };
     BrowserTab* prev = m_active;
     touchMru(t);
     if (m_zen) {
@@ -1428,8 +1437,10 @@ void MainWindow::activateTab(BrowserTab* t) {
         for (auto* x : sv->tabs()) x->activate();
     } else {
         m_stack->setCurrentWidget(t);
+        phase("stack");
         t->activate();
     }
+    phase("show page");
     if (prev && prev != t) {
         SplitView* psv = splitFor(prev->spaceId());
         const bool prevInSplit = psv && psv->contains(prev);
@@ -1439,6 +1450,7 @@ void MainWindow::activateTab(BrowserTab* t) {
             else prev->deactivate();
         }
     }
+    phase("hide previous");
     // Auto-floating video: leaving a tab whose <video> is playing pops it into the floating window.
     if (prev && prev != t && !m_pip && prev->view() && prev->isPlayingAudio()
         && Database::setting("media.autoPip", true).toBool()
@@ -1451,14 +1463,20 @@ void MainWindow::activateTab(BrowserTab* t) {
                 if (json.trimmed() == "true" && pt && pt != m_active && !m_pip) openPipFor(pt);
             });
     }
+    phase("video check");
     m_omnibox->setCurrentUrl(t->url());
+    phase("address bar");
     setWindowTitle(t->title() + " — Atlas");
+    phase("window title");
     updateBookmarkStar();
     updateZoomBadge();
+    phase("star and badges");
     if (t->url().isEmpty()) { if (m_zen) m_palette->open(); else m_omnibox->focusAndSelect(); }
     else if (t->view()) t->view()->focusPage();
+    phase("focus");
     updateNavState();
     scheduleRebuild();
+    phase("rest");
 }
 
 void MainWindow::closeTab(BrowserTab* t) {

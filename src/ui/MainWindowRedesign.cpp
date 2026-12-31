@@ -549,10 +549,21 @@ void MainWindow::runSmokeTest(const QString& reportPath) {
             const QImage img = scr->grabWindow(0).toImage();
             const QPoint o = v->mapToGlobal(QPoint(0, 0)) - scr->geometry().topLeft();
             const qreal dpr = scr->devicePixelRatio();
-            const QColor c = img.pixelColor(int(o.x() * dpr), int(o.y() * dpr));
-            const QColor mid = img.pixelColor(int((o.x() + 60) * dpr), int((o.y() + 300) * dpr));
-            s->check("page: corner is never unpainted black", c.value() > 60,   // open at 125/150 %: a 1 device px seam beside the native page (see RELIABILITY.md 9)
-                     QStringLiteral("corner %1, page %2").arg(c.name(), mid.name()));
+            // The page's first column and first row, on screen only: at 125/150% the 1044 px window is taller than the
+            // 1024x768 runner screen, so its top edge (and the old corner sample) can sit above the screen.
+            const int x0 = int(o.x() * dpr), y0 = int(o.y() * dpr), x1 = int((o.x() + v->width()) * dpr), y1 = int((o.y() + v->height()) * dpr);
+            QStringList black;
+            int seen = 0;
+            for (int i = 1; i < 10; ++i) {
+                const QPoint left(x0, y0 + (y1 - y0) * i / 10), top(x0 + (x1 - x0) * i / 10, y0);
+                for (const QPoint& pt : {left, top}) {
+                    if (!img.rect().contains(pt)) continue;
+                    ++seen;
+                    if (img.pixelColor(pt).value() <= 60) black << QStringLiteral("%1,%2").arg(pt.x()).arg(pt.y());
+                }
+            }
+            s->check("page: edge is never unpainted black", seen >= 5 && black.isEmpty(),   // the seam of RELIABILITY.md 9
+                     QStringLiteral("%1 edge pixels on screen, black at: %2").arg(seen).arg(black.isEmpty() ? QStringLiteral("none") : black.join(' ')));
         }
         // FitAudit over the browser window (labels, buttons and field hints) with a page open.
         s->check("browser: no cut or hidden text", FitAudit::cutText(this, 8).isEmpty(), FitAudit::cutText(this, 8).join(" | "));

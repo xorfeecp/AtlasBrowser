@@ -240,6 +240,7 @@ private:
     void recordPerformance();
     QPointer<class FrameProbe> m_perfProbe;
     int m_perfRecordMs = 30000;
+    QHash<QString, double>* m_switchPhases = nullptr;   // smoke: where a tab switch spends its time
     QList<double> m_perfTabSwitchMs;                // while recording: each tab switch until Atlas was idle again
     QStringList m_perfLoads;                        // while recording: one line per page load (no addresses)
 
