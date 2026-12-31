@@ -25,6 +25,7 @@ final class Tab {
     void keepState() {
         if (web == null) return;
         Bundle b = new Bundle();
+        state = null;
         if (web.saveState(b) == null) return;
         Parcel p = Parcel.obtain();
         p.writeBundle(b);

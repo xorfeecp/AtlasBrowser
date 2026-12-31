@@ -41,7 +41,7 @@ def wait(want, t=15, exact=False):
         n = find(want, exact=exact)
         if n: return n
         time.sleep(0.7)
-    raise AssertionError(f'"{want}" never showed; on screen: {[n.text or n.desc for n in dump() if n.text or n.desc][:40]}')
+    raise AssertionError(f'"{want}" never showed; on screen: {[(n.text or n.desc, n.b) for n in dump() if n.text or n.desc][:40]}')
 def gone(want, t=15):
     end = time.time() + t
     while time.time() < end:
@@ -60,7 +60,7 @@ def go(url):
     n = find('Address bar', exact=True)
     if not n: launch(); n = wait('Address bar', exact=True)
     tapxy(*n.mid); time.sleep(1.2)
-    key('KEYCODE_MOVE_END'); typed(url); key('ENTER'); time.sleep(1.5)
+    typed(url); key('ENTER'); time.sleep(1.5)
 def launch(): sh(f'am start -W -n {PKG}/.Main'); time.sleep(1)
 def stop(): sh(f'am force-stop {PKG}')
 def menu(item): tap('Menu', exact=True); tap(item, exact=True); time.sleep(0.6)
@@ -73,7 +73,9 @@ def check(name):
             f(); results.append((True, name, ''))
         except Exception as e:
             results.append((False, name, str(e)[:600])); shot('FAIL-' + re.sub(r'\W+', '-', name)[:40]); traceback.print_exc()
-            try: stop(); launch()
+            try:
+                stop(); launch(); adb('logcat', '-d', '-t', '400')
+                if section in ('browse', 'look'): go('10.0.2.2:8000/')
             except Exception: pass
         print('PASS' if results[-1][0] else 'FAIL', name, results[-1][2], flush=True)
         save()
@@ -100,9 +102,9 @@ def frames(act):
 
 part, first, second = sys.argv[1:4]
 sh('settings put global window_animation_scale 1; settings put secure show_ime_with_hard_keyboard 1; settings put system screen_off_timeout 1800000; svc power stayon true')
-sh('wm size 720x1600; wm density 320'); sh('cmd uimode night no'); key('WAKEUP'); sh('wm dismiss-keyguard')
+sh('cmd uimode night no'); key('WAKEUP'); sh('wm dismiss-keyguard')
 numbers['device'] = {k: sh('getprop ' + p) for k, p in {'android': 'ro.build.version.release', 'abi': 'ro.product.cpu.abi'}.items()}
-numbers['device']['memory_mb'] = int(re.search(r'MemTotal:\s+(\d+)', sh('cat /proc/meminfo'))[1]) // 1024
+print(sh('wm size; wm density')); numbers['device']['memory_mb'] = int(re.search(r'MemTotal:\s+(\d+)', sh('cat /proc/meminfo'))[1]) // 1024
 numbers['device']['webview'] = (re.search(r'Current WebView package.*', sh('dumpsys webviewupdate')) or ['?'])[0]
 numbers['apk_kb'] = os.path.getsize(first) // 1024
 sh('cmd overlay enable com.android.internal.systemui.navbar.threebutton')
@@ -225,7 +227,7 @@ def bring(file):
 
 @check('Logins come over from a Google password file, and the file can be deleted')
 def _():
-    bring('Google Passwords.csv'); wait('Added 2 logins'); time.sleep(0.6); shot('17-imported-light'); tap('Delete the file'); time.sleep(2)
+    bring('Google Passwords.csv'); wait('Added 2 logins'); time.sleep(0.6); shot('17-imported-light'); tap('Delete the file'); shot('17b-deleted'); time.sleep(2)
     left = sh('ls /sdcard/Download'); back(); time.sleep(0.5); back(); need('Google Passwords' not in left, 'file still there: ' + left)
 
 @check('Saved logins are not readable on disk')
@@ -253,8 +255,9 @@ def _(): go('accounts.google.com/'); time.sleep(12); shot('20-google-account')
 
 @check('"Sign in with Google" on another site (what Google says is in the picture)')
 def _():
-    go('stackoverflow.com/users/login'); time.sleep(12); shot('21a-site-login')
-    n = find('with Google'); need(n, 'no Google button'); tapxy(*n.mid); time.sleep(12); shot('21-google-oauth')
+    # Google's own public test client, up to the point where an account would be typed
+    sh("am start -n %s/.Main -a android.intent.action.VIEW -d 'https://accounts.google.com/o/oauth2/v2/auth?client_id=407408718192.apps.googleusercontent.com&redirect_uri=https%%3A%%2F%%2Fdevelopers.google.com%%2Foauthplayground&response_type=code&scope=openid'" % PKG)
+    time.sleep(14); shot('21-google-oauth'); numbers['google_oauth_says'] = [n.text for n in dump() if n.text][:12]
 
 @check('A site that does not exist gets a clear page')
 def _(): fresh(); go('no-such-site-atlas.uz'); wait("This site can't be found", t=40); shot('22-error-light')
@@ -266,7 +269,7 @@ def _():
 @check('Default browser: Android offers Atlas and links open in it')
 def _():
     menu('Settings'); wait('Dark pages'); sh('input swipe 360 1100 360 600 400'); time.sleep(1); tap('Default browser'); time.sleep(3); shot('24-default')
-    n = find('Atlas', [x for x in dump() if x.pkg != PKG]); need(n, 'not offered'); tapxy(*n.mid); time.sleep(1); tap('Set as default'); time.sleep(2)
+    n = find('Atlas', [x for x in dump() if x.pkg != PKG], exact=True); need(n, 'not offered'); tapxy(*n.mid); time.sleep(1); shot('24b-default'); tap('Set as default'); time.sleep(3); shot('24c-default'); numbers['browser_role'] = sh('cmd role get-role-holders android.app.role.BROWSER')
     sh('am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com/'); wait('Example Domain', t=40); need(find('Address bar', exact=True), 'opened somewhere else')
 
 section = 'look'

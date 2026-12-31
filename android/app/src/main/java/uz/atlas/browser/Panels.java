@@ -422,7 +422,7 @@ final class Panels {
                 note(m, s, "The file you exported still holds your passwords as plain text, so anyone with the phone can read it. Delete it now.");
                 m.buttons(s, "Keep it", s::close, "Delete the file", s.then(() -> {
                     boolean gone = false;
-                    try { gone = DocumentsContract.deleteDocument(m.getContentResolver(), file); } catch (IOException | RuntimeException ignored) {}
+                    try { gone = DocumentsContract.deleteDocument(m.getContentResolver(), file); } catch (IOException | RuntimeException e) { android.util.Log.w("Atlas", "can't delete the imported file", e); }
                     m.say(gone ? "The file is deleted" : "Atlas isn't allowed to delete it. Please delete it in the Files app");
                 }));
             });

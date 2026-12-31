@@ -130,6 +130,14 @@ public final class Main extends Activity {
         if (cur != null && cur.web != null) { cur.web.onPause(); cur.web.pauseTimers(); } // nothing runs while Atlas is out of sight
     }
 
+    /** So that the open tabs survive even when Android closes Atlas without a warning. */
+    private void saveSoon() {
+        Store.ui.removeCallbacks(saver);
+        Store.ui.postDelayed(saver, 3000);
+    }
+
+    private final Runnable saver = this::save;
+
     private void save() {
         List<Object[]> rows = new ArrayList<>();
         int at = 0;
@@ -152,6 +160,7 @@ public final class Main extends Activity {
     }
 
     @Override protected void onDestroy() {
+        Store.ui.removeCallbacks(saver);
         for (Tab t : tabs) t.drop();
         super.onDestroy();
     }
@@ -215,9 +224,10 @@ public final class Main extends Activity {
         FrameLayout.LayoutParams cp = fl(H, H, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         cp.setMargins(dp(16), 0, dp(16), dp(12));
         root.addView(chip, cp);
-        root.setOnApplyWindowInsetsListener((v, in) -> {
+        // On the window itself: by the time insets reach the views inside, Android has taken the keyboard out of them.
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v, in) -> {
             keyboard(in.isVisible(WindowInsets.Type.ime()));
-            return in;
+            return v.onApplyWindowInsets(in);
         });
         setContentView(root);
         WindowInsetsController c = getWindow().getInsetsController();
@@ -400,6 +410,7 @@ public final class Main extends Activity {
         Tab next = tabs.contains(t.opener) ? t.opener : tabs.isEmpty() ? null : tabs.get(Math.min(at, tabs.size() - 1));
         for (Tab x : tabs) if (x.opener == t) x.opener = null;
         t.drop();
+        saveSoon();
         if (t == cur) { cur = null; if (next == null) add(new Tab(null)); else show(next); }
         else count();
     }
@@ -409,6 +420,7 @@ public final class Main extends Activity {
         if (url == null || url.equals("about:blank") && t.url != null && !t.url.isEmpty()) return;
         t.url = url;
         if (t.web != null && t.web.getTitle() != null && t.error == null) t.title = t.web.getTitle();
+        saveSoon();
         refresh(t);
     }
 
@@ -421,6 +433,7 @@ public final class Main extends Activity {
             if (t.url == null) page.addView(Panels.home(this), fl(W, W, 0));
             else if (t.web != null) page.addView(t.web, fl(W, W, 0));
         } else if (page.getChildCount() > 1) page.removeViewAt(1);
+        if (t.web != null) t.web.setVisibility(t.error == null ? View.VISIBLE : View.INVISIBLE); // the engine's own error page stays hidden
         if (t.url != null && t.error != null) page.addView(Panels.error(this, t), fl(W, W, 0));
         boolean home = t.url == null;
         boolean secure = !home && t.url.startsWith("https://") && t.error == null;

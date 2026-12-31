@@ -152,6 +152,7 @@ final class Web {
         @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
             boolean shown = m.cur == t;
             t.drop();
+            t.state = null; // it may be of an earlier page
             if (d.didCrash()) {
                 t.error = "This page stopped working";
                 t.errorText = "It may have been too heavy for the phone's memory.";

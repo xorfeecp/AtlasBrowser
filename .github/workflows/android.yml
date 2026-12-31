@@ -74,7 +74,8 @@ jobs:
           export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n p -k "system-images;android-${{ matrix.api }};google_apis;x86_64" -d pixel_4a
           C=$ANDROID_AVD_HOME/p.avd/config.ini; ls -l "$C"; df -h / | tail -1
-          printf 'hw.ramSize=3072\nhw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=320\nhw.keyboard=no\ndisk.dataPartition.size=4G\nskin.name=720x1600\nshowDeviceFrame=no\n' >> "$C"
+          sed -i -E '/^(hw.ramSize|hw.lcd.*|hw.keyboard|disk.dataPartition.size|skin.*|showDeviceFrame) *=/d' "$C"
+          printf 'hw.ramSize=3072\nhw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=320\nhw.keyboard=no\ndisk.dataPartition.size=4G\n' >> "$C"
           nohup $ANDROID_HOME/emulator/emulator -avd p -memory 3072 -cores 4 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/emu.log 2>&1 &
           for i in $(seq 120); do
             pgrep -f qemu-system > /dev/null || [ $i -lt 5 ] || { echo "the emulator stopped"; tail -40 /tmp/emu.log; exit 1; }
