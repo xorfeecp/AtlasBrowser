@@ -252,12 +252,18 @@ CI (tests/extensions/fixtures/atlas-click-probe, and the real store extensions w
 | No keyboard focus visible | The sheet hides Qt's focus rect | 2px accent ring on buttons reached by Tab | |
 
 
-## 9. Open: page edge at fractional scales (23 Dec)
+## 9. Page edge at fractional scales and native windows (fixed 31 Dec)
 
-At 125 % and 150 % (emulated on CI) a 1 device-pixel black line runs down the left edge of a web page, and the
-page's top-left pixel is black. The page is a native WebView2 window inside native Qt windows; when Qt rounds their
-positions differently, the uncovered pixel belongs to a native ancestor that Qt never paints under a native child.
-Tried without success: answering WM_ERASEBKGND with the surface colour (on the tab, then on every Qt child window).
-Rounding the page's corners shows the same effect (black corners), so pages stay square in the card for now. The
-smoke check "page: corner is never unpainted black" fails until this is fixed. Likely fix: stop the native ancestors
-(Qt::WA_DontCreateNativeAncestors on the tab), which needs care for widgets that overlap the page.
+At 125 % and 150 % a 1 device-pixel black line ran down the left edge of a web page. Cause: the page widget had
+Qt::WA_PaintOnScreen, which makes Qt treat it as opaque and cut its rectangle out of the window's painting; at a
+fractional scale that cut rounds one device pixel wider than the page's own window. The page no longer sets it
+(ATLAS_OFF=seamfix brings it back for comparison). The engine's bounds and the page region now come from the window's
+real client size (GetClientRect), not width x scale. The smoke check "page: edge is never unpainted black" samples
+the page's first column and row on screen (the old corner sample sat above the 1024x768 runner screen at 125/150 %).
+
+Same day, speed: the native page used to make all its ancestors and their siblings native too (16 child windows under
+the main window). Qt::AA_DontCreateNativeWidgetSiblings plus WA_DontCreateNativeAncestors on the page and its tab leave
+6. Overlays over the page are their own top-level windows, so they still show above it; the AI panel's resize grip is
+made native itself for the same reason. Measured (balanced smoke, two runs each): window resize UI thread busy 95-97 %
+-> 65-68 %, longest stall 780-930 ms -> 28-29 ms, painting 1.4-1.6 s -> 0.72 s; sidebar drag painting about half.
+ATLAS_OFF=nativefix brings the old behaviour back. tests/perf/compare.ps1 compares with Edge on the same page.
