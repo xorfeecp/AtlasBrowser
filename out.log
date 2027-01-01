@@ -1,0 +1,42 @@
+Physical size: 720x1600
+Physical density: 320
+Serving...
+Performing Incremental Install
+Success
+Install command complete in 519 ms
+All files should be loaded. Notifying the device.
+PASS A page whose engine is killed comes back by itself 
+PASS Tabs survive Android closing Atlas 
+PASS Low memory: the page is given back, and returns where it was 
+PASS Dark theme on every screen 
+PASS Sideways 
+PASS Gesture navigation: the bar still clears the bottom edge 
+PASS No crash in the log 
+{
+ "device": {
+  "android": "12",
+  "abi": "x86_64",
+  "memory_mb": 2972,
+  "webview": "Current WebView package (name, version): (com.google.android.webview, 91.0.4472.114)"
+ },
+ "apk_kb": 846,
+ "background_mb": {
+  "just left": [
+   112,
+   {
+    "uz.atlas.browser": 63,
+    "com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 40,
+    "webview_zygote": 8
+   }
+  ],
+  "when Android asks for memory": [
+   89,
+   {
+    "uz.atlas.browser": 71,
+    "webview_zygote": 11,
+    "com.google.android.webview:webview_service": 7
+   }
+  ]
+ }
+}
+7 of 7 passed

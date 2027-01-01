@@ -1,0 +1,66 @@
+{
+ "checks": [
+  [
+   true,
+   "A page whose engine is killed comes back by itself",
+   ""
+  ],
+  [
+   true,
+   "Tabs survive Android closing Atlas",
+   ""
+  ],
+  [
+   true,
+   "Low memory: the page is given back, and returns where it was",
+   ""
+  ],
+  [
+   true,
+   "Dark theme on every screen",
+   ""
+  ],
+  [
+   true,
+   "Sideways",
+   ""
+  ],
+  [
+   true,
+   "Gesture navigation: the bar still clears the bottom edge",
+   ""
+  ],
+  [
+   true,
+   "No crash in the log",
+   ""
+  ]
+ ],
+ "numbers": {
+  "device": {
+   "android": "12",
+   "abi": "x86_64",
+   "memory_mb": 2972,
+   "webview": "Current WebView package (name, version): (com.google.android.webview, 91.0.4472.114)"
+  },
+  "apk_kb": 846,
+  "background_mb": {
+   "just left": [
+    112,
+    {
+     "uz.atlas.browser": 63,
+     "com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 40,
+     "webview_zygote": 8
+    }
+   ],
+   "when Android asks for memory": [
+    89,
+    {
+     "uz.atlas.browser": 71,
+     "webview_zygote": 11,
+     "com.google.android.webview:webview_service": 7
+    }
+   ]
+  }
+ }
+}
