@@ -400,7 +400,8 @@ def _():
             n = next((n for n in seen if n.text == w and n.pkg != PKG), None)
             if n:
                 tapxy(*n.mid); time.sleep(2)
-                if w == 'Allow from this source': back()
+                if w == 'Allow from this source': # Android closes the app it has just trusted, and the install with it ("cancelled"); the second try goes through
+                    back(); time.sleep(4); shot('61-after-allowing'); launch(); wait('Section 1'); menu('Downloads'); tap('new.apk'); time.sleep(3)
                 break
         time.sleep(2)
     numbers['installer said'] = [n.text for n in dump() if n.text][:8]; shot('63-installed'); need(version() != was, 'not installed'); stop(); all_there(was)
