@@ -1,0 +1,80 @@
+sDebug: true sVerbose: false
+Debug: true Verbose: false
+Package policy flags: 36
+1 supported user: [0]
+Name resolver: SecureSettingsServiceNamer: prop=autofill_service
+    0: defaultService=com.google.android.gms/.autofill.service.AutofillService
+Users disabled by restriction: {}
+Allow instant service: false
+Settings property: autofill_service
+Cached services: 1
+Service at 0: 
+    User: 0
+    Service Label: Google
+    Target SDK: 33
+    Name resolver: defaultService=com.google.android.gms/.autofill.service.AutofillService
+    Disabled by UserManager: false
+    Setup complete: true
+    Service UID: 10100
+
+    UID: 10100
+    Autofill Service Info: 
+      Component: ComponentInfo{com.google.android.gms/com.google.android.gms.autofill.service.AutofillService}
+      Settings: com.google.android.gms.autofill.ui.AutofillSettingsActivity
+      Passwords activity: com.google.android.gms.autofill.ui.AutofillManagePasswordsActivity
+      Compat packages: null
+      Inline Suggestions Enabled: true
+    Default component: com.google.android.gms/.autofill.service.AutofillService
+    mAugmentedAutofillNamer: 
+      defaultName=com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiAugmentedAutofillService (enabled)
+
+    Field classification enabled: true
+    Compat pkgs: N/A
+    Inline Suggestions Enabled: true
+    Last prune: 1798811807327
+    No sessions
+    Clients: 
+      callbacks: 1
+      killed: false
+      broadcasts count: -1
+    No event on last fill response
+    User data: N/A
+    Field Classification strategy: 
+      User ID: 0
+      Queued commands: N/A
+      Implementation: com.google.android.ext.services/android.ext.services.autofill.AutofillFieldClassificationServiceImpl
+      Available algorithms: [EDIT_DISTANCE, EXACT_MATCH, CREDIT_CARD]
+      Default algorithm: EDIT_DISTANCE
+
+FrameworkResourcesServiceNamer: resId=17039891, numberTemps=0, enabledDefaults=0
+Max partitions per session: 10
+Max visible datasets: 0
+User data constraints: 
+  maxUserDataSize: 50
+  maxFieldClassificationIdsSize: 10
+  maxCategoryCount: 20
+  minValueLength: 3
+  maxValueLength: 100
+Autofill UI
+  Night mode: false
+  showsFillUi: false
+  showsSaveUi: false
+Autofill Compat State: N/A
+from settings: com.brave.browser[url_bar]:com.brave.browser_beta[url_bar]:com.brave.browser_nightly[url_bar]:com.microsoft.emmx[url_bar]:com.microsoft.emmx.beta[url_bar]:com.microsoft.emmx.canary[url_bar]:com.microsoft.emmx.dev[url_bar]:com.opera.browser[url_field]:com.opera.browser.beta[url_bar]:com.opera.mini.native[url_bar]:com.opera.mini.native.beta[url_bar]:com.sec.android.app.sbrowser[location_bar_edit_text]:com.sec.android.app.sbrowser.beta[location_bar_edit_text]:org.mozilla.fennec_aurora[url_bar]:org.mozilla.firefox[url_bar]:org.mozilla.firefox_beta[url_bar]
+Smart Suggestion modes: SYSTEM
+Augmented Service Idle Unbind Timeout: 0
+Augmented Service Request Timeout: 5000
+
+Requests history:
+
+2027-01-01T13:56:47.327 - id=1823388101 uid=10145 a={uz.atlas.browser/uz.atlas.browser.Main} s=com.google.android.gms u=0 i=1073741826:65536 b=Rect(44, 520 - 720, 616) hc=true f=0 aa=false
+2027-01-01T13:56:10.446 - id=1245772986 uid=10145 a={uz.atlas.browser/uz.atlas.browser.Main} s=com.google.android.gms u=0 i=1073741833:65536 b=Rect(44, 520 - 720, 616) hc=true f=0 aa=false
+
+UI latency history:
+
+
+WTF history:
+
+Augmented Autofill State: 
+  State: empty
+  Service packages: {0=com.google.android.as}
