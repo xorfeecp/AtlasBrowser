@@ -1,0 +1,9 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Keep page</title><body style="font:20px sans-serif;margin:20px"><h1>Keep page</h1><p id=o>looking</p>
+<script>
+// Signs in the way a site does (a lasting cookie, a cookie with no end date, site storage, a database) with ?set, and says what is still there without it.
+var set=location.search=='?set',o=document.getElementById('o'),r=indexedDB.open('keep',1);
+if(set){document.cookie='lasting=1; max-age=31536000; path=/';document.cookie='session=1; path=/';localStorage.setItem('ls','1')}
+r.onupgradeneeded=function(){r.result.createObjectStore('s')};
+r.onsuccess=function(){var t=r.result.transaction('s','readwrite'),s=t.objectStore('s'),g;if(set)s.put(1,'k');g=s.get('k');t.oncomplete=function(){
+ o.textContent='kept: '+[/lasting=1/.test(document.cookie)&&'cookie',/session=1/.test(document.cookie)&&'session-cookie',localStorage.getItem('ls')&&'storage',g.result&&'database'].filter(Boolean).join(' ')+' end'}};
+</script>

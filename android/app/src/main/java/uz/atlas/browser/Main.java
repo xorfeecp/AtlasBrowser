@@ -71,7 +71,7 @@ public final class Main extends Activity {
     private TextView label, count, findCount, chip;
     private ImageView lead, reload;
     private EditText input, findInput;
-    private boolean barShown = true, loading, keyboard;
+    private boolean loading, keyboard;
     private Sheet sheet;
     final List<View> panels = new ArrayList<>();
     private WebChromeClient.CustomViewCallback customDone;
@@ -126,26 +126,28 @@ public final class Main extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
-        save();
+        save(true);
+        android.webkit.CookieManager.getInstance().flush(); // sign-ins reach the disk now, whatever happens to Atlas next
         if (cur != null && cur.web != null) { cur.web.onPause(); cur.web.pauseTimers(); } // nothing runs while Atlas is out of sight
     }
 
     /** So that the open tabs survive even when Android closes Atlas without a warning. */
     private void saveSoon() {
         Store.ui.removeCallbacks(saver);
-        Store.ui.postDelayed(saver, 3000);
+        Store.ui.postDelayed(saver, 5000);
     }
 
-    private final Runnable saver = this::save;
+    private final Runnable saver = () -> save(false);
 
-    private void save() {
+    /** withState also keeps each page's back list and place. Taking those stops the page for a moment, so only when it is out of sight. */
+    private void save(boolean withState) {
         List<Object[]> rows = new ArrayList<>();
         int at = 0;
         for (Tab t : tabs) {
             if (t.url != null && t.url.isEmpty()) continue; // a pop-up that never got an address
             if (t == cur) at = rows.size();
-            t.keepState();
-            rows.add(new Object[]{t.url, t.title, t.state});
+            if (withState) t.keepState();
+            rows.add(new Object[]{t.url, t.title, withState || t.web == null ? t.state : null}); // an awake page's last state is of an earlier place
         }
         store.saveTabs(rows, at);
     }
@@ -155,8 +157,8 @@ public final class Main extends Activity {
         if (level < TRIM_MEMORY_RUNNING_LOW) return;
         for (Tab t : tabs) if (t != cur) t.sleep();
         if (level >= TRIM_MEMORY_UI_HIDDEN) { store.trimIcons(); Vault.forget(); }
-        // Android is about to close apps: give the page back too. It returns where it was when Atlas is opened again.
-        if (level >= TRIM_MEMORY_MODERATE && cur != null && picking == null && custom == null) cur.sleep();
+        // Android is about to close Atlas itself: give the page back first. Any earlier, and coming back to a heavy page would load it again.
+        if (level >= TRIM_MEMORY_COMPLETE && cur != null && picking == null && custom == null) cur.sleep();
     }
 
     @Override protected void onDestroy() {
@@ -233,7 +235,6 @@ public final class Main extends Activity {
         WindowInsetsController c = getWindow().getInsetsController();
         int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         if (c != null) c.setSystemBarsAppearance(dark ? 0 : both, both);
-        barShown = true;
         frozen = keyboard = false;
         layoutPage();
     }
@@ -304,10 +305,11 @@ public final class Main extends Activity {
         return pill;
     }
 
+    /** The bar stays put while a page scrolls. Sliding it away changed the page's height each time, and a heavy page lays itself out anew for that. */
     private void layoutPage() {
         if (frozen) return;
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) page.getLayoutParams();
-        int m = barShown && !(keyboard && edit == null && findBar == null) ? dp(BAR) : 0;
+        int m = keyboard && edit == null && findBar == null ? 0 : dp(BAR);
         if (p.bottomMargin == m && p.height == W) return;
         p.bottomMargin = m;
         p.height = W;
@@ -320,22 +322,6 @@ public final class Main extends Activity {
     private void freeze(boolean on) {
         frozen = on;
         if (on) { page.getLayoutParams().height = page.getHeight(); page.requestLayout(); } else layoutPage();
-    }
-
-    private void showBar(boolean on) {
-        if (barShown == on) return;
-        barShown = on;
-        if (!on) layoutPage(); // the page grows first, so the bar slides off it and never off an empty strip
-        bar.animate().translationY(on ? 0 : dp(BAR)).setDuration(180).setInterpolator(EASE).withEndAction(on ? this::layoutPage : null);
-    }
-
-    private int travelled;
-
-    void scrolled(int dy, int y) {
-        if (keyboard || findBar != null || Math.abs(dy) > page.getHeight()) return;
-        travelled = (dy > 0) == (travelled > 0) ? travelled + dy : dy;
-        if (y <= 0 || travelled < -dp(24)) showBar(true);
-        else if (travelled > dp(48)) showBar(false);
     }
 
     private void keyboard(boolean up) {
@@ -375,7 +361,6 @@ public final class Main extends Activity {
         t.error = null;
         if (t.web == null) { t.url = url; t.state = null; show(t); }
         else t.web.loadUrl(url);
-        showBar(true);
     }
 
     void show(Tab t) {
@@ -393,15 +378,22 @@ public final class Main extends Activity {
         awake.removeIf(x -> x.web == null || x == t);
         awake.sort((a, b) -> Long.compare(b.used, a.used));
         for (int i = live - 1; i < awake.size(); i++) awake.get(i).sleep();
-        if (awake.size() >= live) { Store.ui.removeCallbacks(tidy); Store.ui.postDelayed(tidy, 4000); };
-        showBar(true);
-        travelled = 0;
+        Store.ui.removeCallbacks(tidy);
+        if (!awake.isEmpty()) Store.ui.postDelayed(tidy, 20000);
         progress(t.web == null ? 100 : t.web.getProgress());
         refresh(t);
     }
 
-    /** The engine keeps the memory of a page that was put to sleep until Android reports pressure, so report it once the new page is up. */
-    private final Runnable tidy = () -> getApplication().onTrimMemory(TRIM_MEMORY_RUNNING_CRITICAL);
+    /**
+     * All pages share one engine process, so a page left behind slows the one in front. With little memory it goes to sleep after a while,
+     * unless the page in front was opened from it and may still talk to it, like a sign-in window.
+     */
+    private final Runnable tidy = () -> {
+        if (live > 2 || cur == null) return;
+        boolean slept = false;
+        for (Tab t : tabs) if (t != cur && t != cur.opener && t.web != null) { t.sleep(); slept = true; }
+        if (slept) getApplication().onTrimMemory(TRIM_MEMORY_RUNNING_CRITICAL); // or the engine keeps the page's memory until Android runs short
+    };
 
     void close(Tab t) {
         int at = tabs.indexOf(t);
@@ -426,10 +418,11 @@ public final class Main extends Activity {
     /** The page went somewhere, by itself or because of a tap. */
     void moved(Tab t, String url) {
         if (url == null || url.equals("about:blank") && t.url != null && !t.url.isEmpty()) return;
+        boolean same = t.error == null && t.url != null && Parse.host(url).equals(Parse.host(t.url)) && url.startsWith("https:") == t.url.startsWith("https:") && page.getChildCount() == 1 && page.getChildAt(0) == t.web;
+        if (!url.equals(t.url)) saveSoon();
         t.url = url;
         if (t.web != null && t.web.getTitle() != null && t.error == null) t.title = t.web.getTitle();
-        saveSoon();
-        refresh(t);
+        if (!same) refresh(t);
     }
 
     /** Puts the right thing on the screen for a tab: home, page or what went wrong. */
@@ -497,12 +490,11 @@ public final class Main extends Activity {
             @Override public long getItemId(int i) { return i; }
             @Override public View getView(int i, View old, ViewGroup g) {
                 Hint h = hints.get(hints.size() - 1 - i); // best match at the bottom, next to the keyboard
-                Row r = old != null ? (Row) old : new Row(Main.this, 0, "", "", button(Main.this, R.drawable.ic_chevron_up, "Edit this", () -> {}));
+                Row r = old != null ? (Row) old : new Row(Main.this, 0, "", "", button(Main.this, R.drawable.ic_arrow_up_left, "Edit this", () -> {}));
                 oneLine(r.title).setText(h.text);
                 oneLine(r.sub).setText(h.search ? null : Parse.host(h.url));
                 r.sub.setVisibility(h.search ? View.GONE : View.VISIBLE);
                 if (h.search) { r.site(null); r.icon.setImageResource(R.drawable.ic_search); } else r.site(store.icon(h.url));
-                r.getChildAt(2).setRotation(-45);
                 r.getChildAt(2).setOnClickListener(v -> { input.setText(h.search ? h.text : h.url); input.setSelection(input.length()); });
                 return r.tap(() -> leave(h.url, false));
             }
@@ -779,7 +771,6 @@ public final class Main extends Activity {
 
     private void startFind() {
         endFind();
-        showBar(true);
         findBar = new LinearLayout(this);
         findBar.setGravity(Gravity.CENTER_VERTICAL);
         findBar.setPadding(dp(10), 0, dp(2), 0);

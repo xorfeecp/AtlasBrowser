@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Drives the real Atlas on an emulator and writes screenshots, checks and measurements to ./out.
-usage: phone.py browse|google|look|measure <first.apk> <second.apk with a higher version code, same key>"""
+usage: phone.py browse|google|look|measure|update <first.apk> <second.apk with a higher version code, same key>"""
 import json, os, re, statistics, subprocess, sys, time, traceback, zipfile
 import xml.etree.ElementTree as ET
 
@@ -191,10 +191,9 @@ def _():
 @check('Long press on a link, open in new tab')
 def _(): hold('Long page'); wait('Open in new tab'); time.sleep(0.4); shot('07-link-light'); tap('Open in new tab'); wait('Section 1'); wait('Tabs, 2 open')
 
-@check('The bar slides away while reading and returns')
+@check('The bar stays put while reading, and the page keeps its size')
 def _():
-    sh('input swipe 360 1200 360 500 300'); time.sleep(1.5); shot('08-reading'); need(not find('Address bar', exact=True) or find('Address bar', exact=True).b[1] >= 1490, 'bar still up')
-    sh('input swipe 360 700 360 1100 300'); time.sleep(1.5); wait('Address bar', exact=True)
+    was = wait('Address bar', exact=True).b; sh('input swipe 360 1200 360 500 300'); time.sleep(1.5); shot('08-reading'); need(wait('Address bar', exact=True).b == was, 'it moved')
 
 @check('Scrolling is smooth')
 def _():
@@ -302,7 +301,7 @@ def _(): key('HOME'); time.sleep(3); n = sh(f'ps -A | grep {PKG}'); sh(f'su 0 ki
 def _():
     sh('input swipe 360 1250 360 350 120'); time.sleep(1); sh('input swipe 360 1250 360 350 120'); time.sleep(2)
     seen = where(); key('HOME'); time.sleep(4)
-    before = pss(PKG + '|webview'); sh(f'am send-trim-memory {PKG} MODERATE'); time.sleep(4); after = pss(PKG + '|webview'); numbers['background_mb'] = {'just left': before, 'when Android asks for memory': after}
+    before = pss(PKG + '|webview'); sh(f'am send-trim-memory {PKG} COMPLETE'); time.sleep(4); after = pss(PKG + '|webview'); numbers['background_mb'] = {'just left': before, 'when Android asks for memory': after}
     launch(); wait('Section'); time.sleep(3); now = where(); need(seen and seen == now, f'was at {seen}, now at {now}')
 
 @check('Dark theme on every screen')
@@ -369,6 +368,42 @@ def _():
     t = []
     for _ in range(5): sh('am force-stop com.android.chrome'); time.sleep(2); t.append(int(re.search(r'TotalTime: (\d+)', sh('am start -W -n com.android.chrome/com.google.android.apps.chrome.Main'))[1])); time.sleep(3)
     numbers['chrome_cold_start_ms'] = statistics.median(t); shot('51-chrome-memory')
+
+# ---- the file that is handed out, over the one that was handed out before it (both signed with the lasting key)
+section = 'update'
+def fill_up():
+    """Atlas the way someone uses it: signed in to a site, with logins, bookmarks, a theme and two tabs."""
+    adb('uninstall', PKG); print(adb('install', first)); launch(); time.sleep(3)
+    go('10.0.2.2:8000/keep.html?set'); wait('kept: cookie session-cookie storage database end')
+    bring('Google Passwords.csv'); wait('Added 2 logins'); tap('Keep it', exact=True); back(); time.sleep(0.5); back()
+    bring('takeout-test.zip'); wait('Added 300 new bookmarks'); tap('Done', exact=True); back(); time.sleep(0.5); back()
+    sh(f"am start -n {PKG}/.Main -a android.intent.action.VIEW -d http://10.0.2.2:8000/long.html"); wait('Section 1'); wait('Tabs, 2 open'); time.sleep(35)
+def version(): return re.search(r'versionCode=(\d+)', sh(f'dumpsys package {PKG}'))[1]
+def all_there(was):
+    now = version(); numbers.setdefault('updated', []).append(f'{was} -> {now}'); need(int(now) > int(was), f'still {now}')
+    launch(); wait('Section 1', t=40); wait('Tabs, 2 open'); go('10.0.2.2:8000/keep.html'); wait('kept:'); shot('60-kept-' + was + '-' + str(len(numbers['updated'])))
+    said = wait('kept:').text; numbers.setdefault('kept', []).append(said); need('kept: cookie session-cookie storage database end' in said, said)
+    menu('Bookmarks'); wait('Example 1'); back(); menu('Settings'); wait('Dark pages'); sh('input swipe 360 1100 360 300 400'); time.sleep(1); tap('Saved logins', exact=True); wait('github.com'); wait('atlas-test'); back(); back()
+    go('github.com/login'); wait('Password', t=60); time.sleep(2); f = next(n for n in dump() if n.cls.endswith('EditText')); tapxy(*f.mid); wait('Fill atlas-test')
+
+@check('Installing over the old version keeps sign-ins, logins, bookmarks and tabs')
+def _():
+    fill_up(); was = version(); r = adb('install', '-r', second); need('Success' in r, r); all_there(was)
+
+@check('The same, downloaded and opened inside Atlas itself')
+def _():
+    fill_up(); was = version(); go('10.0.2.2:8000/new.apk'); wait('Download this file?'); tap('Download', exact=True); time.sleep(5); menu('Downloads'); wait('new.apk'); tap('new.apk'); time.sleep(4); shot('61-ask')
+    for _ in range(12):
+        seen = dump(); shot('62-last')
+        if find('App installed', seen) or version() != was: break
+        for w in ('Settings', 'Allow from this source', 'Continue', 'Update', 'UPDATE', 'Install anyway', 'Install'):
+            n = next((n for n in seen if n.text == w and n.pkg != PKG), None)
+            if n:
+                tapxy(*n.mid); time.sleep(2)
+                if w == 'Allow from this source': back()
+                break
+        time.sleep(2)
+    numbers['installer said'] = [n.text for n in dump() if n.text][:8]; shot('63-installed'); need(version() != was, 'not installed'); stop(); all_there(was)
 
 save()
 bad = [r for r in results if not r[0]]

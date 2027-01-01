@@ -1,17 +1,17 @@
 plugins { id 'com.android.application' version '8.9.2' }
 
 // Raise both for every build that is handed out: Android refuses to install a lower code over a higher one.
-def code = (findProperty('code') ?: 1) as int
+def code = (findProperty('code') ?: 2) as int
 
 android {
     namespace 'uz.atlas.browser'
     compileSdk 35
     defaultConfig {
-        applicationId 'uz.atlas.browser'
+        applicationId 'uz.atlas.browser' + (findProperty('suffix') ?: '') // the suffix is for side-by-side tests
         minSdk 30
         targetSdk 32 // the last level where WebSettings.setForceDark works without a library
         versionCode code
-        versionName '0.1.0'
+        versionName '0.2.0'
     }
     buildTypes {
         // Left unsigned: this repo is public, so the lasting key stays outside it (see README).

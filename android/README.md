@@ -4,7 +4,7 @@ A small browser on top of the phone's own web engine (Android System WebView), w
 libraries, no bundled engine. Android 11 and later.
 
 * The address bar is at the bottom. Swipe it sideways to change tabs, up to see them all.
-* Two pages stay awake at most (four on phones with more than 4 GB); other tabs are an address and a saved state, and come back where
+* Two pages stay awake at most (four on phones with more than 4 GB), and the one behind sleeps after 20 seconds; other tabs are an address and a saved state, and come back where
   they were. Android's low-memory signals put the rest to sleep too. Nothing runs in the background.
 * `Parse.java` has no Android in it and is covered by `ParseTest`. `tests/phone.py` drives the real app on an emulator.
 

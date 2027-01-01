@@ -67,7 +67,6 @@ final class Web {
         w.setWebChromeClient(new Chrome(m, t));
         w.setDownloadListener((url, ua, disposition, mime, length) -> download(m, t, w, url, ua, disposition, mime, length));
         w.setOnLongClickListener(v -> held(m, w));
-        w.setOnScrollChangeListener((v, x, y, ox, oy) -> { if (m.cur == t) m.scrolled(y - oy, y); });
         w.setFindListener((active, count, done) -> { if (m.cur == t && done) m.found(active, count); });
         return w;
     }
