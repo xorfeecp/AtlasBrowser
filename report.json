@@ -1,0 +1,144 @@
+{
+ "checks": [
+  [
+   true,
+   "Home screen",
+   ""
+  ],
+  [
+   true,
+   "Address bar sits at the bottom, clear of the navigation buttons",
+   ""
+  ],
+  [
+   true,
+   "Typing: the address field stays right above the keyboard",
+   ""
+  ],
+  [
+   true,
+   "Opens a typed address",
+   ""
+  ],
+  [
+   true,
+   "Ad and tracker addresses are blocked",
+   ""
+  ],
+  [
+   true,
+   "A pop-up nobody asked for stays closed",
+   ""
+  ],
+  [
+   true,
+   "A pop-up opened by a tap gets its own tab, and closes itself",
+   ""
+  ],
+  [
+   true,
+   "Download from a link",
+   ""
+  ],
+  [
+   true,
+   "Download of a file the page made itself",
+   ""
+  ],
+  [
+   true,
+   "Download of a file the page made itself, as a plain link",
+   ""
+  ],
+  [
+   true,
+   "Downloads list",
+   ""
+  ],
+  [
+   true,
+   "Upload a file",
+   ""
+  ],
+  [
+   true,
+   "Full screen, and Back leaves it",
+   ""
+  ],
+  [
+   true,
+   "Long press on a link, open in new tab",
+   ""
+  ],
+  [
+   true,
+   "The bar stays put while reading, and the page keeps its size",
+   ""
+  ],
+  [
+   true,
+   "Scrolling is smooth",
+   ""
+  ],
+  [
+   true,
+   "Find in page",
+   ""
+  ],
+  [
+   true,
+   "Tabs sheet, and swiping the bar changes tab",
+   ""
+  ],
+  [
+   true,
+   "Bookmark, library, history",
+   ""
+  ],
+  [
+   true,
+   "Settings",
+   ""
+  ],
+  [
+   true,
+   "No crash in the log",
+   ""
+  ]
+ ],
+ "numbers": {
+  "device": {
+   "android": "12",
+   "abi": "x86_64",
+   "memory_mb": 2972,
+   "webview": "Current WebView package (name, version): (com.google.android.webview, 91.0.4472.114)"
+  },
+  "apk_kb": 846,
+  "bar": {
+   "address_bar": [
+    20,
+    1400,
+    524,
+    1488
+   ],
+   "navigation_buttons_top": 1504
+  },
+  "typing": {
+   "field": [
+    20,
+    902,
+    476,
+    990
+   ],
+   "keyboard_top": 1006
+  },
+  "downloads": "Atlas-20270101-135539.txt\nAtlas-20270101-135556.txt\nfile.bin",
+  "scroll_frames": {
+   "frames": "466",
+   "janky": "387 (83.05%)",
+   "p50": "34",
+   "p90": "48",
+   "p99": "73"
+  }
+ }
+}

@@ -1,0 +1,64 @@
+Physical size: 720x1600
+Physical density: 320
+Serving...
+Performing Incremental Install
+Success
+Install command complete in 581 ms
+All files should be loaded. Notifying the device.
+PASS Home screen 
+PASS Address bar sits at the bottom, clear of the navigation buttons 
+PASS Typing: the address field stays right above the keyboard 
+PASS Opens a typed address 
+PASS Ad and tracker addresses are blocked 
+PASS A pop-up nobody asked for stays closed 
+PASS A pop-up opened by a tap gets its own tab, and closes itself 
+PASS Download from a link 
+PASS Download of a file the page made itself 
+PASS Download of a file the page made itself, as a plain link 
+PASS Downloads list 
+PASS Upload a file 
+PASS Full screen, and Back leaves it 
+PASS Long press on a link, open in new tab 
+PASS The bar stays put while reading, and the page keeps its size 
+PASS Scrolling is smooth 
+PASS Find in page 
+PASS Tabs sheet, and swiping the bar changes tab 
+PASS Bookmark, library, history 
+PASS Settings 
+PASS No crash in the log 
+{
+ "device": {
+  "android": "12",
+  "abi": "x86_64",
+  "memory_mb": 2972,
+  "webview": "Current WebView package (name, version): (com.google.android.webview, 91.0.4472.114)"
+ },
+ "apk_kb": 846,
+ "bar": {
+  "address_bar": [
+   20,
+   1400,
+   524,
+   1488
+  ],
+  "navigation_buttons_top": 1504
+ },
+ "typing": {
+  "field": [
+   20,
+   902,
+   476,
+   990
+  ],
+  "keyboard_top": 1006
+ },
+ "downloads": "Atlas-20270101-135539.txt\nAtlas-20270101-135556.txt\nfile.bin",
+ "scroll_frames": {
+  "frames": "466",
+  "janky": "387 (83.05%)",
+  "p50": "34",
+  "p90": "48",
+  "p99": "73"
+ }
+}
+21 of 21 passed
