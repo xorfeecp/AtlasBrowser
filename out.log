@@ -1,0 +1,94 @@
+Physical size: 720x1600
+Physical density: 320
+Performing Streamed Install
+Success
+PASS No crash in the log 
+Performing Streamed Install
+Success
+PASS Installing over the old version keeps sign-ins, logins, bookmarks and tabs 
+Performing Streamed Install
+Success
+0 [('Atlas', 'packageinstaller'), ('For your security, your phone currently isn’t allowed to install unknown apps from this source. You can change this in Settings.', 'packageinstaller'), ('Cancel', 'packageinstaller'), ('Settings', 'packageinstaller')]
+1 [('Atlas', 'settings'), ('0.1.0', 'settings'), ('Allow from this source', 'settings'), ('Your phone and personal data are more vulnerable to attack by unknown apps. By installing apps from this source, you agree that you are responsible for any damage to your phone or loss of data that may result from their use.', 'settings')]
+2 [('Library', 'browser'), ('Bookmarks', 'browser'), ('History', 'browser'), ('Downloads', 'browser'), ('new.apk', 'browser'), ('871 kB', 'browser'), ('Long page', 'browser'), ('Long page', 'browser'), ('Section 1', 'browser')]
+3 [('Library', 'browser'), ('Bookmarks', 'browser'), ('History', 'browser'), ('Downloads', 'browser'), ('new.apk', 'browser'), ('871 kB', 'browser'), ('Long page', 'browser'), ('Long page', 'browser'), ('Section 1', 'browser')]
+4 [('Atlas', 'packageinstaller'), ('Do you want to update this app?', 'packageinstaller'), ('Cancel', 'packageinstaller'), ('Update', 'packageinstaller')]
+5 [('Atlas', 'packageinstaller'), ('App installed.', 'packageinstaller'), ('Done', 'packageinstaller'), ('Open', 'packageinstaller')]
+oid.apps.auto.components.app.fzero.LauncherIconStateVerificationService}
+01-01 14:22:49.988   551   588 I ActivityTaskManager: Displayed com.android.settings/.Settings$ManageAppExternalSourcesActivity: +1s263ms
+01-01 14:22:53.770   551  1934 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:22:55.321   551  1934 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///data/user_de/0/com.google.android.packageinstaller/no_backup/package8172064798964705839.apk flg=0x30000 cmp=com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity (has extras)} from uid 10058
+01-01 14:23:01.587   551   585 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=uz.atlas.browser/.Main} from uid 0
+01-01 14:23:03.958   551  2300 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:23:05.514   551  2300 I ActivityManager: Killing 7754:com.android.keychain/1000 (adj 975): empty #17
+01-01 14:23:05.926   551  1956 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:23:08.736   551  1956 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:23:12.431   551  2011 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:23:15.636   551   598 I ActivityManager: Killing 8534:com.google.android.gms.ui/u0a101 (adj 975): empty #17
+01-01 14:23:16.657   551  1935 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:23:18.830   551  1956 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:23:18.978   551  1956 I ActivityManager: Killing 8833:com.google.android.webview:webview_service/u0a108 (adj 985): empty #17
+01-01 14:23:19.668   551  1956 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=content://downloads/all_downloads/4 typ=application/vnd.android.package-archive flg=0x10000001 cmp=com.google.android.packageinstaller/com.android.packageinstaller.InstallStart} from uid 10147
+01-01 14:23:19.869   551   591 I ActivityManager: Killing 9208:com.android.externalstorage/u0a65 (adj 975): empty #17
+01-01 14:23:19.882   551   592 W ActivityTaskManager: Can't find TaskDisplayArea to determine support for multi window. Task id=17 attached=false
+01-01 14:23:19.882   551   592 W ActivityTaskManager: Can't find TaskDisplayArea to determine support for multi window. Task id=17 attached=false
+01-01 14:23:23.653   551  2300 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:23:25.846   551  2016 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:23:26.706   551  2300 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=content://downloads/all_downloads/4 typ=application/vnd.android.package-archive flg=0x10000001 cmp=com.google.android.packageinstaller/com.android.packageinstaller.InstallStart} from uid 10147
+01-01 14:23:26.706   551  2300 W ActivityTaskManager: Can't find TaskDisplayArea to determine support for multi window. Task id=18 attached=false
+01-01 14:23:26.715   551  2009 W ActivityTaskManager: Tried to set launchTime (0) < mLastActivityLaunchTime (433259)
+01-01 14:23:26.722   551  2300 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=content://downloads/all_downloads/4 typ=application/vnd.android.package-archive flg=0x2000001 cmp=com.google.android.packageinstaller/com.android.packageinstaller.InstallStaging (has extras)} from uid 10058
+01-01 14:23:26.733   551  1935 W ActivityTaskManager: Tried to set launchTime (0) < mLastActivityLaunchTime (477340)
+01-01 14:23:26.847   551   876 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///data/user_de/0/com.google.android.packageinstaller/no_backup/package3016508885802151140.apk flg=0x2010001 cmp=com.google.android.packageinstaller/com.android.packageinstaller.DeleteStagedFileOnResult (has extras)} from uid 10058
+01-01 14:23:26.885   551   876 W ActivityTaskManager: Tried to set launchTime (0) < mLastActivityLaunchTime (477362)
+01-01 14:23:26.891   551   876 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///data/user_de/0/com.google.android.packageinstaller/no_backup/package3016508885802151140.apk flg=0x10000 cmp=com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity (has extras)} from uid 10058
+01-01 14:23:26.930   551  2300 W ActivityTaskManager: Tried to set launchTime (0) < mLastActivityLaunchTime (477509)
+01-01 14:23:27.272   551   588 I ActivityTaskManager: Displayed com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity: +555ms
+01-01 14:23:30.654   551   876 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:23:31.693   551  1320 I ActivityTaskManager: START u0 {dat=file:///data/user_de/0/com.google.android.packageinstaller/no_backup/package3016508885802151140.apk flg=0x2000000 cmp=com.google.android.packageinstaller/com.android.packageinstaller.InstallInstalling (has extras)} from uid 10058
+01-01 14:23:31.705   551   876 W ActivityTaskManager: Tried to set launchTime (0) < mLastActivityLaunchTime (477555)
+01-01 14:23:31.955   551   588 I ActivityTaskManager: Displayed com.google.android.packageinstaller/com.android.packageinstaller.InstallInstalling: +260ms
+01-01 14:23:32.010   551   620 I PackageManager: Integrity check passed for file:///data/app/vmdl2080879324.tmp
+01-01 14:23:32.017   551   599 I ActivityManager: Force stopping uz.atlas.browser appid=10147 user=-1: installPackageLI
+01-01 14:23:32.022   551   599 I ActivityManager: Killing 8688:uz.atlas.browser/u0a147 (adj 102): stop uz.atlas.browser due to installPackageLI
+01-01 14:23:32.028   551   599 I ActivityManager: Killing 8859:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0a147i2 (adj 0): isolated not needed
+01-01 14:23:32.030   551   599 W ActivityTaskManager: Force removing ActivityRecord{bd38816 u0 uz.atlas.browser/.Main t16 f}}: app died, no saved state
+01-01 14:23:32.040   551   599 W ActivityTaskManager: Can't find TaskDisplayArea to determine support for multi window. Task id=16 attached=false
+01-01 14:23:32.042   551   599 W ActivityTaskManager: Can't find TaskDisplayArea to determine support for multi window. Task id=16 attached=false
+01-01 14:23:32.070   551   620 I PackageManager: Update package uz.atlas.browser code path from /data/app/~~xh7NUD5N5WuG2WVpV03jlA==/uz.atlas.browser-0z70NjWqEearlNcXL3FqRA== to /data/app/~~EDBuUQMYkFTYVKZ5LgCzTg==/uz.atlas.browser-MIP0G0rlJRh6lLi7XV9YSw==; Retain data and using new
+01-01 14:23:32.088   551  2300 W ActivityManager: Unable to start service Intent { act=android.service.smartspace.SmartspaceService cmp=com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiSmartspaceService } U=0: not found
+01-01 14:23:32.098   551   551 W ActivityManager: Unbind failed: could not find connection for android.app.LoadedApk$ServiceDispatcher$InnerConnection@299591d
+01-01 14:23:32.148   551   591 W ActivityManager: setHasOverlayUi called on unknown pid: 8688
+01-01 14:23:32.234   551   620 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+01-01 14:23:32.234   551   620 D PackageManager: Clear ephemeral installer activity
+01-01 14:23:32.391   551   620 I ActivityManager: Force stopping uz.atlas.browser appid=10147 user=0: pkg removed
+01-01 14:23:32.404   551   947 I ActivityTaskManager: START u0 {dat=file:///data/user_de/0/com.google.android.packageinstaller/no_backup/package3016508885802151140.apk flg=0x2000000 cmp=com.google.android.packageinstaller/com.android.packageinstaller.InstallSuccess (has extras)} from uid 10058
+01-01 14:23:32.436   551  2300 W ActivityTaskManager: Tried to set launchTime (0) < mLastActivityLaunchTime (482329)
+01-01 14:23:32.453   551   600 I ActivityManager: Start proc 10625:com.android.keychain/1000 for service {com.android.keychain/com.android.keychain.KeyChainService}
+01-01 14:23:32.813   551   588 I ActivityTaskManager: Displayed com.google.android.packageinstaller/com.android.packageinstaller.InstallSuccess: +395ms
+01-01 14:23:36.847   551  1320 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+PASS The same, downloaded and opened inside Atlas itself 
+{
+ "device": {
+  "android": "12",
+  "abi": "x86_64",
+  "memory_mb": 2972,
+  "webview": "Current WebView package (name, version): (com.google.android.webview, 91.0.4472.114)"
+ },
+ "apk_kb": 850,
+ "updated": [
+  "1 -> 2",
+  "1 -> 2"
+ ],
+ "kept": [
+  "kept: cookie session-cookie storage database end",
+  "kept: cookie session-cookie storage database end"
+ ],
+ "installer said": [
+  "Atlas",
+  "App installed.",
+  "Done",
+  "Open"
+ ]
+}
+3 of 3 passed
