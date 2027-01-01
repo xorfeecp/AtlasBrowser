@@ -1,0 +1,77 @@
+# Finds what slows heavy pages down. Only on the android-lab branch.
+name: android-lab
+on:
+  push:
+    branches: [android-lab]
+permissions:
+  contents: write
+concurrency:
+  group: android-lab
+  cancel-in-progress: true
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { api: [31, 35] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      # Same source and terms as build.yml: MiSans, unmodified, never committed, credited in Settings.
+      - name: Fetch MiSans Latin (Xiaomi's official download)
+        run: |
+          set -e
+          mkdir -p /tmp/f && cd /tmp/f
+          curl -sSfL -o l.zip https://hyperos.mi.com/font-download/MiSans_Latin.zip || curl -sSfL -o l.zip https://hyperos.mi.com/font-download/MiSans%20Latin.zip
+          unzip -q -o l.zip -d x && find x -type f | head -60
+          to=$GITHUB_WORKSPACE/android/app/src/main/assets/fonts; mkdir -p "$to"
+          for w in Regular Medium Semibold; do
+            f=$(find x -type f -iname "MiSansLatin-$w.ttf" | head -1); [ -n "$f" ] || { echo "no $w"; exit 1; }
+            cp "$f" "$to/MiSansLatin-$w.ttf"
+          done
+          curl -sSfL -o "$to/MiSans-License.pdf" 'https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf'
+          ls -l "$to"
+      - name: Variants
+        working-directory: android
+        run: bash tests/lab/variants.sh
+      - name: Start a phone like the real one (3 GB of memory, 720 x 1600)
+        run: |
+          set -e
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
+          sdkmanager --install emulator platform-tools "system-images;android-${{ matrix.api }};google_apis;x86_64" > /tmp/sdk.log 2>&1 < /dev/null || { tail -30 /tmp/sdk.log; exit 1; }
+          tail -3 /tmp/sdk.log
+      - name: Boot it
+        run: |
+          set -e
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n p -k "system-images;android-${{ matrix.api }};google_apis;x86_64" -d pixel_4a
+          C=$ANDROID_AVD_HOME/p.avd/config.ini; ls -l "$C"; df -h / | tail -1
+          sed -i -E '/^(hw.ramSize|hw.lcd.*|hw.keyboard|disk.dataPartition.size|skin.*|showDeviceFrame) *=/d' "$C"
+          printf 'hw.ramSize=3072\nhw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=320\nhw.keyboard=no\ndisk.dataPartition.size=4G\n' >> "$C"
+          nohup $ANDROID_HOME/emulator/emulator -avd p -memory 3072 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/emu.log 2>&1 &
+          for i in $(seq 120); do
+            pgrep -f qemu-system > /dev/null || [ $i -lt 5 ] || { echo "the emulator stopped"; tail -40 /tmp/emu.log; exit 1; }
+            [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3
+          done
+          tail -5 /tmp/emu.log; [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+          sleep 20; adb root; sleep 3; adb devices
+      - name: Measure
+        run: |
+          cd android/tests/lab
+          for i in $(seq 0 23); do ffmpeg -v error -f lavfi -i "mandelbrot=s=1080x1350:start_scale=$(python3 -c "print(3/(1+$i*0.7))"),noise=alls=12:allf=t" -frames:v 1 -q:v 4 i$i.jpg; done
+          for i in 0 1 2; do ffmpeg -v error -f lavfi -i "testsrc2=s=720x900:r=30:d=6" -vf "hue=h=$((i*90))" -c:v libvpx -b:v 1500k v$i.webm; done
+          ls -l | head -40
+          (nohup python3 serve.py > /tmp/http.log 2>&1 &)
+          python3 -u lab.py /tmp/v 2>&1 | tee out.log; mkdir -p out; mv out.log out/
+      - name: Put the numbers on a branch of their own
+        if: always()
+        run: |
+          cd android/tests/lab/out && git init -q -b x && git config user.name Claude && git config user.email noreply@anthropic.com
+          echo "$GITHUB_SHA" > commit.txt; git add -A; git commit -q -m "lab ${{ matrix.api }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" x:android-captures-lab-${{ matrix.api }}

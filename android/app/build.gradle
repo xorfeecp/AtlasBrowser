@@ -7,7 +7,7 @@ android {
     namespace 'uz.atlas.browser'
     compileSdk 35
     defaultConfig {
-        applicationId 'uz.atlas.browser'
+        applicationId 'uz.atlas.browser' + (findProperty('suffix') ?: '') // the suffix is for side-by-side tests
         minSdk 30
         targetSdk 32 // the last level where WebSettings.setForceDark works without a library
         versionCode code

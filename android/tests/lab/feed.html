@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Feed</title>
+<style>*{box-sizing:border-box}body{margin:0;font:15px/1.4 sans-serif;background:#fff;color:#111}#app{min-height:100vh;padding:48px 0 56px}
+header,nav{position:fixed;left:0;right:0;height:48px;background:rgba(255,255,255,.96);display:flex;align-items:center;justify-content:space-around;z-index:5;border:1px solid #ddd}header{top:0}nav{bottom:0}
+article{border-bottom:1px solid #ddd}.h{display:flex;align-items:center;padding:10px;gap:10px}.a{width:36px;height:36px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px #fff,0 0 0 4px #d33}
+.m{width:100%;aspect-ratio:4/5;object-fit:cover;display:block;background:#eee}.t{padding:10px}.c span{margin-right:4px}</style></head>
+<body><header><b>Feed</b><i id=s></i></header><div id=app></div><nav><b>A</b><b>B</b><b>C</b><b>D</b></nav>
+<script>
+// Stands in for a social feed: big pictures, silent looping video, endless scroll, a fixed bar at each end, and a
+// framework that re-renders when the window changes size. It times itself, so every browser is measured the same way.
+var app=document.getElementById('app'),n=0,who=new URLSearchParams(location.search).get('n'),state=[];
+function post(i){var v=i%4==2,el=document.createElement('article');
+ el.innerHTML='<div class=h><img class=a src="i'+(i*7%24)+'.jpg?u'+i+'"><b>user_'+i+'</b></div>'+(v?'<video class=m muted loop playsinline preload=metadata src="v'+(i%3)+'.webm"></video>':'<img class=m decoding=async src="i'+(i%24)+'.jpg?p'+i+'">')+
+ '<div class=t><div class=c></div></div>';state.push({el:el,i:i,likes:i*37});draw(state[state.length-1]);if(v)seen.observe(el.querySelector('video'));return el}
+function draw(p){var h='<b>'+p.likes+' likes</b><br>';for(var k=0;k<40;k++)h+='<span>word'+((p.i*k)%97)+'</span>';p.el.querySelector('.c').innerHTML=h}
+var seen=new IntersectionObserver(function(es){es.forEach(function(e){e.isIntersecting?e.target.play().catch(function(){}):e.target.pause()})},{threshold:.5});
+function more(){var f=document.createDocumentFragment();for(var k=0;k<6;k++)f.appendChild(post(n++));app.appendChild(f);end.observe(app.lastChild)}
+var end=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){end.unobserve(e.target);more()}})},{rootMargin:'1500px'});
+var sizes=0;addEventListener('resize',function(){sizes++;state.forEach(function(p){draw(p);p.el.offsetHeight})});
+var tick=0;addEventListener('scroll',function(){if(++tick%30==0)history.replaceState({y:scrollY},'','?n='+who+'#'+n)},{passive:true});
+more();
+var on=false,gaps=[],last=0,tasks=[],t0=0;
+new PerformanceObserver(function(l){if(on)l.getEntries().forEach(function(e){tasks.push(e.duration)})}).observe({entryTypes:['longtask']});
+function frame(t){if(on){if(last)gaps.push(t-last);last=t}requestAnimationFrame(frame)}requestAnimationFrame(frame);
+addEventListener('touchstart',function(){if(on)return;on=true;t0=performance.now();sizes=0;setTimeout(done,22000)},{passive:true});
+function done(){on=false;gaps.sort(function(a,b){return a-b});var q=function(p){return Math.round(gaps[Math.floor(gaps.length*p)])},sum=function(a){return Math.round(a.reduce(function(x,y){return x+y},0))};
+ fetch('/report?'+new URLSearchParams({n:who,fps:(gaps.length/22).toFixed(1),p50:q(.5),p95:q(.95),p99:q(.99),worst:q(.9999),over100:gaps.filter(function(x){return x>100}).length,blocked:sum(tasks),longest:Math.round(Math.max.apply(0,tasks.concat(0))),sizes:sizes,y:Math.round(scrollY),posts:n}))}
+</script></body></html>
