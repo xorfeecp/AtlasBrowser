@@ -1,0 +1,110 @@
+Physical size: 720x1600
+Physical density: 320
+Performing Streamed Install
+Success
+PASS No crash in the log 
+Performing Streamed Install
+Success
+PASS Installing over the old version keeps sign-ins, logins, bookmarks and tabs 
+Performing Streamed Install
+Success
+0 [('Atlas', 'packageinstaller'), ('For your security, your phone currently isn’t allowed to install unknown apps from this source. You can change this in Settings.', 'packageinstaller'), ('Cancel', 'packageinstaller'), ('Settings', 'packageinstaller')]
+1 [('Atlas', 'settings'), ('0.1.0', 'settings'), ('Allow from this source', 'settings'), ('Your phone and personal data are more vulnerable to attack by unknown apps. By installing apps from this source, you agree that you are responsible for any damage to your phone or loss of data that may result from their use.', 'settings'), ('Install unknown apps', 'settings')]
+2 [('Library', 'browser'), ('Bookmarks', 'browser'), ('History', 'browser'), ('Downloads', 'browser'), ('new.apk', 'browser'), ('871 kB', 'browser'), ('Long page', 'browser'), ('Long page', 'browser'), ('Section 1', 'browser')]
+3 [('Atlas', 'settings'), ('0.1.0', 'settings'), ('Allow from this source', 'settings'), ('Your phone and personal data are more vulnerable to attack by unknown apps. By installing apps from this source, you agree that you are responsible for any damage to your phone or loss of data that may result from their use.', 'settings'), ('Install unknown apps', 'settings')]
+4 [('Library', 'browser'), ('Bookmarks', 'browser'), ('History', 'browser'), ('Downloads', 'browser'), ('new.apk', 'browser'), ('871 kB', 'browser'), ('Long page', 'browser'), ('Long page', 'browser'), ('Section 1', 'browser')]
+5 [('Atlas', 'packageinstaller'), ('For your security, your phone currently isn’t allowed to install unknown apps from this source. You can change this in Settings.', 'packageinstaller'), ('Cancel', 'packageinstaller'), ('Settings', 'packageinstaller')]
+6 [('Atlas', 'settings'), ('0.1.0', 'settings'), ('Allow from this source', 'settings'), ('Your phone and personal data are more vulnerable to attack by unknown apps. By installing apps from this source, you agree that you are responsible for any damage to your phone or loss of data that may result from their use.', 'settings'), ('Install unknown apps', 'settings')]
+7 [('Library', 'browser'), ('Bookmarks', 'browser'), ('History', 'browser'), ('Downloads', 'browser'), ('new.apk', 'browser'), ('871 kB', 'browser'), ('Long page', 'browser'), ('Long page', 'browser'), ('Section 1', 'browser')]
+8 [('Atlas', 'settings'), ('0.1.0', 'settings'), ('Allow from this source', 'settings'), ('Your phone and personal data are more vulnerable to attack by unknown apps. By installing apps from this source, you agree that you are responsible for any damage to your phone or loss of data that may result from their use.', 'settings'), ('Install unknown apps', 'settings')]
+9 [('Library', 'browser'), ('Bookmarks', 'browser'), ('History', 'browser'), ('Downloads', 'browser'), ('new.apk', 'browser'), ('871 kB', 'browser'), ('Long page', 'browser'), ('Long page', 'browser'), ('Section 1', 'browser')]
+10 [('Atlas', 'packageinstaller'), ('For your security, your phone currently isn’t allowed to install unknown apps from this source. You can change this in Settings.', 'packageinstaller'), ('Cancel', 'packageinstaller'), ('Settings', 'packageinstaller')]
+11 [('Atlas', 'settings'), ('0.1.0', 'settings'), ('Allow from this source', 'settings'), ('Your phone and personal data are more vulnerable to attack by unknown apps. By installing apps from this source, you agree that you are responsible for any damage to your phone or loss of data that may result from their use.', 'settings'), ('Install unknown apps', 'settings')]
+12 [('Library', 'browser'), ('Bookmarks', 'browser'), ('History', 'browser'), ('Downloads', 'browser'), ('new.apk', 'browser'), ('871 kB', 'browser'), ('Long page', 'browser'), ('Long page', 'browser'), ('Section 1', 'browser')]
+13 [('Atlas', 'settings'), ('0.1.0', 'settings'), ('Allow from this source', 'settings'), ('Your phone and personal data are more vulnerable to attack by unknown apps. By installing apps from this source, you agree that you are responsible for any damage to your phone or loss of data that may result from their use.', 'settings'), ('Install unknown apps', 'settings')]
+2 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///... flg=0x10000 cmp=com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity (has extras)} with LAUNCH_MULTIPLE from uid 10101 (BAL_ALLOW_FOREGROUND) result code=0
+01-01 14:23:57.339   578   602 I ActivityTaskManager: Displayed com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity for user 0: +174ms
+01-01 14:24:03.468   578  1724 W ActivityTaskManager: callingPackage for (uid=0, pid=8086) has no WPC
+01-01 14:24:03.472   578  1724 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=uz.atlas.browser/.Main} with LAUNCH_SINGLE_TASK from uid 0 (BAL_ALLOW_ALLOWLISTED_UID) result code=2
+01-01 14:24:22.067   578  1790 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=content://downloads/... typ=application/vnd.android.package-archive flg=0x10000001 cmp=com.google.android.packageinstaller/com.android.packageinstaller.InstallStart} with LAUNCH_MULTIPLE from uid 10211 (BAL_ALLOW_VISIBLE_WINDOW) result code=2
+01-01 14:24:26.035   578  1206 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:24:27.030   578  1790 I ActivityManager: Killing 7740:uz.atlas.browser/u0a211 (adj 700): REQUEST_INSTALL_PACKAGES changed.
+01-01 14:24:27.033   578  1790 I ActivityManager: Killing 7766:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0a211i4 (adj 0): isolated not needed
+01-01 14:24:27.052   578   605 W ActivityManager: setHasOverlayUi called on unknown pid: 7740
+01-01 14:24:29.069   578   614 I ActivityManager: Start proc 8295:uz.atlas.browser/u0a211 for activity {uz.atlas.browser/uz.atlas.browser.Main}
+01-01 14:24:29.277   578  1692 I ActivityManager: Start proc 8321:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0i5 for  {uz.atlas.browser/org.chromium.content.app.SandboxedProcessService0:0}
+01-01 14:24:29.293   578   614 W ActivityManager: Slow operation: 52ms so far, now at startProcess: returned from zygote!
+01-01 14:24:33.839   578  1750 W ActivityTaskManager: callingPackage for (uid=0, pid=8382) has no WPC
+01-01 14:24:33.843   578  1750 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=uz.atlas.browser/.Main} with LAUNCH_SINGLE_TASK from uid 0 (BAL_ALLOW_ALLOWLISTED_UID) result code=3
+01-01 14:24:36.003   578  1773 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:24:38.710   578  1114 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:24:40.705   578  1692 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:24:43.632   578  1206 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:24:47.136   578  1079 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:24:50.495   578  1723 I ActivityManager: Process com.google.android.apps.messaging (pid 3314) has died: prev LAST
+01-01 14:24:51.216   578  1724 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:24:53.402   578  1079 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:24:54.250   578  1692 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=content://downloads/... typ=application/vnd.android.package-archive flg=0x10000001 cmp=com.google.android.packageinstaller/com.android.packageinstaller.InstallStart} with LAUNCH_MULTIPLE from uid 10211 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+01-01 14:24:54.292   578  1079 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=content://downloads/... typ=application/vnd.android.package-archive flg=0x2000001 cmp=com.google.android.packageinstaller/com.android.packageinstaller.InstallStaging (has extras)} with LAUNCH_MULTIPLE from uid 10101 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+01-01 14:24:54.976   578   614 I ActivityManager: Start proc 8554:com.google.android.apps.messaging/u0a134 for content provider {com.google.android.apps.messaging/com.google.android.apps.messaging.shared.datamodel.provider.sharedstorage.SharedStorageProvider}
+01-01 14:24:55.080   578   602 I ActivityTaskManager: Displayed com.google.android.packageinstaller/com.android.packageinstaller.InstallStaging for user 0: +819ms
+01-01 14:24:55.086   578  1692 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///... flg=0x2010001 cmp=com.google.android.packageinstaller/com.android.packageinstaller.DeleteStagedFileOnResult (has extras)} with LAUNCH_MULTIPLE from uid 10101 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+01-01 14:24:55.169   578  1692 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///... flg=0x10000 cmp=com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity (has extras)} with LAUNCH_MULTIPLE from uid 10101 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+01-01 14:24:55.580   578  1723 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+01-01 14:24:55.580   578  1723 D PackageManager: Clear ephemeral installer activity
+01-01 14:24:55.758   578   602 I ActivityTaskManager: Displayed com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity for user 0: +621ms
+01-01 14:24:58.433   578  1723 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:24:59.573   578  1206 I ActivityTaskManager: START u0 {act=android.settings.MANAGE_UNKNOWN_APP_SOURCES dat=package: flg=0x40000000 cmp=com.android.settings/.Settings$ManageAppExternalSourcesActivity} with LAUNCH_MULTIPLE from uid 10101 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+01-01 14:24:59.653   578  1206 I ActivityTaskManager: START u0 {cmp=com.android.settings/.spa.SpaActivity (has extras)} with LAUNCH_MULTIPLE from uid 1000 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+01-01 14:24:59.951   578   602 I ActivityTaskManager: Displayed com.android.settings/.spa.SpaActivity for user 0: +375ms
+01-01 14:25:04.611   578  1206 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+01-01 14:25:06.130   578  1206 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///... flg=0x10000 cmp=com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity (has extras)} with LAUNCH_MULTIPLE from uid 10101 (BAL_ALLOW_FOREGROUND) result code=0
+01-01 14:25:06.310   578   602 I ActivityTaskManager: Displayed com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity for user 0: +141ms
+01-01 14:25:12.423   578  1206 W ActivityTaskManager: callingPackage for (uid=0, pid=8724) has no WPC
+01-01 14:25:12.426   578  1206 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=uz.atlas.browser/.Main} with LAUNCH_SINGLE_TASK from uid 0 (BAL_ALLOW_ALLOWLISTED_UID) result code=2
+01-01 14:25:30.950   578  1682 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=content://downloads/... typ=application/vnd.android.package-archive flg=0x10000001 cmp=com.google.android.packageinstaller/com.android.packageinstaller.InstallStart} with LAUNCH_MULTIPLE from uid 10211 (BAL_ALLOW_VISIBLE_WINDOW) result code=2
+01-01 14:25:35.909   578  1723 I ActivityManager: Killing 8295:uz.atlas.browser/u0a211 (adj 700): REQUEST_INSTALL_PACKAGES changed.
+01-01 14:25:35.913   578  1723 I ActivityManager: Killing 8321:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0a211i5 (adj 0): isolated not needed
+01-01 14:25:35.929   578   605 W ActivityManager: setHasOverlayUi called on unknown pid: 8295
+01-01 14:25:37.951   578   614 I ActivityManager: Start proc 8912:uz.atlas.browser/u0a211 for activity {uz.atlas.browser/uz.atlas.browser.Main}
+01-01 14:25:38.175   578   614 I ActivityManager: Start proc 8938:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0i6 for  {uz.atlas.browser/org.chromium.content.app.SandboxedProcessService0:0}
+01-01 14:25:42.722   578  1206 W ActivityTaskManager: callingPackage for (uid=0, pid=9016) has no WPC
+01-01 14:25:42.725   578  1206 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=uz.atlas.browser/.Main} with LAUNCH_SINGLE_TASK from uid 0 (BAL_ALLOW_ALLOWLISTED_UID) result code=3
+Traceback (most recent call last):
+  File "/home/runner/work/AtlasBrowser/AtlasBrowser/android/tests/phone.py", line 80, in deco
+    f(); results.append((True, name, ''))
+    ^^^
+  File "/home/runner/work/AtlasBrowser/AtlasBrowser/android/tests/phone.py", line 410, in _
+    numbers['installer said'] = [n.text for n in dump() if n.text][:8]; shot('63-installed'); need(version() != was, 'not installed'); stop(); all_there(was)
+                                                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/AtlasBrowser/AtlasBrowser/android/tests/phone.py", line 95, in need
+    if not ok: raise AssertionError(why)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: not installed
+FAIL The same, downloaded and opened inside Atlas itself not installed
+{
+ "device": {
+  "android": "15",
+  "abi": "x86_64",
+  "memory_mb": 2976,
+  "webview": "Current WebView package (name, version): (com.google.android.webview, 124.0.6367.219)"
+ },
+ "apk_kb": 850,
+ "updated": [
+  "1 -> 2"
+ ],
+ "kept": [
+  "kept: cookie session-cookie storage database end"
+ ],
+ "installer said": [
+  "Library",
+  "Bookmarks",
+  "History",
+  "Downloads",
+  "new.apk",
+  "871 kB",
+  "Long page",
+  "Long page"
+ ]
+}
+2 of 3 passed

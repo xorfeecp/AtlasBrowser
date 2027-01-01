@@ -1,0 +1,44 @@
+{
+ "checks": [
+  [
+   true,
+   "No crash in the log",
+   ""
+  ],
+  [
+   true,
+   "Installing over the old version keeps sign-ins, logins, bookmarks and tabs",
+   ""
+  ],
+  [
+   false,
+   "The same, downloaded and opened inside Atlas itself",
+   "not installed"
+  ]
+ ],
+ "numbers": {
+  "device": {
+   "android": "15",
+   "abi": "x86_64",
+   "memory_mb": 2976,
+   "webview": "Current WebView package (name, version): (com.google.android.webview, 124.0.6367.219)"
+  },
+  "apk_kb": 850,
+  "updated": [
+   "1 -> 2"
+  ],
+  "kept": [
+   "kept: cookie session-cookie storage database end"
+  ],
+  "installer said": [
+   "Library",
+   "Bookmarks",
+   "History",
+   "Downloads",
+   "new.apk",
+   "871 kB",
+   "Long page",
+   "Long page"
+  ]
+ }
+}
