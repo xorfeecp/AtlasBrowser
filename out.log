@@ -1,0 +1,55 @@
+Physical size: 720x1600
+Physical density: 320
+Serving...
+Performing Incremental Install
+Success
+Install command complete in 1420 ms
+All files should be loaded. Notifying the device.
+PASS A page whose engine is killed comes back by itself 
+PASS Tabs survive Android closing Atlas 
+Traceback (most recent call last):
+  File "/home/runner/work/AtlasBrowser/AtlasBrowser/android/tests/phone.py", line 80, in deco
+    f(); results.append((True, name, ''))
+    ^^^
+  File "/home/runner/work/AtlasBrowser/AtlasBrowser/android/tests/phone.py", line 305, in _
+    launch(); wait('Section'); time.sleep(3); now = where(); need(seen and seen == now, f'was at {seen}, now at {now}')
+              ^^^^^^^^^^^^^^^
+  File "/home/runner/work/AtlasBrowser/AtlasBrowser/android/tests/phone.py", line 50, in wait
+    raise AssertionError(f'"{want}" never showed; on screen: {[(n.text or n.desc, n.b) for n in dump() if n.text or n.desc][:40]}')
+AssertionError: "Section" never showed; on screen: [('Long page', [0, 136, 720, 1384]), ('Address bar', [20, 1400, 524, 1488]), ('Not secure', [48, 1426, 84, 1462]), ('10.0.2.2', [104, 1423, 436, 1465]), ('Reload', [436, 1400, 524, 1488]), ('Tabs, 1 open', [524, 1396, 620, 1492]), ('1', [550, 1422, 594, 1466]), ('Menu', [620, 1396, 716, 1492])]
+FAIL Low memory: the page is given back, and returns where it was "Section" never showed; on screen: [('Long page', [0, 136, 720, 1384]), ('Address bar', [20, 1400, 524, 1488]), ('Not secure', [48, 1426, 84, 1462]), ('10.0.2.2', [104, 1423, 436, 1465]), ('Reload', [436, 1400, 524, 1488]), ('Tabs, 1 open', [524, 1396, 620, 1492]), ('1', [550, 1422, 594, 1466]), ('Menu', [620, 1396, 716, 1492])]
+PASS Dark theme on every screen 
+PASS Sideways 
+PASS Gesture navigation: the bar still clears the bottom edge 
+PASS No crash in the log 
+{
+ "device": {
+  "android": "15",
+  "abi": "x86_64",
+  "memory_mb": 2976,
+  "webview": "Current WebView package (name, version): (com.google.android.webview, 124.0.6367.219)"
+ },
+ "apk_kb": 846,
+ "background_mb": {
+  "just left": [
+   118,
+   {
+    "uz.atlas.browser": 56,
+    "com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 37,
+    "com.google.android.webview:webview_apk": 14,
+    "com.google.android.webview:webview_service": 7,
+    "webview_zygote": 5
+   }
+  ],
+  "when Android asks for memory": [
+   85,
+   {
+    "uz.atlas.browser": 57,
+    "com.google.android.webview:webview_apk": 15,
+    "com.google.android.webview:webview_service": 7,
+    "webview_zygote": 5
+   }
+  ]
+ }
+}
+6 of 7 passed

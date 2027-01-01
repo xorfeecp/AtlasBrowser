@@ -1,0 +1,69 @@
+{
+ "checks": [
+  [
+   true,
+   "A page whose engine is killed comes back by itself",
+   ""
+  ],
+  [
+   true,
+   "Tabs survive Android closing Atlas",
+   ""
+  ],
+  [
+   false,
+   "Low memory: the page is given back, and returns where it was",
+   "\"Section\" never showed; on screen: [('Long page', [0, 136, 720, 1384]), ('Address bar', [20, 1400, 524, 1488]), ('Not secure', [48, 1426, 84, 1462]), ('10.0.2.2', [104, 1423, 436, 1465]), ('Reload', [436, 1400, 524, 1488]), ('Tabs, 1 open', [524, 1396, 620, 1492]), ('1', [550, 1422, 594, 1466]), ('Menu', [620, 1396, 716, 1492])]"
+  ],
+  [
+   true,
+   "Dark theme on every screen",
+   ""
+  ],
+  [
+   true,
+   "Sideways",
+   ""
+  ],
+  [
+   true,
+   "Gesture navigation: the bar still clears the bottom edge",
+   ""
+  ],
+  [
+   true,
+   "No crash in the log",
+   ""
+  ]
+ ],
+ "numbers": {
+  "device": {
+   "android": "15",
+   "abi": "x86_64",
+   "memory_mb": 2976,
+   "webview": "Current WebView package (name, version): (com.google.android.webview, 124.0.6367.219)"
+  },
+  "apk_kb": 846,
+  "background_mb": {
+   "just left": [
+    118,
+    {
+     "uz.atlas.browser": 56,
+     "com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 37,
+     "com.google.android.webview:webview_apk": 14,
+     "com.google.android.webview:webview_service": 7,
+     "webview_zygote": 5
+    }
+   ],
+   "when Android asks for memory": [
+    85,
+    {
+     "uz.atlas.browser": 57,
+     "com.google.android.webview:webview_apk": 15,
+     "com.google.android.webview:webview_service": 7,
+     "webview_zygote": 5
+    }
+   ]
+  }
+ }
+}
