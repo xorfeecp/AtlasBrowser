@@ -1,0 +1,111 @@
+Physical size: 720x1600
+Physical density: 320
+Serving...
+Performing Incremental Install
+Success
+Install command complete in 746 ms
+All files should be loaded. Notifying the device.
+PASS No crash in the log 
+PASS Start time 
+PASS Memory: Atlas 
+PASS Memory: Chrome on the same pages 
+{
+ "device": {
+  "android": "15",
+  "abi": "x86_64",
+  "memory_mb": 2976,
+  "webview": "Current WebView package (name, version): (com.google.android.webview, 124.0.6367.219)"
+ },
+ "apk_kb": 846,
+ "cold_start_ms": {
+  "middle": 1007,
+  "all": [
+   1025,
+   1020,
+   1011,
+   1007,
+   989,
+   976,
+   1017,
+   987,
+   996
+  ],
+  "the phone's own Settings, to compare": 598
+ },
+ "memory_atlas": {
+  "home only": [
+   74,
+   {
+    "uz.atlas.browser": 31,
+    "com.google.android.webview:webview_apk": 17,
+    "com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 13,
+    "com.google.android.webview:webview_service": 7,
+    "webview_zygote": 5
+   }
+  ],
+  "1 tabs": 181,
+  "1 detail": {
+   "com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 91,
+   "uz.atlas.browser": 65,
+   "com.google.android.webview:webview_apk": 13,
+   "com.google.android.webview:webview_service": 7,
+   "webview_zygote": 4
+  },
+  "3 tabs": 302,
+  "3 detail": {
+   "com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 204,
+   "uz.atlas.browser": 74,
+   "com.google.android.webview:webview_apk": 13,
+   "com.google.android.webview:webview_service": 7,
+   "webview_zygote": 4
+  },
+  "6 tabs": 357,
+  "6 detail": {
+   "com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 261,
+   "uz.atlas.browser": 72,
+   "com.google.android.webview:webview_apk": 13,
+   "com.google.android.webview:webview_service": 7,
+   "webview_zygote": 4
+  }
+ },
+ "chrome": "versionName=124.0.6367.219\nFailed to write while dumping service package: Broken pipe",
+ "memory_chrome": {
+  "1 tabs": 247,
+  "1 detail": {
+   "com.android.chrome": 102,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:11": 75,
+   "com.android.chrome:privileged_process0": 44,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 22,
+   "com.android.chrome_zygote": 5
+  },
+  "3 tabs": 554,
+  "3 detail": {
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:13": 150,
+   "com.android.chrome": 130,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:12": 75,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:14": 62,
+   "com.android.chrome:privileged_process0": 51,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:11": 50,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:15": 17,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 15,
+   "com.android.chrome_zygote": 4
+  },
+  "6 tabs": 749,
+  "6 detail": {
+   "com.android.chrome": 157,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:37": 145,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:13": 101,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:12": 62,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:14": 59,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:28": 59,
+   "com.android.chrome:privileged_process0": 51,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:11": 44,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:38": 37,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:15": 16,
+   "com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0": 13,
+   "com.android.chrome_zygote": 4
+  }
+ },
+ "chrome_cold_start_ms": 795
+}
+4 of 4 passed
