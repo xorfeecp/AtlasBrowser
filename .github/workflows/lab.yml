@@ -2,11 +2,11 @@
 name: android-lab
 on:
   push:
-    branches: [android-lab]
+    branches: [android-lab2]
 permissions:
   contents: write
 concurrency:
-  group: android-lab
+  group: android-lab2
   cancel-in-progress: true
 jobs:
   lab:
@@ -74,4 +74,4 @@ jobs:
         run: |
           cd android/tests/lab/out && git init -q -b x && git config user.name Claude && git config user.email noreply@anthropic.com
           echo "$GITHUB_SHA" > commit.txt; git add -A; git commit -q -m "lab ${{ matrix.api }}"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" x:android-captures-lab-${{ matrix.api }}
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" x:android-captures-lab2-${{ matrix.api }}

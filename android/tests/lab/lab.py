@@ -24,17 +24,17 @@ cases = {}
 for f in sorted(os.listdir(sys.argv[1])):
     if f.endswith('.apk'):
         v = f[:-4]; adb('install', '-r', f'{sys.argv[1]}/{f}'); cases[v] = (f'uz.atlas.browser.{v}', {})
-b = 'uz.atlas.browser.v0'
-for name, k in {'v0-dark': {'theme': 2}, 'v0-dark-pages-off': {'theme': 2, 'darkPages': False}, 'v0-ads-off': {'ads': False}}.items(): cases[name] = (b, k)
-cases['chrome'] = ('com.android.chrome', None)
+cases.pop('service'); S = 'uz.atlas.browser.service/uz.atlas.browser.Acc'
+cases = {'v0': cases['v0'], 'v0+service': cases['v0'], 'hidden+service': cases['hidden'], 'chrome': ('com.android.chrome', None), 'chrome+service': ('com.android.chrome', None)}
 only = sys.argv[2].split(',') if len(sys.argv) > 2 else None
 if only: cases = {k: v for k, v in cases.items() if k in only}
 res = {k: [] for k in cases}
 def run(name, pkg, k):
+    on = name.endswith('service'); sh(f"settings put secure enabled_accessibility_services '{S if on else ''}'; settings put secure accessibility_enabled {int(on)}"); time.sleep(2)
     sh(f'am force-stop {pkg}')
     if k is not None: sh(f'pm clear {pkg}'); prefs(pkg, welcomed=True, **k)
     open('/tmp/report.jsonl', 'w').close()
-    sh(f"am start -W -a android.intent.action.VIEW -d '{SITE}{name}' -p {pkg}"); time.sleep(9)
+    sh(f"am start -W -a android.intent.action.VIEW -d '{SITE}{name.replace('+', '-')}' -p {pkg}"); time.sleep(9)
     sh(f'dumpsys gfxinfo {pkg} reset'); sh('sh /data/local/tmp/read.sh')
     for _ in range(30):
         time.sleep(1); r = open('/tmp/report.jsonl').read().split('\n')[0]
