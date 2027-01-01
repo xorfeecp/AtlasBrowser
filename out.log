@@ -1,0 +1,55 @@
+Physical size: 720x1600
+Physical density: 320
+Serving...
+Performing Incremental Install
+Success
+Install command complete in 935 ms
+All files should be loaded. Notifying the device.
+PASS Logins come over from a Google password file, and the file can be deleted 
+PASS Saved logins are not readable on disk 
+PASS Bookmarks come over from a Takeout zip 
+PASS A saved login is offered on its own site and fills in 
+PASS Android offers the page to an autofill service (Google Password Manager) 
+PASS Google sign-in page opens (what Google says is in the picture) 
+PASS "Sign in with Google" on another site (what Google says is in the picture) 
+PASS A site that does not exist gets a clear page 
+PASS Offline gets a clear page, and Try again works 
+PASS Default browser: Android offers Atlas and links open in it 
+PASS An update installs over the old version and keeps everything 
+PASS No crash in the log 
+{
+ "device": {
+  "android": "15",
+  "abi": "x86_64",
+  "memory_mb": 2976,
+  "webview": "Current WebView package (name, version): (com.google.android.webview, 124.0.6367.219)"
+ },
+ "apk_kb": 846,
+ "delete": "",
+ "autofill": {
+  "service": "com.google.android.gms/.autofill.service.AutofillService",
+  "sessions": [
+   "url_bar]:com.brave.browser_beta[url_bar]:com.brave.browser_nightly[url_bar]:com.microsoft.emmx[url_bar]:com.microsoft.emmx.",
+   "url_bar]:com.microsoft.emmx.canary[url_bar]:com.microsoft.emmx.dev[url_bar]:com.opera.browser[url_field]:com.opera.browser.",
+   "url_bar]:com.opera.mini.native[url_bar]:com.opera.mini.native.beta[url_bar]:com.sec.android.app.sbrowser[location_bar_edit_",
+   "url_bar]:org.mozilla.firefox[url_bar]:org.mozilla.firefox_beta[url_bar]"
+  ]
+ },
+ "google_oauth_says": [
+  "Sign in - Google Accounts",
+  "Sign in with Google",
+  "Sign in",
+  "to continue to ",
+  "Google OAuth 2.0 Playground",
+  "Forgot email?",
+  "Before using this app, you can review Google OAuth 2.0 Playground’s ",
+  "Privacy Policy",
+  " and Terms of Service.",
+  "Next",
+  "Create account",
+  "​English (United States)"
+ ],
+ "browser_role": "uz.atlas.browser",
+ "updated_to": "versionCode=1000 minSdk=30 targetSdk=32"
+}
+12 of 12 passed

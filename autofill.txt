@@ -1,0 +1,110 @@
+sDebug: true sVerbose: false
+Flags: mPccClassificationEnabled=false;mPccPreferProviderOverPcc=true;mPccUseFallbackDetection=true;mPccProviderHints=
+;mAutofillCredmanIntegrationEnabled=true
+Debug: true Verbose: false
+Package policy flags: 36
+1 supported user: [0]
+Name resolver: SecureSettingsServiceNamer: prop=autofill_service
+    0: defaultService=com.google.android.gms/.autofill.service.AutofillService
+Users disabled by restriction: {}
+Allow instant service: false
+Settings property: autofill_service
+Cached services: 1
+Service at 0: 
+    User: 0
+    Service Label: Google
+    Target SDK: 34
+    Name resolver: defaultService=com.google.android.gms/.autofill.service.AutofillService
+    Disabled by UserManager: false
+    Setup complete: true
+    Service UID: 10143
+
+    UID: 10143
+    Autofill Service Info: 
+      Component: ComponentInfo{com.google.android.gms/com.google.android.gms.autofill.service.AutofillService}
+      Settings: com.google.android.gms.autofill.ui.AutofillSettingsActivity
+      Passwords activity: com.google.android.gms.autofill.ui.AutofillManagePasswordsActivity
+      Compat packages: null
+      Inline Suggestions Enabled: true
+    Default component: com.google.android.gms/.autofill.service.AutofillService
+
+    mAugmentedAutofillName: 
+      defaultName=com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiAugmentedAutofillService (enabled)
+
+    RemoteAugmentedAutofillService: 
+      ServiceConnector:
+        Intent { act=android.service.autofill.augmented.AugmentedAutofillService cmp=com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiAugmentedAutofillService }
+        userId: 0
+        State: Bound
+        Pending jobs: 0
+        Unfinished async jobs: 0
+    RemoteAugmentedAutofillServiceInfo: ServiceInfo{145a71f com.google.android.apps.miphone.aiai.app.AiAiAugmentedAutofillService}
+
+    mFieldClassificationService for system detection
+      Default component: com.google.android.as/com.google.android.apps.miphone.aiai.app.AutofillFieldClassificationService
+      defaultName=com.google.android.as/com.google.android.apps.miphone.aiai.app.AutofillFieldClassificationService (enabled)
+
+    mRemoteFieldClassificationService: null
+    mRemoteFieldClassificationServiceInfo: null
+
+    Field classification enabled: true
+    Compat pkgs: N/A
+    Inline Suggestions Enabled: true
+    Last prune: 1798811788810
+    No sessions
+    Clients: 
+      callbacks: 2
+      killed: false
+      broadcasts count: -1
+    No event on last fill response
+    User data: N/A
+    Field Classification strategy: 
+      User ID: 0
+      Queued commands: N/A
+      Implementation: com.google.android.ext.services/android.ext.services.autofill.AutofillFieldClassificationServiceImpl
+      Available algorithms: [EDIT_DISTANCE, EXACT_MATCH, CREDIT_CARD]
+      Default algorithm: EDIT_DISTANCE
+
+FrameworkResourcesServiceNamer: resId=17039894, numberTemps=0, enabledDefaults=0
+Max partitions per session: 10
+Max visible datasets: 0
+User data constraints: 
+  maxUserDataSize: 50
+  maxFieldClassificationIdsSize: 10
+  maxCategoryCount: 20
+  minValueLength: 3
+  maxValueLength: 100
+Autofill UI
+  Night mode: false
+  showsFillUi: false
+  showsSaveUi: false
+  showsFillDialog: false
+Autofill Compat State: N/A
+from device config: com.brave.browser[url_bar]:com.brave.browser_beta[url_bar]:com.brave.browser_nightly[url_bar]:com.microsoft.emmx[url_bar]:com.microsoft.emmx.beta[url_bar]:com.microsoft.emmx.canary[url_bar]:com.microsoft.emmx.dev[url_bar]:com.opera.browser[url_field]:com.opera.browser.beta[url_bar]:com.opera.mini.native[url_bar]:com.opera.mini.native.beta[url_bar]:com.sec.android.app.sbrowser[location_bar_edit_text]:com.sec.android.app.sbrowser.beta[location_bar_edit_text]:org.mozilla.fennec_aurora[url_bar]:org.mozilla.firefox[url_bar]:org.mozilla.firefox_beta[url_bar]
+Smart Suggestion modes: SYSTEM
+Augmented Service Idle Unbind Timeout: 0
+Augmented Service Request Timeout: 5000
+
+Requests history:
+
+2027-01-01T13:56:42.033663 - aug:id=2144153850 u=10209 m=1 a=uz.atlas.browser/.Main f=1073741847:i65536@2144153850 s=ComponentInfo{com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiAugmentedAutofillService} w=false i=null
+2027-01-01T13:56:33.264531 - id=2144153850 uid=10209 a={uz.atlas.browser/uz.atlas.browser.Main} s=com.google.android.gms u=0 i=0 b=null hc=true f=80 aa=false
+2027-01-01T13:56:28.834108 - aug:id=1209801358 u=10209 m=1 a=uz.atlas.browser/.Main f=1073741825@1209801358 s=ComponentInfo{com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiAugmentedAutofillService} w=false i=null
+2027-01-01T13:56:28.810513 - id=1209801358 uid=10209 a={uz.atlas.browser/uz.atlas.browser.Main} s=com.google.android.gms u=0 i=1073741825 b=null hc=false f=128 aa=false
+2027-01-01T13:56:05.418924 - aug:id=1332263364 u=10209 m=1 a=uz.atlas.browser/.Main f=1073741854:i65536@1332263364 s=ComponentInfo{com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiAugmentedAutofillService} w=false i=null
+2027-01-01T13:56:05.405278 - id=1332263364 uid=10209 a={uz.atlas.browser/uz.atlas.browser.Main} s=com.google.android.gms u=0 i=1073741854:i65536 b=Rect(32, 510 - 688, 590) hc=true f=0 aa=false
+2027-01-01T13:55:52.893900 - aug:id=238530559 u=10209 m=1 a=uz.atlas.browser/.Main f=1073741832@238530559 s=ComponentInfo{com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiAugmentedAutofillService} w=false i=null
+2027-01-01T13:55:51.734273 - id=238530559 uid=10209 a={uz.atlas.browser/uz.atlas.browser.Main} s=com.google.android.gms u=0 i=1073741832 b=null hc=false f=0 aa=false
+
+UI latency history:
+
+
+WTF history:
+
+Augmented Autofill State: 
+  State: 1 services
+    Whitelist for userId 0: 3 packages
+      0.com.google.android.apps.messaging: (whole package)
+      1.com.google.android.dialer: (whole package)
+      2.com.google.android.apps.maps: (whole package)
+  Service packages: {0=com.google.android.as}
