@@ -63,6 +63,7 @@ jobs:
           sleep 20; adb root; sleep 3; adb devices
       - name: Measure
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
           cd android/tests/lab
           for i in $(seq 0 23); do ffmpeg -v error -f lavfi -i "mandelbrot=s=1080x1350:start_scale=$(python3 -c "print(3/(1+$i*0.7))"),noise=alls=12:allf=t" -frames:v 1 -q:v 4 i$i.jpg; done
           for i in 0 1 2; do ffmpeg -v error -f lavfi -i "testsrc2=s=720x900:r=30:d=6" -vf "hue=h=$((i*90))" -c:v libvpx -b:v 1500k v$i.webm; done
@@ -72,6 +73,6 @@ jobs:
       - name: Put the numbers on a branch of their own
         if: always()
         run: |
-          cd android/tests/lab/out && git init -q -b x && git config user.name Claude && git config user.email noreply@anthropic.com
+          mkdir -p android/tests/lab/out && cd android/tests/lab/out && git init -q -b x && git config user.name Claude && git config user.email noreply@anthropic.com
           echo "$GITHUB_SHA" > commit.txt; git add -A; git commit -q -m "lab ${{ matrix.api }}"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" x:android-captures-lab-${{ matrix.api }}
