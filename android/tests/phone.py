@@ -393,17 +393,20 @@ def _():
 @check('The same, downloaded and opened inside Atlas itself')
 def _():
     fill_up(); was = version(); go('10.0.2.2:8000/new.apk'); wait('Download this file?'); tap('Download', exact=True); time.sleep(5); menu('Downloads'); wait('new.apk'); tap('new.apk'); time.sleep(4); shot('61-ask')
-    for _ in range(12):
-        seen = dump(); shot('62-last')
+    sh('logcat -G 16M')
+    for i in range(14):
+        seen = dump(); shot(f'62-step-{i:02}'); print(i, [(n.text, n.pkg.split('.')[-1]) for n in seen if n.text][:9])
         if find('App installed', seen) or version() != was: break
         for w in ('Settings', 'Allow from this source', 'Continue', 'Update', 'UPDATE', 'Install anyway', 'Install'):
             n = next((n for n in seen if n.text == w and n.pkg != PKG), None)
             if n:
                 tapxy(*n.mid); time.sleep(2)
                 if w == 'Allow from this source': # Android closes the app it has just trusted, and the install with it ("cancelled"); the second try goes through
-                    back(); time.sleep(4); shot('61-after-allowing'); launch(); wait('Section 1'); menu('Downloads'); tap('new.apk'); time.sleep(3)
+                    back(); time.sleep(4); shot('61-after-allowing'); launch(); wait('Section 1'); menu('Downloads'); wait('new.apk')
                 break
+            if w == 'Install' and find('new.apk', seen): tap('new.apk') # back in Atlas's list: open the file again, as a person would
         time.sleep(2)
+    print(adb('logcat', '-d', '-s', 'ActivityTaskManager:I', 'ActivityManager:I', 'PackageInstaller', 'PackageManager', 'InstallInstalling', 'UnknownSourcesListener')[-9000:])
     numbers['installer said'] = [n.text for n in dump() if n.text][:8]; shot('63-installed'); need(version() != was, 'not installed'); stop(); all_there(was)
 
 save()
